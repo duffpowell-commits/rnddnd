@@ -235,6 +235,17 @@ jobs:
           echo "APK=$REPO_NAME.apk" >> $GITHUB_ENV
       - name: Import
         run: timeout 300 godot --headless --path . --import || true
+      - name: Browser client for same-room guests (rnddnd)
+        # rnddnd only (Duff, Dec 20 2026 1:10 PM CT): the host phone serves this same game's browser
+        # build to iPhones and TV browsers on its own network, with no internet
+        # (scripts/rnd_http.gd reads res://webclient/). Built here from the same commit, then packed
+        # into the APK by the Android preset's include filter "webclient/*". Never committed.
+        run: |
+          mkdir -p webclient
+          godot --headless --path . --export-release "Web" webclient/index.html 2>&1 | tee web_export.log
+          grep -A8 "configuration errors" web_export.log || true
+          test -f webclient/index.html && test -f webclient/index.wasm && test -f webclient/index.pck
+          ls -la webclient
       - name: Export Android APK
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/debug.keystore
@@ -246,6 +257,9 @@ jobs:
           grep -A8 "configuration errors" export.log || true
           test -f build/android/$APK
           ls -la build/android
+          # rnddnd: the APK must carry the browser client it serves to guests, or the build fails.
+          unzip -l build/android/$APK | grep -E "webclient/index\.(html|wasm|pck|js)" | tee webclient_in_apk.txt
+          [ "$(wc -l < webclient_in_apk.txt)" -ge 4 ] || { echo "::error::APK does not carry the browser client (webclient/)"; exit 1; }
       - name: Check the APK can update itself
         run: |
           AAPT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt

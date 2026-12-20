@@ -17,6 +17,7 @@ const Bot = preload("res://scripts/rnd_bot.gd")
 const Table = preload("res://scripts/rnd_table.gd")
 const Host = preload("res://scripts/rnd_host.gd")
 const Guest = preload("res://scripts/rnd_guest.gd")
+const Client = preload("res://scripts/rnd_client.gd")
 const NetScript = preload("res://scripts/rnd_net.gd")
 var _start_ms := 0                      # when game code first runs (engine/driver start-up excluded)
 
@@ -924,12 +925,35 @@ func _play_out(game: Node, fight_shot: String) -> void:
 
 
 ## A stand-in phone: a real WebSocket guest (same code the app uses to join someone else's table).
-func _guest(port: int, role: String, who: String) -> Node:
+func _guest(port: int, role: String, who: String, token := "") -> Node:
 	var g: Node = Guest.new()
 	g.client.persist = false                    # many stand-ins share this one device's storage
 	add_child(g)
-	g.start("ws://127.0.0.1:%d" % port, role, who)
+	g.start("ws://127.0.0.1:%d" % port, role, who, token)
 	return g
+
+
+## The stand-in HOST phone's own seat on a stand-in table (peer 0: the only player seat that may START).
+class LocalSeat extends Node:
+	var client: RefCounted = Client.new()
+
+	func attach(host: Node, role: String, who: String) -> void:
+		client.persist = false
+		client.role = role
+		client.player_name = who
+		client.send.connect(func(m: Dictionary): host.handle_local(m))
+		host.local.connect(func(m: Dictionary): client.on_msg(m))
+		client.hello()
+
+	func stop() -> void:
+		pass
+
+
+func _host_seat(host: Node, who: String) -> Node:
+	var s := LocalSeat.new()
+	add_child(s)
+	s.attach(host, "player", who)
+	return s
 
 
 func _until(cond: Callable, secs := 8.0) -> bool:
@@ -980,6 +1004,12 @@ func _table_checks() -> void:
 	_check(has_wifi and (has_link or net.my_addresses().is_empty()) and str(tv.client.view.join.get("wifi", "")).begins_with("WIFI:T:WPA;S:Cellar Door;"),
 		"QR PASS (join screen shows the Wi-Fi code%s; the table screen gets the same codes)" % (" and the table link " + url if has_link else "; this box has no local address, so no link code"))
 	_shot("host_lobby")
+	# Codex review 6431914765: a guest phone must not be able to start the table.
+	var rng_was: int = net.table.state.rng
+	bo.client.act({"t": "start"})
+	await _frames(20)
+	_check(str(net.table.state.phase) == "lobby" and net.table.state.rng == rng_was and _find("START") != null and game.find_child("Secret", true, false) == null,
+		"START GUARD PASS (a guest phone's START is refused by the host: still the lobby, no cards dealt)")
 	await _click("START")
 	await _frames(10)
 	await _click("BLADE")
@@ -999,6 +1029,16 @@ func _table_checks() -> void:
 	await _frames(5)
 	_check(_has_label(str(game.view.actors[game.me()].secret)) and _has_label("Bag: Blade"), "SPECTATE SHEET PASS (own sheet and bag while watching)")
 	await _click("CLOSE")
+	# Codex review 6431914765: the same phone joining again as the table screen, even showing its
+	# player key, gets a plain table-screen seat and none of the player's private truth.
+	var spy: Node = _guest(net.host.ws_port, "tv", "", str(bo.client.token))
+	await _until(func(): return spy.client.seat != "" and not spy.client.view.is_empty())
+	var spy_text := JSON.stringify(spy.client.view)
+	_check(str(spy.client.role) == "tv" and spy.client.seat != bo.client.seat and str(spy.client.view.get("you", "x")) == ""
+		and not "\"secret\"" in spy_text and not "\"inv\"" in spy_text and int(net.table.seats[bo.client.seat].peer) >= 0,
+		"ROLE GUARD PASS (a player's seat key shown while joining as the table screen opens a TV seat only: no card, no bag; the player keeps the seat)")
+	spy.stop()
+	spy.queue_free()
 	var tv_text := JSON.stringify(tv.client.view)
 	_check(str(tv.client.view.role) == "tv" and not "\"secret\"" in tv_text and not "\"inv\"" in tv_text,
 		"TV TRUTH PASS (the table screen is sent public truth only: no secret cards, no bags)")
@@ -1038,13 +1078,57 @@ func _table_checks() -> void:
 	get_tree().reload_current_scene()
 	await _frames(10)
 
+	# ---- Codex review 6431914765, through the real app: this device sits down as a PLAYER at someone
+	# else's table (its seat key is saved on the device), leaves, and joins the same table again as
+	# the TABLE SCREEN. It must come back as a plain table screen, not as that player.
+	var first: Node = Host.new()
+	add_child(first)
+	first.lan_port = net.lan_port
+	first.open(Table.open(20261222, {}, false), 8390, 8391)
+	var pat: Node = _host_seat(first, "Pat")
+	await _click("PLAY WITH FRIENDS")
+	await _frames(5)
+	await _click("I'M A PLAYER")
+	await _wait_scene("Game")
+	game = get_tree().current_scene
+	await _until(func(): return net.mode == "guest" and not game.view.is_empty())
+	var my_seat: String = str(net.client.seat)
+	var my_key: String = str(net.client.token)
+	var was_player: bool = net.mode == "guest" and str(game.view.get("you", "")) != "" and Client.recall(str(first.table.session), "player") == my_key and my_key != ""
+	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _frames(5)
+	await _click("QUIT TO TITLE")
+	await _wait_scene("Title")
+	await _until(func(): return int(first.table.seats[my_seat].peer) < 0, 5.0)
+	await _click("PLAY WITH FRIENDS")
+	await _frames(5)
+	await _click("THIS IS THE TABLE SCREEN")
+	await _wait_scene("Game")
+	game = get_tree().current_scene
+	await _until(func(): return net.mode == "guest" and not game.view.is_empty())
+	await _frames(10)
+	var now_text := JSON.stringify(game.view)
+	_check(was_player and str(net.client.role) == "tv" and str(game.view.get("role", "")) == "tv" and str(game.view.get("you", "x")) == "" and str(net.client.seat) != my_seat
+		and not "\"secret\"" in now_text and not "\"inv\"" in now_text and game.find_child("Start", true, false) == null
+		and str(first.table.seats[my_seat].role) == "player" and int(first.table.seats[my_seat].peer) < 0,
+		"TV REJOIN PASS (same device, same table: player seat saved, left, came back as the table screen with no private seat)")
+	await _shot("tv_rejoin")
+	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _frames(5)
+	await _click("QUIT TO TITLE")
+	await _wait_scene("Title")
+	pat.queue_free()
+	first.close()
+	first.queue_free()
+	await _frames(10)
+
 	# ---- This device as the TABLE SCREEN of someone else's table (found on the network, nothing typed).
 	var other: Node = Host.new()
 	add_child(other)
 	other.lan_port = net.lan_port
 	other.open(Table.open(20261220, {}, false), 8410, 8411)
 	other.table.public = {"url": "http://192.168.43.1:8377/?s=%s&w=8378" % other.table.session, "wifi": "WIFI:T:WPA;S:Cellar Door;P:torch-and-rope;;", "ssid": "Cellar Door"}
-	var ann: Node = _guest(other.ws_port, "player", "Ann")
+	var ann: Node = _host_seat(other, "Ann")                       # that table's own host phone
 	var cy: Node = _guest(other.ws_port, "player", "Cy")
 	await _until(func(): return ann.client.seat != "" and cy.client.seat != "")
 	get_window().size = Vector2i(960, 540)

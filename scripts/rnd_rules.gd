@@ -273,7 +273,8 @@ static func beat(state: Dictionary, name: String, ctx: Dictionary = {}) -> void:
 
 # ---------------------------------------------------------------- actions
 
-## Apply one action from a seat. `who` = {"seat": id, "role": "player" | "dm" | "tv" | "host"}.
+## Apply one action from a seat. `who` = {"seat": id, "role": "player" | "dm" | "tv", "host": bool}
+## (`host` is set by the table, never by a message: true only for the host phone's own seat).
 ## Returns {"ok": bool, "err": String, "dup": bool}. A repeated action id changes nothing.
 static func apply(state: Dictionary, who: Dictionary, action: Dictionary) -> Dictionary:
 	var aid := str(action.get("id", ""))
@@ -286,7 +287,7 @@ static func apply(state: Dictionary, who: Dictionary, action: Dictionary) -> Dic
 	if role == "tv":
 		err = "the table screen only watches"
 	elif t in ["start", "persona"]:
-		err = _table_action(state, role, t, action)
+		err = _table_action(state, role, t, action, bool(who.get("host", false)))
 	elif t in ["whisper", "say", "reveal", "start_fight", "skip", "dm_roll", "set_hp"]:
 		err = _dm_action(state, role, t, action) if role == "dm" else "only the dungeon master can do that"
 	else:
@@ -305,8 +306,8 @@ static func apply(state: Dictionary, who: Dictionary, action: Dictionary) -> Dic
 	return {"ok": err == "", "err": err, "dup": false}
 
 
-static func _table_action(state: Dictionary, role: String, t: String, action: Dictionary) -> String:
-	if not role in ["host", "dm", "player"]:
+static func _table_action(state: Dictionary, role: String, t: String, action: Dictionary, from_host: bool) -> String:
+	if not role in ["dm", "player"]:
 		return "not allowed"
 	if t == "persona":
 		var p := str(action.get("persona", ""))
@@ -314,7 +315,10 @@ static func _table_action(state: Dictionary, role: String, t: String, action: Di
 			return "no such dungeon master"
 		state.persona = p
 		return ""
-	# start: lobby -> opening. Deal one private card per hero and ask what is in their hand.
+	# start: lobby -> opening. Only the host phone's own seat or the dungeon master's seat may
+	# start the table; a guest phone cannot (it would deal the cards and shut the door on others).
+	if not from_host and role != "dm":
+		return "only the host or the dungeon master can start"
 	if state.phase != "lobby":
 		return "already started"
 	var hs := heroes(state)

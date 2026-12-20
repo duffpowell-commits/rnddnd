@@ -206,7 +206,7 @@ func join(ip: String, port: int, role: String, player_name: String, session := "
 		status = guest.status
 		refusal = guest.refusal
 		status_changed.emit())
-	guest.start("ws://%s:%d" % [ip, port], role, player_name, Client.recall(session))
+	guest.start("ws://%s:%d" % [ip, port], role, player_name, Client.recall(session, role))
 	status_changed.emit()
 
 

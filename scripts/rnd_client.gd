@@ -17,6 +17,7 @@ var token := ""
 var role := "player"
 var player_name := ""
 var session := ""
+var wrong_seat := false                      # the table offered a seat of another role: nothing is shown
 var persist := true                          # keep the seat key on this device (stand-in bot seats do not)
 var pending: Dictionary = {}                 # action id -> action, until the host acks it
 var _tag := ""
@@ -44,17 +45,24 @@ func act(action: Dictionary) -> String:
 func on_msg(msg: Dictionary) -> void:
 	match str(msg.get("t", "")):
 		"welcome":
+			if str(msg.get("role", role)) != role:
+				# The table answered with a seat of another kind than this screen asked for.
+				# Never show it: a table screen must not turn into someone's private phone.
+				wrong_seat = true
+				view = {}
+				refused.emit("That seat is a different kind of seat. Join again.")
+				return
+			wrong_seat = false
 			seat = str(msg.get("seat", ""))
 			token = str(msg.get("token", ""))
-			role = str(msg.get("role", role))
 			session = str(msg.get("session", ""))
 			if persist:
-				remember(session, token)
+				remember(session, role, token)
 			for id in pending:                                     # anything the host never answered
 				send.emit({"t": "act", "a": pending[id]})
 		"view":
 			var v: Variant = msg.get("v", {})
-			if v is Dictionary:
+			if v is Dictionary and not wrong_seat and str(v.get("role", role)) == role:
 				view = v
 				view_changed.emit()
 		"ack":
@@ -65,18 +73,19 @@ func on_msg(msg: Dictionary) -> void:
 			refused.emit(str(msg.get("why", "")))
 
 
-# The token is the key to a seat, so it is kept on this device only, per table session.
-static func remember(sess: String, tok: String) -> void:
-	if sess == "" or tok == "":
+# The token is the key to a seat, so it is kept on this device only, per table session AND per
+# role: the key a phone earned as a player is never shown when it later joins as the table screen.
+static func remember(sess: String, as_role: String, tok: String) -> void:
+	if sess == "" or tok == "" or as_role == "":
 		return
 	var c := ConfigFile.new()
 	c.load(SEATS_FILE)
-	c.set_value("seats", sess, tok)
+	c.set_value("seats", "%s|%s" % [sess, as_role], tok)
 	c.save(SEATS_FILE)
 
 
-static func recall(sess: String) -> String:
+static func recall(sess: String, as_role: String) -> String:
 	var c := ConfigFile.new()
-	if sess == "" or c.load(SEATS_FILE) != OK:
+	if sess == "" or as_role == "" or c.load(SEATS_FILE) != OK:
 		return ""
-	return str(c.get_value("seats", sess, ""))
+	return str(c.get_value("seats", "%s|%s" % [sess, as_role], ""))

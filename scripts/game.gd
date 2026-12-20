@@ -93,8 +93,9 @@ func _exit_tree() -> void:
 		subs.place(0.78)
 
 
+## The kind of screen this device chose to be. Never taken from what the table sent back.
 func role() -> String:
-	return str(view.get("role", _net.my_role))
+	return str(_net.my_role)
 
 
 func me() -> String:
@@ -125,8 +126,11 @@ func _on_setting(key: String) -> void:
 
 func _on_view() -> void:
 	view = _net.client.view
+	if not view.is_empty() and str(view.get("role", "")) != str(_net.my_role):
+		view = {}                                                  # a seat of another kind: keep it off this screen
 	if view.is_empty():
 		_layout("wait")
+		_refresh()
 		return
 	rv.sync(view)
 	var phase := str(view.phase)

@@ -1,8 +1,9 @@
-# Proposal: one CI step so the APK carries the browser client (NOT applied)
+# One CI step so the APK carries the browser client (APPLIED in review round 1)
 
-**Status:** waiting on Duff. The build session's safety check blocked editing
-`.github/workflows/build.yml` (a protected file), so the workflow in this PR is the template's,
-unchanged. Everything else for the browser path is built and was exercised by hand (RESULT.md).
+**Status:** Duff said yes on Dec 20 2026, 1:10 PM CT ("Add the CI step so the APK carries the
+browser client"). The two additions below are now in `.github/workflows/build.yml`, Android job.
+They have not run yet: that job stops at "Signing key" until `KEYSTONE_PASS` is added. Before the
+yes, the build session's safety check had blocked the edit, so head `2f0b354` shipped without it.
 
 **Why it is needed.** With no internet in the room, an iPhone or a TV browser can only get the
 game from the host phone. `scripts/rnd_http.gd` serves `res://webclient/` for that. The folder is

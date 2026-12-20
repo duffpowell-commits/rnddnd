@@ -375,6 +375,7 @@ class Rig:
 	var table: RefCounted
 	var clients: Array = []
 	var online: Dictionary = {}
+	var persist_next := false                         # the next join keeps its seat key on "this device"
 
 	func _init(game_seed: int, solo := false) -> void:
 		table = Table.open(game_seed, {}, solo)
@@ -386,6 +387,8 @@ class Rig:
 
 	func join(role: String, who: String, token := "") -> RefCounted:
 		var c: RefCounted = Client.new()
+		c.persist = persist_next                          # only the seat under test writes its key to disk
+		persist_next = false
 		var peer := clients.size()
 		c.role = role
 		c.player_name = who
@@ -739,3 +742,98 @@ func test_rnd_qr_matches_reference() -> void:
 	check(QR.encode("z".repeat(400)).is_empty(), "text too long for the code is refused, not truncated")
 	var auto := QR.encode("http://192.168.43.1:8377/?s=abc234&w=8378")
 	check(auto.size() == 29, "the join link fits a 29x29 code (version 3)")
+
+## Codex review 6431914765, blocker 1: a phone that held a private seat (player or DM) and joins
+## again as the table screen must get a plain table-screen seat. Both ways in are closed: what the
+## device stored for the TV role (nothing), and the private key shown while asking for TV.
+func test_rnd_tv_rejoin_never_brings_back_a_private_seat() -> void:
+	for was in ["player", "dm"]:
+		var rig := Rig.new(41)
+		var host: RefCounted = rig.join("player", "Host")
+		var dm: RefCounted = null
+		var kit: RefCounted = null
+		rig.persist_next = true
+		if was == "dm":
+			kit = rig.join("dm", "Kit")
+			dm = kit
+		else:
+			kit = rig.join("player", "Kit")
+			dm = rig.join("dm", "Dee")
+		host.act({"t": "start"})
+		host.act({"t": "hand", "item": "torch"})
+		if was == "player":
+			kit.act({"t": "hand", "item": "blade"})
+		dm.act({"t": "whisper", "to": host.seat if was == "dm" else kit.seat, "text": "Marrow knows your name."})
+		dm.act({"t": "dm_roll", "sides": 20, "public": false})
+		var sess: String = rig.table.session
+		check(Client.recall(sess, was) == kit.token and kit.token != "", "%s: the seat key is kept under its own role" % was)
+		check(Client.recall(sess, "tv") == "", "%s: nothing is kept for the table-screen role" % was)
+		rig.cut(kit)
+		var honest: RefCounted = rig.join("tv", "", Client.recall(sess, "tv"))
+		var forced: RefCounted = rig.join("tv", "", kit.token)       # an old or hostile client shows the private key
+		for t in [honest, forced]:
+			var text := JSON.stringify(t.view)
+			check(str(t.role) == "tv" and str(t.view.get("role", "")) == "tv" and t.seat != "" and t.seat != kit.seat,
+				"%s -> TV: a new table-screen seat, not the old one" % was)
+			check(str(t.view.get("you", "x")) == "" and not "\"secret\"" in text and not "\"inv\"" in text,
+				"%s -> TV: no private card, no bag" % was)
+			check(not "Marrow knows your name" in text and not "behind the screen" in text and not "\"hint\"" in text,
+				"%s -> TV: no whisper, no DM roll, no prompt card" % was)
+			check(not t.view.actors.has("mob_minion"), "%s -> TV: no unseen skeleton" % was)
+			var before := _strip(rig.table.state)
+			var rev := int(rig.table.state.rev)
+			for a in [{"t": "end"}, {"t": "listen"}, {"t": "move", "to": [2, 2]}, {"t": "start"}, {"t": "skip"},
+					{"t": "dm_roll", "sides": 20}, {"t": "whisper", "to": host.seat, "text": "x"}, {"t": "set_hp", "target": "pc_1", "hp": 1}]:
+				t.act(a)
+			check(_strip(rig.table.state) == before and int(rig.table.state.rev) == rev, "%s -> TV: no action rights at all" % was)
+		check(int(rig.table.seats[kit.seat].peer) < 0 and str(rig.table.seats[kit.seat].role) == was, "%s: the private seat is still there, still away" % was)
+		# The same phone coming back in the SAME role still gets its seat, with its private truth.
+		var back: RefCounted = rig.join(was, "Kit", Client.recall(sess, was))
+		var mine := JSON.stringify(back.view)
+		check(back.seat == kit.seat and str(back.role) == was, "%s: same-role rejoin keeps the seat" % was)
+		if was == "player":
+			check(str(back.view.actors[back.view.you].secret) != "" and "Marrow knows your name" in mine, "player: card and whisper are back on the right phone")
+		else:
+			check("behind the screen" in mine and back.view.actors.has("mob_minion"), "dm: the DM's private roll and full map are back on the DM phone")
+	# Last line of defence on the screen side: a welcome for another role is never adopted or shown.
+	var c: RefCounted = Client.new()
+	c.persist = false
+	c.role = "tv"
+	var said: Array = []
+	c.refused.connect(func(why: String): said.append(why))
+	c.on_msg({"t": "welcome", "seat": "s2", "token": "k", "role": "player", "session": "x"})
+	c.on_msg({"t": "view", "v": {"role": "player", "you": "pc_2", "actors": {}}})
+	check(c.view.is_empty() and c.seat == "" and c.token == "" and said.size() == 1, "a screen that asked to be the TV never adopts or draws a player seat")
+
+
+## Codex review 6431914765, blocker 2: START belongs to the host phone's own seat or the DM seat.
+func test_rnd_only_the_host_or_the_dm_starts_the_table() -> void:
+	var rig := Rig.new(52)
+	var host: RefCounted = rig.join("player", "Host")                # first seat = the host phone's own door
+	var guest: RefCounted = rig.join("player", "Guest")
+	var before := _strip(rig.table.state)
+	var rev := int(rig.table.state.rev)
+	guest.act({"t": "start"})
+	guest.send.emit({"t": "act", "a": {"t": "start", "host": true, "id": "forged-1"}})   # a forged flag is just data
+	var dealt := false
+	for id in Rules.heroes(rig.table.state):
+		dealt = dealt or str(rig.table.state.actors[id].secret) != ""
+	check(rig.table.state.phase == "lobby" and _strip(rig.table.state) == before and int(rig.table.state.rev) == rev,
+		"a guest's START changes nothing: phase, dice state and seats are as they were")
+	check(not dealt and rig.table.state.log.is_empty(), "no secret cards were dealt")
+	check(rig.join("player", "Late").seat != "", "the door is still open for a late player")
+	host.act({"t": "start"})
+	check(rig.table.state.phase == "opening" and Rules.heroes(rig.table.state).size() == 3, "the host phone's own seat starts the table")
+	var two := Rig.new(53)
+	two.join("player", "Host")
+	var dm: RefCounted = two.join("dm", "Dee")                       # a guest phone, but it holds the DM seat
+	dm.act({"t": "start"})
+	check(two.table.state.phase == "opening", "the dungeon master's seat starts the table")
+	var solo := Rig.new(54, true)
+	var only: RefCounted = solo.join("player", "Solo")
+	only.act({"t": "start"})
+	check(solo.table.state.phase == "opening", "a solo player starts their own table")
+	var raw := Rules.new_state(9)
+	Rules.add_hero(raw, "s1", "A")
+	check(not Rules.apply(raw, {"seat": "s1", "role": "player"}, {"t": "start"}).ok and raw.phase == "lobby",
+		"the rules refuse START from a player seat that is not the host's")

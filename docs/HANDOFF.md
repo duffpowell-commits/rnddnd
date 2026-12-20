@@ -1,6 +1,7 @@
 # Handoff: rnddnd (newest first)
 
-**State, Dec 20 2026 (Claude, builder):** slice 1 is in draft PR `claude/rnddnd-slice1`. Not merged.
+**State, Dec 20 2026 (Claude, builder):** slice 1 is in draft PR #1, `claude/rnddnd-slice1`. Not merged.
+Review round 1 (Codex, CHANGES REQUESTED on 2f0b354) is answered: RESULT.md section 0.
 Read RESULT.md first: it lists what is proven by tests, what was only seen in a browser on a build
 box, and what nobody has checked on a real phone yet.
 
@@ -23,8 +24,8 @@ box, and what nobody has checked on a real phone yet.
 | `scripts/title.gd` | CONTINUE / PLAY SOLO / PLAY WITH FRIENDS. |
 
 ## Commands
-`tools/test.sh` -> `TESTS PASS` (35 rule tests, 13 of them rnddnd). `tools/autoplay.sh` ->
-`AUTOPLAY PASS` (about 135 s). `python3 tools/mutation_check.py` breaks 18 rules one at a time and
+`tools/test.sh` -> `TESTS PASS` (37 rule tests, 15 of them rnddnd). `tools/autoplay.sh` ->
+`AUTOPLAY PASS` (about 140 s). `python3 tools/mutation_check.py` breaks 21 rules one at a time and
 expects a red test each time. `python3 tools/unpack_kaykit.py --check` -> `KAYKIT UNPACK PASS`.
 
 ## Next step

@@ -13,6 +13,8 @@ extends RefCounted
 const Rules = preload("res://scripts/rnd_rules.gd")
 const Narrator = preload("res://scripts/rnd_narrator.gd")
 
+const LOCAL_PEER := 0                           # the host phone's own screen; network peers start at 1
+
 signal outbox(peer: int, msg: Dictionary)
 signal changed                                  # state moved: the host saves a checkpoint
 
@@ -56,7 +58,8 @@ func handle(peer: int, msg: Dictionary) -> void:
 			if seat == "" or not a is Dictionary:
 				outbox.emit(peer, {"t": "refused", "why": "say hello first"})
 				return
-			var res: Dictionary = Rules.apply(state, {"seat": seat, "role": seats[seat].role}, a)
+			# `host` = this message came through the host phone's own door (peer 0), never from the network.
+			var res: Dictionary = Rules.apply(state, {"seat": seat, "role": seats[seat].role, "host": peer == LOCAL_PEER}, a)
 			outbox.emit(peer, {"t": "ack", "id": str(a.get("id", "")), "ok": res.ok, "err": res.err})
 			if res.ok and not res.dup:
 				_after_change()
@@ -66,14 +69,17 @@ func _hello(peer: int, msg: Dictionary) -> void:
 	var token := str(msg.get("token", ""))
 	var role := str(msg.get("role", "player"))
 	var who := str(msg.get("name", "")).strip_edges().left(14)
+	if not role in ["player", "dm", "tv"]:
+		outbox.emit(peer, {"t": "refused", "why": "unknown role"})
+		return
 	var seat := ""
 	for id in seats:
-		if token != "" and str(seats[id].token) == token:
-			seat = id                                              # welcome back: same seat
+		# Welcome back, same seat: only when the key AND the role asked for both match. A key shown
+		# with another role (a phone that was a player now joining as the table screen) opens
+		# nothing: it is treated as a new arrival, so a private seat can never come back on a TV.
+		if token != "" and str(seats[id].token) == token and str(seats[id].role) == role:
+			seat = id
 	if seat == "":
-		if not role in ["player", "dm", "tv"]:
-			outbox.emit(peer, {"t": "refused", "why": "unknown role"})
-			return
 		if role == "dm":
 			for id in seats:
 				if seats[id].role == "dm":
@@ -91,8 +97,6 @@ func _hello(peer: int, msg: Dictionary) -> void:
 		seats[seat] = {"token": _word(16), "name": who, "role": role, "peer": -1}
 		if role == "dm":
 			state.dm = "human"
-	else:
-		role = str(seats[seat].role)
 	for id in seats:                                                 # one live connection per seat
 		if int(seats[id].peer) == peer:
 			seats[id].peer = -1

@@ -3,3 +3,9 @@ RED  a dropped phone never redials -> FAIL: REJOIN PASS (dropped phone reconnect
 RED  off-turn phone keeps its own eyes -> FAIL: SPECTATE PASS (off-turn, this phone looks through the active hero's eyes: WATCHING
 RED  TV is handed the players' controls -> FAIL: TV VIEW PASS (map, turn banner, narration and dice; no controls): "Cold iron finds C
 BOT MUTATIONS DONE
+
+--- Round 1 (after Codex review 6431914765). Run by hand, one at a time, with: godot ... -- --autoplay --only-table
+RED  a guest phone may start the table (rules guard off) -> FAIL: START GUARD PASS (a guest phone's START is refused by the host: still the lobby, no cards dealt)
+RED  the referee resumes a seat whatever role is asked -> FAIL: ROLE GUARD PASS (a player's seat key shown while joining as the table screen opens a TV seat only: no card, no bag
+RED  as reviewed at 2f0b354 (seat key recalled by session alone + referee resumes any role) -> FAIL: ROLE GUARD PASS (a player's seat key shown while joining as the table screen opens a TV seat only: no card, no bag; the player keeps the seat)|FAIL: TV REJOIN PASS (same device, same table: player seat saved, left, came back as the table screen with no p
+Note: my first scripted run of these three captured no output at all (the harness, not the game), so it proved nothing and is not counted.

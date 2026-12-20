@@ -1,13 +1,16 @@
 baseline: GREEN
-RED  whisper leaks to everyone -> test_rnd_each_screen_gets_only_its_truth
-RED  unseen skeletons sent to phones/TV -> test_rnd_each_screen_gets_only_its_truth
-RED  secret + bag sent to every seat -> test_rnd_each_screen_gets_only_its_truth
+RED  whisper leaks to everyone -> test_rnd_each_screen_gets_only_its_truth, test_rnd_tv_rejoin_never_brings_back_a_private_seat
+RED  unseen skeletons sent to phones/TV -> test_rnd_each_screen_gets_only_its_truth, test_rnd_tv_rejoin_never_brings_back_a_private_seat
+RED  secret + bag sent to every seat -> test_rnd_each_screen_gets_only_its_truth, test_rnd_tv_rejoin_never_brings_back_a_private_seat
 RED  action ids not remembered (resend applies twice) -> test_rnd_action_ids_apply_once
 RED  TV may start / change the DM -> test_rnd_each_screen_gets_only_its_truth
+RED  a guest phone may start the table -> test_rnd_only_the_host_or_the_dm_starts_the_table
+RED  a private seat's key works for another role (TV rejoin leak) -> test_rnd_tv_rejoin_never_brings_back_a_private_seat
+RED  a screen adopts and draws a seat of another role -> test_rnd_tv_rejoin_never_brings_back_a_private_seat
 RED  anyone may act on any turn -> test_rnd_turns_pass_and_only_the_active_hero_acts
 RED  move allowance ignored -> test_rnd_turns_pass_and_only_the_active_hero_acts
 RED  personality changes a die -> test_rnd_personality_never_bends_the_dice
-RED  seat key ignored on rejoin -> test_rnd_guest_rejoins_the_same_seat, test_rnd_host_restart_keeps_the_table
+RED  seat key ignored on rejoin -> test_rnd_guest_rejoins_the_same_seat, test_rnd_host_restart_keeps_the_table, test_rnd_tv_rejoin_never_brings_back_a_private_seat
 RED  seat keys from the dice seed -> test_rnd_seat_keys_are_not_guessable_from_the_dice
 RED  dice state lost on restore -> test_rnd_host_restart_keeps_the_table
 RED  second DM allowed -> test_rnd_each_screen_gets_only_its_truth
@@ -18,4 +21,4 @@ RED  robot line too long -> test_rnd_narration_stays_short
 RED  solo meets two skeletons -> test_rnd_room_is_sound
 RED  ending never reached (leave ignored) -> test_rnd_two_endings_plus_the_bad_one
 after restore: GREEN
-MUTATIONS ALL CAUGHT (18)
+MUTATIONS ALL CAUGHT (21)

@@ -168,3 +168,16 @@ makes them, and the next session commits them.
   takes about 135 s here; the bot now also hosts, joins, drops and rejoins over real sockets.
 
 Open questions for Duff are in RESULT.md, not here.
+
+## 2026-12-20 review round 1 (Codex review 6431914765 on 2f0b354)
+
+- **A seat comes back only when key AND role match.** Why: a phone that had been a player or the DM
+  rejoined as the table screen and got its private seat back, on a screen meant for the whole room.
+  Keys are now stored per session and role, the table checks both, and a screen refuses a seat of
+  another role.
+- **START belongs to the host phone's own seat or the DM seat.** Why: any guest could start, which
+  dealt the cards and shut the door on late players. The table marks the host's own door itself;
+  nothing a message says can claim it.
+- **Browser client goes into the APK in CI** (Duff, Dec 20 1:10 PM CT). One step + one fail-closed
+  check in the Android job. Unproven until the first signed build.
+
