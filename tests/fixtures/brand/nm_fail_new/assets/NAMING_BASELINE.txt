@@ -1,0 +1,2 @@
+# grandfathered paths (one per line)
+assets/models/legacy_model.glb

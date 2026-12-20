@@ -1,0 +1,9 @@
+action
+arcade
+phone
+portrait
+casual
+singleplayer
+short
+godot
+indie

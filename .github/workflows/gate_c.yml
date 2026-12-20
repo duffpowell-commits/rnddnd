@@ -1,0 +1,22 @@
+name: Gate C
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  milestone-truth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Milestone fixtures
+        run: sh tools/test_gate_c.sh
+      - name: Compare PR claims with branch scope
+        run: python3 tools/gate_c.py

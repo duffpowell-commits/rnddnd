@@ -1,0 +1,9 @@
+env:
+  GODOT_VERSION: 4.8-stable
+jobs:
+  android:
+    steps:
+      - name: Signing key (the keystone)
+        env:
+          KEYSTONE_PASS: ${{ secrets.KEYSTONE_PASS }}
+        run: bash signing/unlock.sh

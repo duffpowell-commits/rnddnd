@@ -1,0 +1,38 @@
+name: brand
+
+# Brand hooks (page kit + brand lint), inherited by every game: page kit complete, logo canonical,
+# package + AI-disclosure present, art naming contract, crew art. tools/brand_lint.py; self-test
+# tools/test_brand_lint.sh.
+# Deliberately NO path filters (Codex review of 1f5f357, finding 1): build.yml ignores Markdown, so a
+# PR that only deletes or empties page_kit/description.md never started the brand check. This
+# workflow runs on every PR and every push to main, whatever changed. It's cheap (~1 min, no Godot).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  brand:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Brand checks bite (pass + fail fixtures)
+        run: |
+          python3 -m pip install --quiet "pillow==11.0.0"
+          sh tools/test_brand_lint.sh
+      - name: Brand checks on this repo
+        run: python3 tools/brand_lint.py all

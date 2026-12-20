@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<!-- web_smoke PASS fixture: a canvas that paints a real first frame after a short "boot". -->
+<html><body style="margin:0;background:#000">
+<canvas id="canvas" width="540" height="960" style="display:block;width:540px;height:960px"></canvas>
+<script>
+setTimeout(function () {
+  var c = document.getElementById("canvas"), g = c.getContext("2d");
+  var grad = g.createLinearGradient(0, 0, 540, 960);
+  grad.addColorStop(0, "#1b1f3b"); grad.addColorStop(1, "#e0702a");
+  g.fillStyle = grad; g.fillRect(0, 0, 540, 960);
+  g.fillStyle = "#ffffff"; g.font = "bold 56px sans-serif"; g.fillText("FIRST FRAME", 70, 480);
+  for (var i = 0; i < 40; i++) { g.fillStyle = "hsl(" + (i * 9) + ",80%,60%)"; g.fillRect(20 + i * 12, 600, 10, 10 + i * 4); }
+}, 800);
+</script></body></html>

@@ -1,0 +1,10 @@
+template
+godot
+phone
+portrait
+android
+singleplayer
+arcade
+casual
+touch
+indie

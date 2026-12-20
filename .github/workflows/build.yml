@@ -1,0 +1,382 @@
+name: build
+
+# Every push to main (and every PR): parse every script, run the rule tests, play the whole
+# flow with the autoplay bot (screenshots in the run's "renders" artifact), then build a
+# signed APK. On main the APK + version.json go to the "dev" release; installed copies offer
+# the update in-game (scripts/updater.gd).
+# Nothing here is game-specific: package name, APK name and the updater's URL all come from
+# the repo name, so a game made from this template builds with no edits.
+on:
+  push:
+    branches: [main]
+    # assets/audio/inbox: raw uploads; audio_intake.yml converts them and then starts this build.
+    paths-ignore: ["docs/**", "**/*.md", "grok_art/**", "assets/audio/inbox/**"]
+  pull_request:
+    paths-ignore: ["docs/**", "**/*.md", "grok_art/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  GODOT_VERSION: 4.8-stable
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # PRs build the PR head itself, not GitHub's synthetic merge commit, so the Gate B
+          # receipt can name the exact source it measured (Codex review of 1b5d745, finding 1).
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Record + verify the source commit this job builds
+        id: src
+        env:
+          WANT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          GOT=$(git rev-parse HEAD)
+          echo "source commit: $GOT (want $WANT)"
+          [ "$GOT" = "$WANT" ] || { echo "::error::checked out $GOT, not $WANT"; exit 1; }
+          echo "sha=$GOT" >> "$GITHUB_OUTPUT"
+      - name: Check build permissions
+        run: /usr/bin/python3 tools/test_build_permissions.py
+      - name: "Universal check 1: signing complete + unlock.sh fails closed"
+        # signing/ must hold *.keystore.enc, its .sha256 pin and unlock.sh, and unlock.sh must exit
+        # non-zero without KEYSTONE_PASS (no throwaway keys). Runs on stubs: no key is made.
+        run: python3 tools/check_signing.py signing
+      - name: "Universal check 3: Android package identity"
+        # The Android preset's unique_name must be this repo's package and never com.duffpowell.starter.
+        run: python3 tools/check_package.py
+      - name: "Universal check 5: repo doctor (template leftovers, 4.8 pin, presets, signing names, fail-closed)"
+        run: python3 tools/repo_doctor.py
+      - name: Universal checks bite (pass + fail fixtures for checks 1, 3, 4, 5)
+        run: sh tools/test_universal_checks.sh --no-web
+      - name: Install Godot
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip
+          unzip -q godot.zip && sudo mv Godot_v${GODOT_VERSION}_linux.x86_64 /usr/local/bin/godot
+          # 4.8.x only: fail if CI or the project drifts off 4.8.
+          godot --version | grep -q "^4\.8\." || { echo "Godot must be 4.8.x, got $(godot --version)"; exit 1; }
+          grep -q 'config/features=PackedStringArray("4.8"' project.godot || { echo "project.godot config/features must be 4.8"; exit 1; }
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb ffmpeg >/dev/null   # update first: a stale runner index 404s (Nov 25)
+      - name: Import
+        run: timeout 300 godot --headless --path . --import || true
+      - name: Parse every script
+        # With autoloads loaded (plain --check-only reports false errors for them). A parse
+        # error makes a scene hang instead of failing, so this runs first.
+        run: timeout 120 godot --headless --path . --script tools/check_scripts.gd 2>&1 | tee check.log; grep -q "^SCRIPTS OK" check.log
+      - name: Buffer sender only makes drafts
+        run: python3 tools/test_buffer_drafts.py
+      - name: Audio intake converts, levels and logs uploads; every clip has a SOURCES.md row
+        run: python3 tools/test_audio_intake.py
+      - name: Rule lock + duff-ok guard
+        run: sh tools/test_rule_lock.sh
+      - name: Rule tests
+        # A test that crashes stops without failing a check, so a SCRIPT ERROR is a failure too.
+        run: XDG_DATA_HOME=$(mktemp -d) timeout 120 godot --headless --path . --script tests/run_tests.gd 2>&1 | tee tests.log; grep -q "^ALL PASS" tests.log && ! grep -q "SCRIPT ERROR" tests.log
+      - name: Autoplay (boot -> intro -> title -> play -> pause -> settings -> continue -> game over -> title)
+        run: |
+          mkdir -p renders
+          tools/autoplay.sh $PWD/renders
+          ! grep -qE "^FAIL|SCRIPT ERROR" autoplay.log
+          grep -q "^CLIP PASS" autoplay.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: renders
+          path: renders
+
+  web:
+    # Browser build for itch.io (jams like Slapjam need a game that plays in a phone browser).
+    # Single-threaded export, so itch needs no SharedArrayBuffer setting. On main the zip goes
+    # to the "dev" release as <repo>_web.zip: upload it to itch as "HTML" and tick "played in the browser".
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      src: ${{ steps.src.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # PRs build the PR head itself, not GitHub's synthetic merge commit, so the Gate B
+          # receipt can name the exact source it measured (Codex review of 1b5d745, finding 1).
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Record + verify the source commit this job builds
+        id: src
+        env:
+          WANT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          GOT=$(git rev-parse HEAD)
+          echo "source commit: $GOT (want $WANT)"
+          [ "$GOT" = "$WANT" ] || { echo "::error::checked out $GOT, not $WANT"; exit 1; }
+          echo "sha=$GOT" >> "$GITHUB_OUTPUT"
+      - name: Install Godot + export templates
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip
+          unzip -q godot.zip && sudo mv Godot_v${GODOT_VERSION}_linux.x86_64 /usr/local/bin/godot
+          godot --version | grep -q "^4\.8\." || { echo "Godot must be 4.8.x, got $(godot --version)"; exit 1; }
+          curl -fsSL --retry 5 --retry-all-errors -o tpl.tpz https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates
+          unzip -q tpl.tpz -d /tmp/tpl
+          mv /tmp/tpl/templates ~/.local/share/godot/export_templates/${GODOT_VERSION/-/.}
+      - name: Stamp build number and repo
+        run: |
+          echo "${GITHUB_SHA::7} $(date -u +%Y-%m-%d) #${{ github.run_number }}" > build.txt
+          echo "${{ github.run_number }}" > build_code.txt
+          echo "$GITHUB_REPOSITORY" > repo.txt
+          echo "WEBZIP=${GITHUB_REPOSITORY#*/}_web.zip" >> $GITHUB_ENV
+      - name: Import
+        run: timeout 300 godot --headless --path . --import || true
+      - name: Export Web
+        run: |
+          mkdir -p build/web
+          godot --headless --path . --export-release "Web" build/web/index.html 2>&1 | tee export.log
+          grep -A8 "configuration errors" export.log || true
+          test -f build/web/index.html && test -f build/web/index.wasm && test -f build/web/index.pck
+          (cd build/web && zip -q -r "../../$WEBZIP" .)
+          ls -la build/web "$WEBZIP"
+      - uses: actions/setup-python@v5
+        # 3.12: the runner's default Python 3.14 has no greenlet wheel for playwright 1.49 (build #85).
+        with:
+          python-version: "3.12"
+      - name: "Universal check 2: web export boots and draws a non-blank first frame"
+        # Headless Chromium (software WebGL) loads the export; a blank or canvas-dead export fails.
+        run: |
+          python3 -m pip install --quiet "playwright==1.49.0" "pillow==11.0.0"
+          export CHROME_BIN=$(command -v google-chrome || command -v chromium)
+          sh tools/test_universal_checks.sh 2>&1 | grep -E "web|UNIVERSAL" | tee smoke_fixtures.log
+          grep -q "^UNIVERSAL CHECKS PASS" smoke_fixtures.log
+          python3 tools/web_smoke.py build/web --timeout 90 --shot web_first_frame.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web_first_frame
+          path: web_first_frame.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: ${{ env.WEBZIP }}
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      src: ${{ steps.src.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # PRs build the PR head itself, not GitHub's synthetic merge commit, so the Gate B
+          # receipt can name the exact source it measured (Codex review of 1b5d745, finding 1).
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Record + verify the source commit this job builds
+        id: src
+        env:
+          WANT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          GOT=$(git rev-parse HEAD)
+          echo "source commit: $GOT (want $WANT)"
+          [ "$GOT" = "$WANT" ] || { echo "::error::checked out $GOT, not $WANT"; exit 1; }
+          echo "sha=$GOT" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Godot + export templates
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip
+          unzip -q godot.zip && sudo mv Godot_v${GODOT_VERSION}_linux.x86_64 /usr/local/bin/godot
+          # 4.8.x only: fail if CI or the project drifts off 4.8.
+          godot --version | grep -q "^4\.8\." || { echo "Godot must be 4.8.x, got $(godot --version)"; exit 1; }
+          grep -q 'config/features=PackedStringArray("4.8"' project.godot || { echo "project.godot config/features must be 4.8"; exit 1; }
+          curl -fsSL --retry 5 --retry-all-errors -o tpl.tpz https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates
+          unzip -q tpl.tpz -d /tmp/tpl
+          mv /tmp/tpl/templates ~/.local/share/godot/export_templates/${GODOT_VERSION/-/.}
+      - name: Signing key (the keystone)
+        # Android only installs an update over an app signed with the SAME key. The keystone signs
+        # every Duff game except Lethemoor (own key). signing/unlock.sh picks the key; docs/SIGNING.md.
+        env:
+          KEYSTONE_PASS: ${{ secrets.KEYSTONE_PASS }}
+        run: |
+          bash signing/unlock.sh
+          mkdir -p ~/.config/godot
+          MM=$(echo "$GODOT_VERSION" | cut -d- -f1 | cut -d. -f1,2)
+          cat > ~/.config/godot/editor_settings-$MM.tres <<TRES
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$PWD/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          TRES
+          cp ~/.config/godot/editor_settings-$MM.tres ~/.config/godot/editor_settings-4.tres
+      - name: Stamp build number, repo and package name
+        run: |
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          SLUG=$(echo "$REPO_NAME" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')
+          case "$SLUG" in [0-9]*) SLUG="g$SLUG";; esac
+          TITLE=$(sed -n 's/^config\/name="\(.*\)"/\1/p' project.godot)
+          echo "${GITHUB_SHA::7} $(date -u +%Y-%m-%d) #${{ github.run_number }}" > build.txt
+          echo "${{ github.run_number }}" > build_code.txt
+          echo "$GITHUB_REPOSITORY" > repo.txt
+          sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/; s/^version\/name=.*/version\/name=\"0.1.${{ github.run_number }}\"/" export_presets.cfg
+          # unique_name is NOT rewritten: the committed one passed universal check 3 and ships as-is.
+          sed -i "s/^package\/name=.*/package\/name=\"$TITLE\"/" export_presets.cfg
+          grep -nE "^(version|package)/" export_presets.cfg
+          echo "APK=$REPO_NAME.apk" >> $GITHUB_ENV
+      - name: Import
+        run: timeout 300 godot --headless --path . --import || true
+      - name: Export Android APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          mkdir -p build/android
+          godot --headless --path . --export-debug "Android" build/android/$APK 2>&1 | tee export.log
+          grep -A8 "configuration errors" export.log || true
+          test -f build/android/$APK
+          ls -la build/android
+      - name: Check the APK can update itself
+        run: |
+          AAPT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt
+          $AAPT dump badging build/android/$APK | grep -E "^package:"
+          WANT=$(python3 tools/check_package.py | sed -n 's/^declared package: \([^ ]*\).*/\1/p')
+          $AAPT dump badging build/android/$APK | grep -q "^package: name='$WANT'" || { echo "APK package is not $WANT"; exit 1; }
+          $AAPT dump permissions build/android/$APK | tee perms.txt
+          grep -q "REQUEST_INSTALL_PACKAGES" perms.txt
+          grep -q "android.permission.INTERNET" perms.txt
+          grep -q "android.permission.VIBRATE" perms.txt
+          $AAPT dump badging build/android/$APK | grep -q "versionCode='${{ github.run_number }}'"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: build/android/${{ env.APK }}
+
+  receipt:
+    # Universal check 4 (Gate B receipt): CI recomputes each built artifact's byte size + SHA-256
+    # from the files themselves and posts them on the PR (one comment, updated each run).
+    needs: [web, android]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # PRs build the PR head itself, not GitHub's synthetic merge commit, so the Gate B
+          # receipt can name the exact source it measured (Codex review of 1b5d745, finding 1).
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: artifacts
+      - name: Recompute size + SHA-256, verify, post on the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WEB_SRC: ${{ needs.web.outputs.src }}
+          APK_SRC: ${{ needs.android.outputs.src }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          ls -la artifacts
+          # Provenance: both artifacts must come from checkouts verified equal to the PR head.
+          echo "web built from $WEB_SRC, apk built from $APK_SRC, PR head $HEAD_SHA"
+          [ "$WEB_SRC" = "$HEAD_SHA" ] && [ "$APK_SRC" = "$HEAD_SHA" ] || { echo "::error::artifact source != PR head"; exit 1; }
+          python3 tools/receipt.py make artifacts/* --json receipt.json --md receipt.md --head "$HEAD_SHA" --source "$HEAD_SHA" --run "$RUN_URL"
+          python3 tools/receipt.py verify receipt.json artifacts/*
+          cat receipt.md >> "$GITHUB_STEP_SUMMARY"
+          ID=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --paginate \
+               --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- gate-b-receipt -->"))) | .id' | tail -1)
+          if [ -n "$ID" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$ID" -F body=@receipt.md >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@receipt.md >/dev/null
+          fi
+          echo "Receipt posted on PR #$PR for $HEAD_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: receipt
+          path: receipt.json
+
+  publish_clip:
+    needs: [test]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: renders
+          path: renders
+      - name: Gameplay clip to the "dev" release (main only)
+        # renders/gameplay.mp4 = 10 s of real play recorded by the bot; watch it without installing.
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f renders/gameplay.mp4
+          cp renders/gameplay.mp4 "${GITHUB_REPOSITORY#*/}_gameplay.mp4"
+          gh release view dev >/dev/null 2>&1 || gh release create dev --prerelease --title "Latest dev build" --notes "Rebuilt on every push to main."
+          gh release upload dev "${GITHUB_REPOSITORY#*/}_gameplay.mp4" --clobber
+
+  publish_web:
+    needs: [publish_clip, web]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: .
+      - name: Publish to the "dev" release (main only)
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          WEBZIP="${GITHUB_REPOSITORY#*/}_web.zip"
+          gh release view dev >/dev/null 2>&1 || gh release create dev --prerelease --title "Latest dev build" --notes "Rebuilt on every push to main."
+          gh release upload dev "$WEBZIP" --clobber
+
+  publish_apk:
+    needs: [publish_clip, android]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: build/android
+      - name: Publish to the "dev" release (main only)
+        # One fixed release: Releases -> dev -> tap the APK. version.json goes up LAST so a
+        # phone never sees a build number before its APK is there.
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="${GITHUB_REPOSITORY#*/}.apk"
+          gh release view dev >/dev/null 2>&1 || gh release create dev --prerelease --title "Latest dev build" --notes "Rebuilt on every push to main."
+          gh release upload dev build/android/$APK --clobber
+          echo "{\"code\": ${{ github.run_number }}, \"sha\": \"${GITHUB_SHA::7}\"}" > version.json
+          gh release upload dev version.json --clobber
+          gh release edit dev --notes "Rebuilt on every push to main. Last: build ${{ github.run_number }} (${GITHUB_SHA::7})"

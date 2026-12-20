@@ -1,0 +1,16 @@
+{
+  "head": "0000000",
+  "run": null,
+  "artifacts": [
+    {
+      "name": "artifact.apk",
+      "bytes": 57,
+      "sha256": "b07e2b2ad67e6f77356fef517c97a7454716c0753c3e03096932913866ac1a3d"
+    },
+    {
+      "name": "artifact.apk",
+      "bytes": 57,
+      "sha256": "b07e2b2ad67e6f77356fef517c97a7454716c0753c3e03096932913866ac1a3d"
+    }
+  ]
+}

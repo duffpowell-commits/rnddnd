@@ -1,0 +1,196 @@
+extends RefCounted
+## The table: the ONE referee. Lives on the host phone only. Phones, the TV and the DM phone are
+## "peers" that send small JSON messages; the table answers each seat with the slice of truth that
+## seat may know (Rules.view_for). The host's own screen is peer 0 and goes through the same door,
+## so the host cannot see more than its seat either.
+##
+## Messages in:  {"t":"hello","name":..,"role":"player|dm|tv","token":..}   {"t":"act","a":{...}}
+## Messages out: {"t":"welcome",...}  {"t":"view","v":{...}}  {"t":"ack","id":..,"ok":..,"err":..}
+##               {"t":"refused","why":..}
+## A seat is kept by its secret token: a phone that drops and comes back with the same token gets
+## the same seat, hero, bag and turn (rejoin), and resent actions are applied at most once.
+
+const Rules = preload("res://scripts/rnd_rules.gd")
+const Narrator = preload("res://scripts/rnd_narrator.gd")
+
+signal outbox(peer: int, msg: Dictionary)
+signal changed                                  # state moved: the host saves a checkpoint
+
+var state: Dictionary = {}
+var session := ""
+var solo := false
+var seats: Dictionary = {}                      # seat id -> {token, name, role, peer}
+var narrator := Narrator.new()
+var mob_delay := 1.1                            # seconds a skeleton "thinks", so phones can follow
+var _mob_wait := 0.0
+var _next_seat := 1
+var _rng := RandomNumberGenerator.new()
+
+
+static func open(game_seed: int, cfg: Dictionary = {}, is_solo := false) -> RefCounted:
+	var t: RefCounted = new()
+	t._rng.seed = game_seed
+	t.state = Rules.new_state(game_seed, cfg)
+	t.session = t._word(6)
+	t.solo = is_solo
+	return t
+
+
+func _word(n: int) -> String:
+	var s := ""
+	for i in n:
+		s += "abcdefghjkmnpqrstuvwxyz23456789"[_rng.randi() % 31]
+	return s
+
+
+# ---------------------------------------------------------------- peers
+
+func handle(peer: int, msg: Dictionary) -> void:
+	match str(msg.get("t", "")):
+		"hello":
+			_hello(peer, msg)
+		"act":
+			var seat := seat_of(peer)
+			var a: Variant = msg.get("a", {})
+			if seat == "" or not a is Dictionary:
+				outbox.emit(peer, {"t": "refused", "why": "say hello first"})
+				return
+			var res: Dictionary = Rules.apply(state, {"seat": seat, "role": seats[seat].role}, a)
+			outbox.emit(peer, {"t": "ack", "id": str(a.get("id", "")), "ok": res.ok, "err": res.err})
+			if res.ok and not res.dup:
+				_after_change()
+
+
+func _hello(peer: int, msg: Dictionary) -> void:
+	var token := str(msg.get("token", ""))
+	var role := str(msg.get("role", "player"))
+	var who := str(msg.get("name", "")).strip_edges().left(14)
+	var seat := ""
+	for id in seats:
+		if token != "" and str(seats[id].token) == token:
+			seat = id                                              # welcome back: same seat
+	if seat == "":
+		if not role in ["player", "dm", "tv"]:
+			outbox.emit(peer, {"t": "refused", "why": "unknown role"})
+			return
+		if role == "dm":
+			for id in seats:
+				if seats[id].role == "dm":
+					outbox.emit(peer, {"t": "refused", "why": "This table already has a dungeon master."})
+					return
+			if state.phase != "lobby":
+				outbox.emit(peer, {"t": "refused", "why": "The game has started. Join as the table screen to watch."})
+				return
+		seat = "s%d" % _next_seat
+		if role == "player":
+			if Rules.add_hero(state, seat, who) == "":
+				outbox.emit(peer, {"t": "refused", "why": "The table is full or already playing. Join as the table screen to watch."})
+				return
+		_next_seat += 1
+		seats[seat] = {"token": _word(16), "name": who, "role": role, "peer": -1}
+		if role == "dm":
+			state.dm = "human"
+	else:
+		role = str(seats[seat].role)
+	for id in seats:                                                 # one live connection per seat
+		if int(seats[id].peer) == peer:
+			seats[id].peer = -1
+	seats[seat].peer = peer
+	outbox.emit(peer, {"t": "welcome", "seat": seat, "token": seats[seat].token, "role": role, "session": session})
+	state.rev = int(state.rev) + 1
+	_after_change()
+
+
+func drop(peer: int) -> void:
+	for id in seats:
+		if int(seats[id].peer) == peer:
+			seats[id].peer = -1
+			state.rev = int(state.rev) + 1
+			_broadcast()
+
+
+func seat_of(peer: int) -> String:
+	for id in seats:
+		if int(seats[id].peer) == peer:
+			return id
+	return ""
+
+
+# ---------------------------------------------------------------- the loop
+
+## Call every frame on the host. Skeleton turns are taken here, one at a time, with a short pause.
+func tick(dt: float) -> void:
+	if Rules.mob_turn_due(state):
+		_mob_wait += dt
+		if _mob_wait >= mob_delay:
+			_mob_wait = 0.0
+			Rules.mob_step(state)
+			_after_change()
+	else:
+		_mob_wait = 0.0
+
+
+func _after_change() -> void:
+	_narrate()
+	_broadcast()
+	changed.emit()
+
+
+## Turn the rules' beats into lines. Robot DM: spoken to everyone. Human DM: offered to the DM
+## phone as a prompt card instead, because at a human table the human has the last word.
+func _narrate() -> void:
+	var beats: Array = state.beats
+	state.beats = []
+	for b in beats:
+		var human: bool = state.dm == "human"
+		narrator.narrate(str(b.beat), b.ctx, "host" if human else str(state.persona), func(lines: Array):
+			for l in lines:
+				Rules.say(state, "dm" if human else "all", "hint" if human else "say", "dm", str(l))
+			state.rev = int(state.rev) + 1)
+		if solo and str(b.beat) in ["opening", "fight_start"]:        # solo keeps a private whisper slot
+			for id in seats:
+				if seats[id].role == "player":
+					var sid: String = id
+					narrator.narrate("side_note", {}, str(state.persona), func(lines: Array):
+						for l in lines:
+							Rules.say(state, "seat:" + sid, "whisper", "dm", str(l)))
+
+
+func _broadcast() -> void:
+	for id in seats:
+		var p := int(seats[id].peer)
+		if p >= 0:
+			outbox.emit(p, {"t": "view", "v": view_of(id)})
+
+
+func view_of(seat: String) -> Dictionary:
+	var v: Dictionary = Rules.view_for(state, str(seats[seat].role), seat).duplicate(true)
+	var list: Array = []
+	for id in seats:
+		var s: Dictionary = seats[id]
+		list.append({"name": s.name, "role": s.role, "on": int(s.peer) >= 0,
+			"actor": Rules.actor_of_seat(state, id), "seat": id if seats[seat].role == "dm" else ""})
+	v["seats"] = list
+	v["session"] = session
+	v["solo"] = solo
+	return v
+
+
+# ---------------------------------------------------------------- save / restore (host restart)
+
+func snapshot() -> Dictionary:
+	var keep := {}
+	for id in seats:
+		keep[id] = {"token": seats[id].token, "name": seats[id].name, "role": seats[id].role, "peer": -1}
+	return {"session": session, "solo": solo, "next_seat": _next_seat, "seats": keep, "state": state}
+
+
+static func restore(d: Dictionary) -> RefCounted:
+	var t: RefCounted = new()
+	t._rng.randomize()
+	t.session = str(d.get("session", ""))
+	t.solo = bool(d.get("solo", false))
+	t._next_seat = int(d.get("next_seat", 1))
+	t.seats = d.get("seats", {})
+	t.state = d.get("state", {})
+	return t

@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<!-- web_smoke FAIL fixture (Codex review of 1b5d745, finding 2): the canvas is never drawn, but an
+     opaque gradient "loading" div sits on top of it, so a screenshot of the canvas's rectangle looks
+     busy. The check must judge the canvas's own paint, not what covers it. -->
+<html><body style="margin:0;background:#000">
+<canvas id="canvas" width="540" height="960" style="display:block;width:540px;height:960px"></canvas>
+<div id="status" style="position:absolute;left:0;top:0;width:540px;height:960px;z-index:10;
+  background:linear-gradient(135deg,#1b1f3b,#e0702a 50%,#2ae07a);color:#fff;font:bold 40px sans-serif">
+  <p style="margin-top:420px;text-align:center">Loading…</p></div>
+<script>throw new Error("fixture: engine failed to start");</script>
+</body></html>

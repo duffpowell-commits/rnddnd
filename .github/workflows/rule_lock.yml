@@ -1,0 +1,64 @@
+# Rule lock. Nov 24, 2026: a PR that changed the rules (tools/rule_lock.py lists what counts) got a
+# failing `rule-lock` status until Duff added a `duff-ok` label. Duff retired that label on Dec 17,
+# 2026. Rule changes now ride on cross-review + CI + Torque's merge call. This check still finds
+# every rule change and says so in the status, so the reviewer and the merger can't miss it, but it
+# no longer waits on a label. The judge is main's copy of tools/rule_lock.py: the step fetches the
+# main branch, resolves its head commit, and loads the judge from that commit. Never from the PR
+# base (a stacked PR's base is its parent branch, which can carry an unmerged judge) and never from
+# the checked-out tree (a PR can't judge itself). If main's judge can't be loaded, the check fails
+# closed. The diff the judge reads is still the PR's own: base...head. A judge that errors still
+# fails (counts as a rule change nobody could read). A missing rule-lock status counts as a block
+# (docs/FRESH_EYES.md). tools/test_rule_lock.sh runs this step's script in a sandbox repo.
+name: rule-lock
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  statuses: write
+  pull-requests: read
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Find rule changes and say so on the status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          fail_closed() {  # main's judge couldn't be loaded: error status, red job, no fallback
+            echo "::error::$1"
+            { echo "### rule-lock"; echo "FAILED CLOSED: $1"; } >> "$GITHUB_STEP_SUMMARY"
+            gh api "repos/$REPO/statuses/$SHA" -f state=failure -f context=rule-lock \
+              -f description="Main's judge unavailable: counts as a rule change" >/dev/null
+            exit 1
+          }
+          # The judge: tools/rule_lock.py at the main branch's head, resolved here. Not the PR base
+          # (stacked PRs), not the checked-out tree (a PR can't judge itself).
+          git fetch --no-tags --quiet origin "+refs/heads/main:refs/remotes/origin/main" \
+            || fail_closed "could not fetch main"
+          MAIN=$(git rev-parse --verify --quiet "refs/remotes/origin/main^{commit}") \
+            || fail_closed "could not resolve main's head"
+          JUDGE="${RUNNER_TEMP:-/tmp}/rule_lock_main.py"
+          git show "$MAIN:tools/rule_lock.py" > "$JUDGE" 2>/dev/null && [ -s "$JUDGE" ] \
+            || fail_closed "main ($MAIN) has no tools/rule_lock.py"
+          echo "judge: tools/rule_lock.py @ main $MAIN, sha256 $(sha256sum "$JUDGE" | cut -c1-12)"
+          set +e
+          hits=$(python3 -I "$JUDGE" "$BASE" "$SHA"); rc=$?
+          set -e
+          echo "$hits"
+          { echo "### rule-lock"; echo "judge: tools/rule_lock.py @ main $MAIN"; echo "$hits"; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" = 0 ]; then
+            state=success; desc="No rule changes"
+          elif [ "$rc" = 1 ]; then
+            state=success; desc="RULE CHANGE: reviewer names each rule file; Torque merges (duff-ok retired)"
+          else
+            state=failure; desc="Rule check errored (exit $rc): counts as a rule change"
+          fi
+          gh api "repos/$REPO/statuses/$SHA" -f state="$state" -f context=rule-lock -f description="$desc" >/dev/null
+          echo "rule-lock: $state"
