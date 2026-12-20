@@ -46,6 +46,13 @@ func say(line: String) -> void:
 	_queue.append(line)
 
 
+## Move the caption bar (0 = top of the screen, 1 = bottom). Game screens with tall thumb controls
+## lift it clear of them; 0.78 is the template's place.
+func place(at: float) -> void:
+	_bg.anchor_top = at
+	_bg.anchor_bottom = at
+
+
 func cue(sound: String) -> void:
 	say(sound)
 

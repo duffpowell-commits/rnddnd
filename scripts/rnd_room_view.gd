@@ -89,7 +89,7 @@ func _build_world() -> void:
 	add_child(_moon)
 	cam = Camera3D.new()
 	cam.near = 0.2
-	cam.far = 220.0
+	cam.far = 700.0
 	add_child(cam)
 	cam.make_current()
 	_hand_light = OmniLight3D.new()
@@ -353,7 +353,7 @@ func _process(dt: float) -> void:
 	_tall.visible = not top
 	# The table map is read from across a room: lift the light and the tokens. First person stays dim.
 	_moon.light_energy = 0.9 if top else 0.0
-	_env.ambient_light_energy = 1.5 if top else 0.55
+	_env.ambient_light_energy = 1.5 if top else 0.8
 	_env.fog_enabled = not top
 	for id in _actors:
 		_actors[id].node.scale = Vector3.ONE * (1.7 if top else 1.0)
@@ -372,35 +372,43 @@ func _update_camera(dt: float) -> void:
 				want = atan2(to.x, to.z) + PI
 		_cam_yaw = lerp_angle(_cam_yaw, want, minf(1.0, turn_speed * dt))
 		cam.fov = fp_fov
+		cam.h_offset = 0.0
+		cam.v_offset = 0.0
 		cam.position = cam.position.lerp(eye, minf(1.0, 14.0 * dt)) if cam.position.distance_to(eye) < 12.0 else eye
 		cam.rotation = Vector3(deg_to_rad(-6.0), _cam_yaw, 0)
 		_hand_light.position = cam.position + Vector3(0, 0.3, 0)
 		var a: Dictionary = view.get("actors", {}).get(watch, {})
-		_hand_light.light_energy = (1.5 if str(a.get("hand", "")) == "torch" else 0.55) * (0.92 + 0.08 * sin(_t * 9.0))
+		_hand_light.light_energy = (1.9 if str(a.get("hand", "")) == "torch" else 1.05) * (0.92 + 0.08 * sin(_t * 9.0))
 		return
-	# Overhead table map: fit the whole room, long side along the screen's long side.
+	# Overhead table map: fit the whole room into the part of the screen the HUD leaves free
+	# (`inset`), long side along the screen's long side, so every tile can be tapped.
 	var size := Rules.room_size()
 	var w := size.x * Rules.CELL
 	var h := size.y * Rules.CELL
 	var centre := Vector3(w * 0.5, 0, h * 0.5)
-	var portrait := vp.y > vp.x
+	var free := Vector2(maxf(vp.x - inset.position.x - inset.size.x, 120.0), maxf(vp.y - inset.position.y - inset.size.y, 120.0))
+	var portrait := free.y > free.x
 	var yaw := PI * 0.5 if portrait else 0.0
 	var across := h if portrait else w
 	var down := w if portrait else h
 	cam.fov = 38.0
 	var half := tan(deg_to_rad(cam.fov * 0.5))
-	var aspect := vp.x / maxf(vp.y, 1.0)
-	var dist := maxf(down * 0.5 / half, across * 0.5 / (half * aspect)) * top_margin
 	var pitch := deg_to_rad(68.0)
+	var world_per_px := 2.0 * half / maxf(vp.y, 1.0)              # per unit of distance
+	var dist := maxf(down * sin(pitch) / (free.y * world_per_px), across / (free.x * world_per_px)) * top_margin
 	var back := Vector3(0, sin(pitch), cos(pitch)).rotated(Vector3.UP, yaw)
-	cam.position = centre + back * dist + top_offset.rotated(Vector3.UP, yaw)
-	cam.look_at(centre + top_offset.rotated(Vector3.UP, yaw), Vector3.UP)
+	cam.position = centre + back * dist
+	cam.look_at(centre, Vector3.UP)
+	# Slide the picture so the room sits in the middle of the free area.
+	cam.h_offset = -(inset.position.x - inset.size.x) * 0.5 * world_per_px * dist
+	cam.v_offset = (inset.position.y - inset.size.y) * 0.5 * world_per_px * dist
 	_hand_light.light_energy = 0.0
 	_cam_yaw = cam.rotation.y
 
 
-var top_margin := 1.06                  # extra room around the map (HUD strips eat into it)
-var top_offset := Vector3.ZERO          # slide the map under the HUD
+var top_margin := 1.12                  # breathing room around the map
+## Screen edges the HUD covers, in canvas units: position = (left, top), size = (right, bottom).
+var inset := Rect2(0, 0, 0, 0)
 
 
 # ---------------------------------------------------------------- taps and highlights
@@ -449,8 +457,8 @@ func show_reach(cells: Dictionary, color: Color) -> void:
 			continue
 		var m := MeshInstance3D.new()
 		var ring := TorusMesh.new()
-		ring.inner_radius = 1.15
-		ring.outer_radius = 1.4
+		ring.inner_radius = 0.85
+		ring.outer_radius = 1.02
 		ring.rings = 20
 		ring.ring_segments = 4
 		m.mesh = ring

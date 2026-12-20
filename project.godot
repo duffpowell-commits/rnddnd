@@ -6,7 +6,7 @@ config_version=5
 
 [application]
 
-config/name="Starter Game"
+config/name="rnddnd"
 run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 run/max_fps=60
@@ -31,6 +31,7 @@ Loader="*res://scripts/loader.gd"
 Battery="*res://scripts/battery.gd"
 Updater="*res://scripts/updater.gd"
 DebugMenu="*res://scripts/debug_menu.gd"
+Net="*res://scripts/rnd_net.gd"
 Autoplay="*res://scripts/autoplay.gd"
 
 [display]

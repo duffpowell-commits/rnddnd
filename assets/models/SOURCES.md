@@ -8,3 +8,21 @@
 Both share one 65-bone humanoid skeleton (UE5 mannequin names). UAL2 is loaded as clip library
 `ual2/` on top of UAL1's mannequin. Neither pack has a kick or side-step strafe clips.
 List every new model or clip pack here.
+
+## KayKit (rnddnd)
+
+Everything in `kaykit/` is copied byte-for-byte out of the zips in `packs/` by
+`tools/unpack_kaykit.py`, which first checks each zip against the SHA-256 in `packs/PACKS.md`
+(`python3 tools/unpack_kaykit.py --check` -> `KAYKIT UNPACK PASS`). Author: Kay Lousberg,
+kaylousberg.com. Licence: CC0 (LICENSE.txt inside each zip). Textures stay embedded in the GLBs
+(project import default `gltf/embedded_image_handling=3`), so no loose texture copies.
+
+| Files | Zip | Licence |
+|---|---|---|
+| `kaykit/rnddnd_dungeon_*_v1.glb` (26 pieces: floor, walls, doorway, pillars, torch, chest, stairs, props) | KayKit-Dungeon-Remastered-1.0.zip | CC0 |
+| `kaykit/rnddnd_hero_{knight,mage,rogue,barbarian}_v1.glb` (model + its own clips) | KayKit-Character-Pack-Adventures-1.0.zip | CC0 |
+| `kaykit/rnddnd_monster_skeleton_{minion,warrior}_v1.glb` (model + its own clips) | KayKit-Character-Pack-Skeletons-1.0.zip | CC0 |
+
+These characters use KayKit's own rig and clips, not the shared UAL mannequin (`Character3D`):
+see docs/DECISIONS.md, Dec 20 2026.
+

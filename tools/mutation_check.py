@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Proves the rnddnd rule tests bite: breaks one rule at a time (in the working tree), runs
+tests/run_tests.gd headless, expects at least one test to go red, then puts the file back.
+"A new test only counts once you've seen it fail" (standards/12-testing.md), done by machine.
+Usage: python3 tools/mutation_check.py   (needs godot on PATH; about 1 minute)
+Last line: MUTATIONS ALL CAUGHT (N)  or  MUTATIONS NOT CAUGHT: k. Never run it with unsaved edits:
+it rewrites each file and restores it from memory."""
+import subprocess, sys, os, tempfile
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MUTS = [
+ ("whisper leaks to everyone", "scripts/rnd_rules.gd", 'if vis == "all" or role == "dm" or (role == "player" and vis == "seat:" + seat):', 'if true:'),
+ ("unseen skeletons sent to phones/TV", "scripts/rnd_rules.gd", 'if role != "dm" and a.kind == "mob" and not bool(a.seen):', 'if false:'),
+ ("secret + bag sent to every seat", "scripts/rnd_rules.gd", '		if role == "dm" or id == me:\n			c["inv"]', '		if true:\n			c["inv"]'),
+ ("action ids not remembered (resend applies twice)", "scripts/rnd_rules.gd", '	if aid != "" and state.done.has(aid):', '	if false:'),
+ ("TV may start / change the DM", "scripts/rnd_rules.gd", '	if role == "tv":\n		err = "the table screen only watches"\n	elif t in', '	if t in', '	if not role in ["host", "dm", "player"]:\n		return "not allowed"', '	if false:\n		return "not allowed"'),
+ ("anyone may act on any turn", "scripts/rnd_rules.gd", '	if active(state) != me:\n		return "not your turn"', '	if false:\n		return "not your turn"'),
+ ("move allowance ignored", "scripts/rnd_rules.gd", "	var r := reach(state, me, int(state.moves))\n	if not r.has(goal)", "	var r := reach(state, me, 99)\n	if not r.has(goal)"),
+ ("personality changes a die", "scripts/rnd_table.gd", '		var human: bool = state.dm == "human"', '		var human: bool = state.dm == "human"\n		if str(state.persona) == "enabler":\n			Rules.roll(state, 20)'),
+ ("seat key ignored on rejoin", "scripts/rnd_table.gd", '		if token != "" and str(seats[id].token) == token:', '		if false:'),
+ ("seat keys from the dice seed", "scripts/rnd_table.gd", '	t._rng.randomize()                              # seat keys', '	t._rng.seed = game_seed                              # seat keys'),
+ ("dice state lost on restore", "scripts/rnd_table.gd", '	t.state = d.get("state", {})\n	return t', '	t.state = d.get("state", {})\n	t.state.rng = 1\n	return t'),
+ ("second DM allowed", "scripts/rnd_table.gd", '				if seats[id].role == "dm":\n					outbox.emit(peer, {"t": "refused", "why": "This table already', '				if false:\n					outbox.emit(peer, {"t": "refused", "why": "This table already'),
+ ("TV can win the host election", "scripts/rnd_election.gd", '	if not bool(c.get("can_host", false)):\n		return -1', '	if false:\n		return -1'),
+ ("QR format bits wrong", "scripts/rnd_qr.gd", "^ 0x5412", "^ 0x5413"),
+ ("a skeleton stands in sight of the start", "scripts/rnd_rules.gd", '	"#3.P...#..m.x#",', '	"#3.P.m.#....x#",'),
+ ("robot line too long", "scripts/rnd_narrator.gd", '"listen_fail": ["Water. Your own breath. Nothing else, yet."', '"listen_fail": ["Water. Your own breath. Nothing else, yet. ' + "And then a very long sentence that keeps going past what a phone can show at a glance." + '"'),
+ ("solo meets two skeletons", "scripts/rnd_rules.gd", '		state.actors.erase("mob_warrior")', '		pass'),
+ ("ending never reached (leave ignored)", "scripts/rnd_rules.gd", '			state.ending = "cleared" if mobs(state).is_empty() else "slipped"', '			pass'),
+]
+def run():
+    env = dict(os.environ, XDG_DATA_HOME=tempfile.mkdtemp())
+    try:
+        out = subprocess.run(["godot", "--headless", "--path", R, "--script", "tests/run_tests.gd"], capture_output=True, text=True, timeout=120, env=env).stdout
+    except subprocess.TimeoutExpired:
+        return ["(test run hung: counts as red)"]
+    fails = [l.split()[1] for l in out.splitlines() if l.startswith("FAIL ")]
+    if "SCRIPT ERROR" in out and not fails: fails = ["(script error)"]
+    if not any(l.startswith("ALL PASS") or l.startswith("FAILED") for l in out.splitlines()) and not fails: fails = ["(no result line)"]
+    return fails
+base = run()
+print("baseline:", "GREEN" if not base else base)
+bad = 0
+for m in MUTS:
+    name, f, old, new = m[:4]
+    p = os.path.join(R, f); src = open(p).read()
+    if src.count(old) != 1 or (len(m) > 4 and src.count(m[4]) != 1):
+        print("SKIP (pattern count %d): %s" % (src.count(old), name)); bad += 1; continue
+    cut = src.replace(old, new)
+    if len(m) > 4: cut = cut.replace(m[4], m[5])
+    open(p, "w").write(cut)
+    try:
+        fails = run()
+    finally:
+        open(p, "w").write(src)
+    print(("RED  " if fails else "STILL GREEN  ") + name + " -> " + ", ".join(fails))
+    if not fails: bad += 1
+print("after restore:", "GREEN" if not run() else "NOT GREEN")
+print("MUTATIONS", "ALL CAUGHT (%d)" % len(MUTS) if not bad else "NOT CAUGHT: %d" % bad)
+sys.exit(1 if bad else 0)

@@ -138,3 +138,33 @@ makes them, and the next session commits them.
 ## 2026-11-24: Godot 4.7.2 for every game
 
 - Duff: "Lets go 4.7 for all of our games." 4.7.2 is the latest stable; 4.7 adds a stable Godot Android Build Environment (GABE) for exporting from the phone, HDR output and AreaLight3D. CI `GODOT_VERSION`, `config/features` and the engine lines in AGENTS.md / standards moved from 4.6.3 to 4.7.2. Older entries below keep their original version numbers as history.
+
+## 2026-12-20 rnddnd slice 1 (Claude, builder lane; scope from Duff's four interviews)
+
+- **One referee.** The host phone holds the only game state (`scripts/rnd_table.gd`); every screen,
+  the host's own included, gets a filtered view (`Rules.view_for`). Why: Duff's lock "single
+  referee"; phones cannot disagree and a seat cannot read what it should not know.
+- **Every action carries an id and applies once.** Why: Vig's gate "no duplicate move or reroll"
+  after a drop. A phone resends what the host never answered; the host ignores ids it has seen.
+- **Seat keys are random, never from the dice seed.** Found by the bot on Dec 20: two tables with
+  the same seed handed out the same keys, so one device walked into another's seat. Fixed + test.
+- **Robot DM = narration provider behind one method** (`scripts/rnd_narrator.gd`). Slice 1 ships an
+  offline stub with authored lines; no key, no account, no spend. The provider gets a copy of the
+  facts and returns text only, so personality cannot touch dice.
+- **Human table: the robot's line becomes a prompt card on the DM phone**, not speech. Why: at a
+  human-run table the human has final authority (Vig #2).
+- **A lone hero meets one skeleton, not two.** Why: Duff's 1B lock, solo must not be punished. A
+  60-seed bot run had a solo hero losing 43% of sessions against two.
+- **Host network (Duff, Dec 20 11:46 CT): GDScript only stands.** The game cannot switch a hotspot
+  on; the host uses the phone's own switch and types the name/password once for the Wi-Fi code.
+  One place knows this (`Net.HostNetwork`), so a later build can swap it.
+- **Browser guests load the game from the host phone** (`scripts/rnd_http.gd` serves
+  `res://webclient/`). Why: with no internet, an iPhone or TV has nowhere else to get it, and a
+  page loaded over https could not talk to a phone on the local network anyway.
+- **KayKit characters keep KayKit's rig and clips** instead of the template's `Character3D` on the
+  UAL mannequin. Why: the pack's models are skinned to their own skeleton; retargeting is art-lane
+  work (Codex, under direction), not slice 1. Open for review.
+- **Autoplay limits raised** (bot timer 240 -> 420 s, `tools/autoplay.sh` 300 -> 540 s). The run
+  takes about 135 s here; the bot now also hosts, joins, drops and rejoins over real sockets.
+
+Open questions for Duff are in RESULT.md, not here.

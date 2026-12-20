@@ -320,6 +320,8 @@ static func _table_action(state: Dictionary, role: String, t: String, action: Di
 	var hs := heroes(state)
 	if hs.is_empty():
 		return "nobody has a hero yet"
+	if hs.size() == 1:
+		state.actors.erase("mob_warrior")                         # a lone hero meets one skeleton: solo is not punished
 	var deck: Array = SECRETS.duplicate()
 	for id in hs:
 		var k := roll(state, deck.size()) - 1

@@ -1,0 +1,5 @@
+RED  a tap on the room does nothing -> FAIL: TAP MOVE PASS (tapped the tile ahead in first person: hero walked 1 step, 4 left) | FAIL: MAP MOVE PASS (tapped a lit tile on the map: hero walked there) | AUTOPLAY FAIL timeout
+RED  a dropped phone never redials -> FAIL: REJOIN PASS (dropped phone reconnected by itself to the same seat, hero and tile) | FAIL: HOST RESTART PASS (host closed and reopened: same table, same turn, and the guest wa
+RED  off-turn phone keeps its own eyes -> FAIL: SPECTATE PASS (off-turn, this phone looks through the active hero's eyes: WATCHING
+RED  TV is handed the players' controls -> FAIL: TV VIEW PASS (map, turn banner, narration and dice; no controls): "Cold iron finds C
+BOT MUTATIONS DONE

@@ -17,6 +17,7 @@ var token := ""
 var role := "player"
 var player_name := ""
 var session := ""
+var persist := true                          # keep the seat key on this device (stand-in bot seats do not)
 var pending: Dictionary = {}                 # action id -> action, until the host acks it
 var _tag := ""
 var _n := 0
@@ -47,7 +48,8 @@ func on_msg(msg: Dictionary) -> void:
 			token = str(msg.get("token", ""))
 			role = str(msg.get("role", role))
 			session = str(msg.get("session", ""))
-			remember(session, token)
+			if persist:
+				remember(session, token)
 			for id in pending:                                     # anything the host never answered
 				send.emit({"t": "act", "a": pending[id]})
 		"view":

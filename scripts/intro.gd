@@ -1,13 +1,11 @@
 extends Control
 ## Intro: a few caption cards. Tap to go to the next one, SKIP to jump to the title.
 ## Plays once; after that boot goes straight to the title, so a second play never forces it.
-## Replace CARDS with the game's own opening (art via Foxboard; see docs/ART.md).
 
 const UI = preload("res://scripts/ui.gd")
+## One card, one line: the table starts talking in the game, not here (no intro crawl).
 const CARDS := [
-	"Every game starts here.",
-	"This intro plays once. Tap to go on, or SKIP.",
-	"Replace these cards with your own opening.",
+	"Bring friends. Bring a torch.",
 ]
 
 var i := 0

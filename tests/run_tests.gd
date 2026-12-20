@@ -439,6 +439,10 @@ func test_rnd_room_is_sound() -> void:
 		Rules.add_hero(s, "s%d" % n, "")
 	check(Rules.heroes(s).size() == 4 and Rules.add_hero(s, "s9", "") == "", "four heroes, a fifth is turned away")
 	check(Rules.mobs(s).size() == 2, "two skeletons in the room")
+	var lone := Rig.new(1, true)
+	var only: RefCounted = lone.join("player", "Solo")
+	only.act({"t": "start"})
+	check(Rules.mobs(lone.table.state).size() == 1, "a lone hero meets one skeleton, not two (solo is not punished)")
 	var hidden := true
 	for h in Rules.heroes(s):
 		for m in Rules.mobs(s):
@@ -559,10 +563,20 @@ func test_rnd_each_screen_gets_only_its_truth() -> void:
 	check(tv.view.actors.has("mob_minion") and not tv.view.actors["mob_minion"].has("hp"), "a seen skeleton shows, its health does not")
 	dm.act({"t": "reveal", "target": "mob_minion"})
 	check(tv.view.actors["mob_minion"].has("hp"), "the DM reveals health to the table when they choose")
+	ann.act({"t": "set_hp", "target": "mob_minion", "hp": 1})
+	check(int(rig.table.state.actors["mob_minion"].hp) > 1, "a player cannot make DM rulings")
+	dm.act({"t": "set_hp", "target": ann.view.you, "hp": 5})
+	check(int(ann.view.actors[ann.view.you].hp) == 5, "the human DM has the last word on a hero's health")
 	var before := int(rig.table.state.rev)
 	tv.act({"t": "end"})
 	tv.act({"t": "start"})
-	check(int(rig.table.state.rev) == before, "the TV can only watch: its actions are refused")
+	tv.act({"t": "persona", "persona": "enabler"})
+	check(int(rig.table.state.rev) == before and str(rig.table.state.persona) == "torch", "the TV can only watch: its actions are refused")
+	var lobby := Rig.new(12)
+	lobby.join("player", "P")
+	var screen: RefCounted = lobby.join("tv", "TV")
+	screen.act({"t": "start"})
+	check(lobby.table.state.phase == "lobby", "the TV cannot start the game either")
 	for e in tv.view.log:
 		check(str(e.vis) == "all", "TV log line is public: " + str(e.text))
 
@@ -583,6 +597,9 @@ func test_rnd_turns_pass_and_only_the_active_hero_acts() -> void:
 	check(int(a.view.actors[a.view.you].x) == 1, "nobody moves before the first roll")
 	a.act({"t": "listen"})
 	check(int(a.view.moves) == 5, "empty hands move one tile further (4 + 1)")
+	b.act({"t": "move", "to": [bx + 1, int(b.view.actors[b.view.you].y)]})
+	b.act({"t": "end"})
+	check(int(b.view.actors[b.view.you].x) == bx and str(a.view.active) == str(a.view.you), "B can neither walk nor end the turn while it is A's turn")
 	a.act({"t": "move", "to": [2, 3]})
 	check(int(b.view.actors[a.view.you].x) == 2 and int(b.view.actors[a.view.you].y) == 3, "B's phone follows A's hero (spectate data)")
 	a.act({"t": "move", "to": [6, 6]})
@@ -628,6 +645,16 @@ func test_rnd_guest_rejoins_the_same_seat() -> void:
 	check(rig.join("player", "B", "not-the-token").seat == "", "a wrong token does not get the seat")
 
 
+func test_rnd_seat_keys_are_not_guessable_from_the_dice() -> void:
+	var one := Rig.new(555)
+	var two := Rig.new(555)
+	var a: RefCounted = one.join("player", "A")
+	var b: RefCounted = two.join("player", "B")
+	check(one.table.session != two.table.session and a.token != b.token and a.token.length() >= 16,
+		"two tables with the same dice seed still have different sessions and seat keys")
+	check(two.join("player", "Thief", a.token).seat != b.seat, "a key from one table opens nothing at another")
+
+
 func test_rnd_host_restart_keeps_the_table() -> void:
 	var rig := Rig.new(77)
 	var a: RefCounted = rig.join("player", "A")
@@ -661,10 +688,10 @@ func test_rnd_two_endings_plus_the_bad_one() -> void:
 		var out: Vector2i = Rules.find_tiles("x")[0]
 		if want == "fallen":
 			st.actors["pc_1"].hp = 1
-			st.actors["mob_warrior"].hit = 99
-			st.actors["mob_warrior"].x = 2
-			st.actors["mob_warrior"].y = int(st.actors["pc_1"].y)
-			c.act({"t": "attack", "target": "mob_warrior"})
+			st.actors["mob_minion"].hit = 99
+			st.actors["mob_minion"].x = 2
+			st.actors["mob_minion"].y = int(st.actors["pc_1"].y)
+			c.act({"t": "attack", "target": "mob_minion"})
 			for i in 12:
 				if st.phase == "ended":
 					break

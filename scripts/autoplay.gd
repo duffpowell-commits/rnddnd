@@ -12,6 +12,12 @@ var shots := ""
 var clip := ""                          # --clip=DIR: save a gameplay clip's frames there
 const CLIP_SECS := 15.0                 # vertical 9:16 (the game is portrait), sized for Shorts/Reels/TikTok
 var failed := false
+const Rules = preload("res://scripts/rnd_rules.gd")
+const Bot = preload("res://scripts/rnd_bot.gd")
+const Table = preload("res://scripts/rnd_table.gd")
+const Host = preload("res://scripts/rnd_host.gd")
+const Guest = preload("res://scripts/rnd_guest.gd")
+const NetScript = preload("res://scripts/rnd_net.gd")
 var _start_ms := 0                      # when game code first runs (engine/driver start-up excluded)
 
 
@@ -28,7 +34,7 @@ func _ready() -> void:
 			clip = a.trim_prefix("--clip=")
 	if shots != "":
 		DirAccess.make_dir_recursive_absolute(shots)
-	get_tree().create_timer(240.0).timeout.connect(func(): _fail("timeout"))
+	get_tree().create_timer(420.0).timeout.connect(func(): _fail("timeout"))
 	_run.call_deferred()
 
 
@@ -65,17 +71,28 @@ func _run() -> void:
 	await _frames(10)
 	_shot("title")
 	_check(_find("CONTINUE") == null, "TITLE PASS (no save yet)")
+	if "--only-table" in OS.get_cmdline_user_args():               # dev shortcut: just the table checks
+		await _table_checks()
+		print("TABLE CHECKS DONE" if not failed else "TABLE CHECKS FAILED")
+		get_tree().quit(1 if failed else 0)
+		return
 	await _click("SETTINGS")
 	await _click("CREDITS")
 	_check(_has_label("Published by 3 Eyed Fox Studios"), "PUBLISHER CREDITS PASS")
 	await _click("DONE")
 	await _click("DONE")
-	await _click("NEW GAME")
+	# ---- SOLO: one phone, robot dungeon master, no network at all.
+	get_node("/root/Net").next_seed = 20261220                    # a repeatable table for the bot's run
+	await _click("PLAY SOLO")
+	await _frames(5)
+	_shot("solo_pick_dm")
+	await _click("WHISPERING TORCH")
 	# Why (Nov 24 review): Game loads in the background with the title still current; that counts as play.
 	var upd: Node = get_node("/root/Updater")
 	var mid_load: bool = not get_node("/root/Loader").busy() or upd._in_play()
 	await _wait_scene("Game")
 	var game := get_tree().current_scene
+	var net: Node = get_node("/root/Net")
 	# Why (Nov 23 review): the open-app update poll must never cover live play.
 	var mine: int = upd.my_code
 	upd.my_code = 4
@@ -101,19 +118,62 @@ func _run() -> void:
 	_check(quiet and held and mid_load and withdrawn, "UPDATER QUIET PASS (no sheet mid-load or mid-play; one already up leaves when Game enters; back on the offer holds that build)")
 	var ld: Node = get_node("/root/Loader")
 	_check(ld.loads >= 2 and not ld.busy(), "LOAD PASS (%d scenes loaded in the background, %d frames drawn meanwhile)" % [ld.loads, ld.frames_while_loading])
-
-	# Play: tap the green orbs for a few seconds.
-	# Real time, not frame counts: a slow box runs few frames, so give it up to 15 s and stop at 3 points.
-	var start_score: int = game.score
-	var until := Time.get_ticks_msec() + 15000
-	while Time.get_ticks_msec() < until and game.score < start_score + 3:
-		for o in game.orbs:
-			if not o.bad and o.pos.y > 150:
-				await _tap_at(game.field.get_global_transform() * o.pos)
-				break
-		await _frames(3)
-	_shot("game")
-	_check(game.score > start_score, "PLAY PASS (score %d)" % game.score)
+	_check(net.mode == "solo" and net.host == null and net.guest == null,
+		"SOLO OFFLINE PASS (the table runs inside the app: no server, no socket, no account)")
+	await _frames(15)
+	_shot("solo_lobby")
+	await _click("START")
+	await _frames(10)
+	var me: String = game.me()
+	var secret := game.find_child("Secret", true, false) as Label
+	_check(str(game.view.phase) == "opening" and secret != null and secret.text.length() > 10,
+		"SECRET CARD PASS (one private line on the phone before turn 1)")
+	_shot("opening_hand")
+	await _click("TORCH")
+	await _frames(15)
+	var said := 0
+	var longest := 0
+	for e in game.view.log:
+		if str(e.kind) == "say":
+			said += 1
+			longest = maxi(longest, str(e.text).length())
+	_check(str(game.view.phase) == "explore" and said == 3 and longest <= 90 and str(game.view.actors[me].hand) == "torch",
+		"OPENING PASS (hand picked; the robot DM opens with %d short lines, longest %d characters)" % [said, longest])
+	_check(game.rv.mode == "fp" and game.rv.watch == me, "FIRST PERSON PASS (the view is through your own hero's eyes)")
+	await _click("ROLL d20")
+	await _frames(10)
+	_check(bool(game.view.first_roll) and game.dice_box.visible, "FIRST ROLL PASS (a live d20 on the phone before any walking)")
+	_shot("first_roll")
+	# Tap-to-move in first person: tap the lit tile straight ahead.
+	var hero: Dictionary = game.view.actors[me]
+	var steps0: int = int(game.view.moves)
+	var ahead := Vector2i(int(hero.x) + 1, int(hero.y))
+	await _tap_at(game.rv.screen_of_cell(ahead))
+	await _settle(game)
+	_check(int(game.view.actors[me].x) == ahead.x and int(game.view.moves) == steps0 - 1,
+		"TAP MOVE PASS (tapped the tile ahead in first person: hero walked 1 step, %d left)" % int(game.view.moves))
+	_shot("first_person")
+	# One tap to the overhead squad map, and walking from there.
+	await _click("MAP")
+	await _frames(20)
+	_check(game.rv.mode == "top" and game.map_open, "MAP PASS (one tap flips to the overhead squad map)")
+	var reach: Dictionary = Rules.view_reach(game.view)
+	var far := Vector2i(-1, -1)
+	for c in reach:
+		if far.x < 0 or int(reach[c]) > int(reach[far]):
+			far = c
+	_shot("squad_map")
+	await _tap_at(game.rv.screen_of_cell(far))
+	await _settle(game)
+	_check(far.x >= 0 and Vector2i(int(game.view.actors[me].x), int(game.view.actors[me].y)) == far,
+		"MAP MOVE PASS (tapped a lit tile on the map: hero walked there)")
+	await _click("EYES")
+	await _frames(10)
+	await _click("SHEET")
+	await _frames(5)
+	_check(_has_label(str(game.view.actors[me].secret)) and _has_label("Bag: Torch"), "SHEET PASS (own health, bag and secret card)")
+	_shot("sheet")
+	await _click("CLOSE")
 	# Sound: play made noise, and nothing the game asked for was missing (placeholder .wav or real .ogg/.mp3).
 	var aud: Node = get_node("/root/Audio")
 	_check(aud.played.size() > 0 and aud.missing.is_empty(),
@@ -121,14 +181,15 @@ func _run() -> void:
 	var bat: Node = get_node("/root/Battery")
 	var playing_full: bool = bat.state == "play" and Engine.max_fps == 60
 
-	# Checkpoint: next level autosaves.
-	game.debug_skip_level()
-	await _frames(2)
+	# Checkpoint: every change at the table is saved, so a closed app comes back to the same turn.
+	await _click("END TURN")
+	await _frames(5)
 	var save: Node = get_node("/root/Save")
 	save.profile_path = "user://autoplay_profile.json"
 	var wrote_profile: bool = save.write_profile({"stars": 1}) and save.write_profile({"stars": 2})
-	var saved: Dictionary = get_node("/root/Save").read()
-	_check(int(saved.get("level", 0)) == 2, "AUTOSAVE PASS (level 2 saved)")
+	var saved: Dictionary = save.read()
+	var spot := Vector2i(int(game.view.actors[me].x), int(game.view.actors[me].y))
+	_check(str(saved.get("mode", "")) == "solo" and int(saved.get("round", 0)) == 2, "AUTOSAVE PASS (table saved at round 2)")
 
 	# Phone interruption: the app loses focus -> pause + save.
 	get_tree().root.propagate_notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
@@ -177,8 +238,10 @@ func _run() -> void:
 	await _click("CONTINUE")
 	await _wait_scene("Game")
 	game = get_tree().current_scene
-	_check(game.level == 2, "RESUME PASS (continued at level %d)" % game.level)
 	await _frames(10)
+	me = game.me()
+	_check(me != "" and int(game.view.round) == 2 and Vector2i(int(game.view.actors[me].x), int(game.view.actors[me].y)) == spot
+		and str(game.view.actors[me].hand) == "torch", "RESUME PASS (continued at round %d, same tile, same bag)" % int(game.view.round))
 	_shot("game_lefthanded")
 
 	# Android back = pause, back again = resume.
@@ -188,17 +251,21 @@ func _run() -> void:
 	await _click("RESUME")
 	await _frames(5)
 
-	# Stop tapping and let the orbs fall: GAME OVER.
-	Engine.time_scale = 4.0
-	var waited := 0
-	while not game.over and waited < 60 * 60:
-		await _frames(1)
-		waited += 1
+	# Play the session out the way a player would: walk on the map, fight in first person.
+	var rolls0 := 0
+	Engine.time_scale = 3.0
+	await _play_out(game, "fight_first_person")
 	Engine.time_scale = 1.0
-	await _frames(10)
-	_shot("gameover")
-	_check(game.over and _find("TRY AGAIN") != null and not get_node("/root/Save").exists(),
-		"GAMEOVER PASS (game over screen, save cleared)")
+	await _frames(20)
+	var fights := 0
+	for e in net.table.state.log:
+		if e.roll.has("target"):
+			fights += 1
+	_shot("ending")
+	_check(fights > rolls0 and game.fight_seen_fp, "FIGHT PASS (one first-person fight: %d attack rolls, all rolled by the host engine)" % fights)
+	var epilogue := game.find_child("Epilogue", true, false) as Label
+	_check(game.over and _find("PLAY AGAIN") != null and epilogue != null and epilogue.text != "" and not save.exists(),
+		"ENDING PASS (ending '%s' with an epilogue line; save cleared)" % str(game.view.ending))
 	var profile: Dictionary = save.read_profile()
 	_check(wrote_profile and int(profile.get("stars", 0)) == 2 and int(profile.get("_version", 0)) == save.PROFILE_VERSION,
 		"PROFILE PASS (updated progress survives game over)")
@@ -206,6 +273,8 @@ func _run() -> void:
 	await _wait_scene("Title")
 	await _frames(5)
 	_check(_find("CONTINUE") == null, "FLOW PASS (back at title, no stale CONTINUE)")
+
+	await _table_checks()
 
 	# Bug report sheet carries the build line.
 	await _click("REPORT A BUG")
@@ -806,3 +875,292 @@ func _has_label(text: String) -> bool:
 		if label.is_visible_in_tree() and label.text == text:
 			return true
 	return false
+
+
+# ---------------------------------------------------------------- rnddnd: the table
+
+## Wait for the walk to finish and the view to land.
+func _settle(game: Node) -> void:
+	await _frames(6)
+	for i in 400:
+		if not game.rv.moving():
+			break
+		await _frames(1)
+	await _frames(4)
+
+
+## Finish the session through the real controls: walk by tapping the map, fight in first person.
+func _play_out(game: Node, fight_shot: String) -> void:
+	var guard := 0
+	while str(game.view.phase) != "ended" and guard < 2500:
+		guard += 1
+		if not game.my_turn() or game.rv.moving() or game.paused:
+			await _frames(2)
+			continue
+		var a: Dictionary = Bot.next_action(game.view, "torch")
+		match str(a.get("t", "")):
+			"move":
+				if not game.map_open:
+					await _click("MAP")
+					await _frames(8)
+				await _tap_at(game.rv.screen_of_cell(Vector2i(int(a.to[0]), int(a.to[1]))))
+			"attack":
+				if game.map_open:
+					await _click("EYES")
+					await _frames(25)
+				if not game.fight_seen_fp:
+					game.fight_seen_fp = game.rv.mode == "fp"
+					_shot(fight_shot)
+				await _click("ATTACK")
+			"listen":
+				await _click("ROLL d20")
+			"leave":
+				await _click("LEAVE")
+			"use":
+				await _click("DRINK")
+			_:
+				await _click("END TURN")
+		await _settle(game)
+
+
+## A stand-in phone: a real WebSocket guest (same code the app uses to join someone else's table).
+func _guest(port: int, role: String, who: String) -> Node:
+	var g: Node = Guest.new()
+	g.client.persist = false                    # many stand-ins share this one device's storage
+	add_child(g)
+	g.start("ws://127.0.0.1:%d" % port, role, who)
+	return g
+
+
+func _until(cond: Callable, secs := 8.0) -> bool:
+	var until := Time.get_ticks_msec() + int(secs * 1000.0)
+	while Time.get_ticks_msec() < until:
+		if cond.call():
+			return true
+		await _frames(2)
+	return cond.call()
+
+
+func _table_checks() -> void:
+	var net: Node = get_node("/root/Net")
+	var save: Node = get_node("/root/Save")
+	NetScript.HostNetwork.save_card("Cellar Door", "torch-and-rope")     # stand-in hotspot card for the join screen
+	# ---- This phone hosts. Nobody else is looking, so the "strongest phone" is this one.
+	await _click("PLAY WITH FRIENDS")
+	await _frames(5)
+	_shot("friends_roles")
+	await _click("I'M A PLAYER")
+	await _wait_scene("Game")
+	var game := get_tree().current_scene
+	_check(net.mode == "host" and net.host != null and net.host.ws_port > 0 and str(net.table.session).length() == 6,
+		"HOST PASS (no table on the network, so this phone opened one: port %d)" % (net.host.ws_port if net.host != null else 0))
+	# CI's APK carries the browser build in res://webclient; the bot uses a one-file stand-in.
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://webclient_stub"))
+	var f := FileAccess.open("user://webclient_stub/index.html", FileAccess.WRITE)
+	f.store_string("<html><body>rnddnd browser client stand-in</body></html>")
+	f.close()
+	net.host.http.root = "user://webclient_stub"
+	net.publish()
+	var req := HTTPRequest.new()
+	add_child(req)
+	req.request("http://127.0.0.1:%d/?s=%s&w=%d" % [net.host.http.port, net.table.session, net.host.ws_port])
+	var res: Array = await req.request_completed
+	req.queue_free()
+	_check(int(res[1]) == 200 and "browser client stand-in" in (res[3] as PackedByteArray).get_string_from_utf8(),
+		"WEB JOIN PASS (the host phone itself serves the browser client on the local network: HTTP %d)" % int(res[1]))
+	var bo: Node = _guest(net.host.ws_port, "player", "Bo")
+	var tv: Node = _guest(net.host.ws_port, "tv", "")
+	var seated: bool = await _until(func(): return bo.client.seat != "" and tv.client.seat != "" and game.view.get("seats", []).size() == 3)
+	await _frames(10)
+	_check(seated and Rules.heroes(net.table.state).size() == 2,
+		"JOIN PASS (a second phone and a table screen sat down over real sockets; no code typed)")
+	var url: String = net.join_url()
+	var has_wifi: bool = game.find_child("WifiCode", true, false) != null
+	var has_link: bool = game.find_child("TableCode", true, false) != null
+	_check(has_wifi and (has_link or net.my_addresses().is_empty()) and str(tv.client.view.join.get("wifi", "")).begins_with("WIFI:T:WPA;S:Cellar Door;"),
+		"QR PASS (join screen shows the Wi-Fi code%s; the table screen gets the same codes)" % (" and the table link " + url if has_link else "; this box has no local address, so no link code"))
+	_shot("host_lobby")
+	await _click("START")
+	await _frames(10)
+	await _click("BLADE")
+	bo.client.act({"t": "hand", "item": "lockpick"})
+	await _until(func(): return str(game.view.phase) == "explore")
+	await _click("ROLL d20")
+	await _frames(8)
+	await _click("END TURN")
+	var bo_hero: String = str(bo.client.view.you)
+	await _until(func(): return str(game.view.active) == bo_hero and game.rv.watch == bo_hero)
+	_check(str(game.view.active) == bo_hero and game.rv.mode == "fp" and game.rv.watch == bo_hero and game.banner.text.begins_with("WATCHING"),
+		"SPECTATE PASS (off-turn, this phone looks through the active hero's eyes: %s)" % game.banner.text)
+	bo.client.act({"t": "move", "to": [3, 3]})
+	await _settle(game)
+	_shot("spectate")
+	await _click("SHEET")
+	await _frames(5)
+	_check(_has_label(str(game.view.actors[game.me()].secret)) and _has_label("Bag: Blade"), "SPECTATE SHEET PASS (own sheet and bag while watching)")
+	await _click("CLOSE")
+	var tv_text := JSON.stringify(tv.client.view)
+	_check(str(tv.client.view.role) == "tv" and not "\"secret\"" in tv_text and not "\"inv\"" in tv_text,
+		"TV TRUTH PASS (the table screen is sent public truth only: no secret cards, no bags)")
+	var turn_was: String = str(net.table.state.order[int(net.table.state.turn)])
+	tv.client.act({"t": "end"})
+	await _frames(15)
+	_check(str(net.table.state.order[int(net.table.state.turn)]) == turn_was, "TV READ-ONLY PASS (the table screen cannot act)")
+	# A phone falls asleep and comes back.
+	var seat: String = bo.client.seat
+	bo.drop()
+	var away: bool = await _until(func(): return int(net.table.seats[seat].peer) < 0, 5.0)
+	var back: bool = await _until(func(): return bo.status == "online" and int(net.table.seats[seat].peer) >= 0, 10.0)
+	_check(away and back and bo.reconnects >= 1 and bo.client.seat == seat and int(bo.client.view.actors[bo_hero].x) == 3,
+		"REJOIN PASS (dropped phone reconnected by itself to the same seat, hero and tile)")
+	# The host closes the app and opens it again.
+	var session: String = str(net.table.session)
+	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _frames(5)
+	await _click("QUIT TO TITLE")
+	await _wait_scene("Title")
+	await _frames(5)
+	await _click("CONTINUE")
+	await _wait_scene("Game")
+	game = get_tree().current_scene
+	var walked_back: bool = await _until(func(): return net.table != null and net.table.seats.has(seat) and int(net.table.seats[seat].peer) >= 0 and bo.status == "online", 12.0)
+	_check(walked_back and str(net.table.session) == session and str(game.view.active) == bo_hero and int(net.table.state.actors[bo_hero].x) == 3,
+		"HOST RESTART PASS (host closed and reopened: same table, same turn, and the guest walked back in)")
+	bo.stop()
+	tv.stop()
+	bo.queue_free()
+	tv.queue_free()
+	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _frames(5)
+	await _click("QUIT TO TITLE")
+	await _wait_scene("Title")
+	save.clear()
+	get_tree().reload_current_scene()
+	await _frames(10)
+
+	# ---- This device as the TABLE SCREEN of someone else's table (found on the network, nothing typed).
+	var other: Node = Host.new()
+	add_child(other)
+	other.lan_port = net.lan_port
+	other.open(Table.open(20261220, {}, false), 8410, 8411)
+	other.table.public = {"url": "http://192.168.43.1:8377/?s=%s&w=8378" % other.table.session, "wifi": "WIFI:T:WPA;S:Cellar Door;P:torch-and-rope;;", "ssid": "Cellar Door"}
+	var ann: Node = _guest(other.ws_port, "player", "Ann")
+	var cy: Node = _guest(other.ws_port, "player", "Cy")
+	await _until(func(): return ann.client.seat != "" and cy.client.seat != "")
+	get_window().size = Vector2i(960, 540)
+	await _frames(10)
+	await _click("PLAY WITH FRIENDS")
+	await _frames(5)
+	await _click("THIS IS THE TABLE SCREEN")
+	await _wait_scene("Game")
+	game = get_tree().current_scene
+	var found: bool = await _until(func(): return net.mode == "guest" and str(net.client.role) == "tv" and not game.view.is_empty())
+	if not found:
+		print("  discovery: mode=%s status=%s refusal=%s role=%s view=%d tables=%s" % [net.mode, net.status, net.refusal, net.client.role, game.view.size(), str(net.tables)])
+	_check(found and net.host == null, "DISCOVERY PASS (found the table on the local network and joined as the table screen; it does not host)")
+	await _frames(20)
+	await _shot("tv_lobby")
+	ann.client.act({"t": "start"})
+	await _frames(5)
+	ann.client.act({"t": "hand", "item": "torch"})
+	cy.client.act({"t": "hand", "item": "blade"})
+	await _until(func(): return str(game.view.phase) == "explore")
+	Engine.time_scale = 3.0
+	var guard := 0
+	while not bool(other.table.state.flags.fight) and guard < 60:
+		guard += 1
+		for g in [ann, cy]:
+			var a: Dictionary = Bot.next_action(g.client.view, "torch")
+			if not a.is_empty():
+				g.client.act(a)
+				await _frames(12)
+	for i in 3:                                                     # a few blows so the TV has dice to show
+		for g in [ann, cy]:
+			var a2: Dictionary = Bot.next_action(g.client.view, "torch")
+			if not a2.is_empty():
+				g.client.act(a2)
+		await _until(func(): return not Rules.mob_turn_due(other.table.state), 6.0)
+		await _frames(10)
+	Engine.time_scale = 1.0
+	await _settle(game)
+	await _shot("tv_fight")
+	_check(game.role() == "tv" and game.act_btn == null and game.rv.mode == "top" and game.say_label.text != "" and bool(game.view.fight),
+		"TV VIEW PASS (map, turn banner, narration and dice; no controls): \"%s\"" % game.say_label.text)
+	get_window().size = Vector2i(540, 960)
+	await _frames(10)
+	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _frames(5)
+	await _click("QUIT TO TITLE")
+	await _wait_scene("Title")
+	for g in [ann, cy]:
+		g.stop()
+		g.queue_free()
+	other.close()
+	other.queue_free()
+	await _frames(10)
+
+	# ---- This device as the human DUNGEON MASTER's private phone.
+	other = Host.new()
+	add_child(other)
+	other.lan_port = net.lan_port
+	other.open(Table.open(20261221, {}, false), 8430, 8431)
+	ann = _guest(other.ws_port, "player", "Ann")
+	cy = _guest(other.ws_port, "player", "Cy")
+	await _until(func(): return ann.client.seat != "" and cy.client.seat != "")
+	await _click("PLAY WITH FRIENDS")
+	await _frames(5)
+	await _click("I'M THE DUNGEON MASTER")
+	await _wait_scene("Game")
+	game = get_tree().current_scene
+	await _until(func(): return not game.view.is_empty() and str(game.view.role) == "dm")
+	_check(str(other.table.state.dm) == "human" and game.role() == "dm", "PLAYER DM PASS (a person took the DM seat: the robot steps back)")
+	await _frames(10)
+	await _click("START")
+	await _frames(5)
+	ann.client.act({"t": "hand", "item": "torch"})
+	cy.client.act({"t": "hand", "item": "blade"})
+	await _until(func(): return str(game.view.phase) == "explore")
+	ann.client.act({"t": "listen"})
+	await _frames(15)
+	_shot("dm_phone")
+	_check(game.view.actors.has("mob_warrior") and not ann.client.view.actors.has("mob_warrior"),
+		"DM TRUTH PASS (the DM phone sees the skeletons the players have not found)")
+	await _click("WHISPER")
+	await _frames(5)
+	_shot("dm_whisper")
+	await _click("You notice something")
+	await _frames(15)
+	var heard: bool = "You notice something" in JSON.stringify(ann.client.view.log)
+	var leaked: bool = "You notice something" in JSON.stringify(cy.client.view.log)
+	_check(heard and not leaked, "WHISPER PASS (the whisper reached one phone and never the other)")
+	await _click("TOOLS")
+	await _frames(5)
+	await _click("ROLL d20 (BEHIND")
+	await _frames(10)
+	await _click("TOOLS")
+	await _frames(5)
+	await _click("ROLL d20 (TABLE")
+	await _frames(10)
+	var ann_log := JSON.stringify(ann.client.view.log)
+	_check("behind the screen" in JSON.stringify(game.view.log) and not "behind the screen" in ann_log and "The DM rolls" in ann_log,
+		"DM SCREEN PASS (the private roll stayed on the DM phone; the public roll reached the table)")
+	await _click("SAY")
+	await _frames(5)
+	var prompt := _find("East.") if _find("East.") != null else _find("You catch") if _find("You catch") != null else _find("Nice roll") if _find("Nice roll") != null else _find("Just dripping") if _find("Just dripping") != null else _find("Nothing clear")
+	var prompt_text := prompt.text if prompt != null else ""
+	if prompt != null:
+		await _click_node(prompt)
+	await _frames(15)
+	_check(prompt_text != "" and prompt_text in JSON.stringify(cy.client.view.log),
+		"PROMPT CARD PASS (the robot's line came to the human DM as a card; one tap said it to the table)")
+	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _frames(5)
+	await _click("QUIT TO TITLE")
+	await _wait_scene("Title")
+	for g in [ann, cy]:
+		g.stop()
+		g.queue_free()
+	other.close()
+	other.queue_free()
+	save.clear()
+	await _frames(10)

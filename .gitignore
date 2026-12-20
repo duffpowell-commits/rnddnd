@@ -19,3 +19,7 @@ __pycache__/
 tools/eyes/node_modules/
 docs/renders/eyes/
 .mcp/
+
+# The browser client the host phone serves to same-room guests: built by CI inside the Android
+# job (never committed), read at res://webclient/ by scripts/rnd_http.gd.
+webclient/

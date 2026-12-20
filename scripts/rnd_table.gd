@@ -21,6 +21,7 @@ var session := ""
 var solo := false
 var seats: Dictionary = {}                      # seat id -> {token, name, role, peer}
 var narrator := Narrator.new()
+var public: Dictionary = {}                     # what the room may read off the TV: join link, Wi-Fi code text
 var mob_delay := 1.1                            # seconds a skeleton "thinks", so phones can follow
 var _mob_wait := 0.0
 var _next_seat := 1
@@ -29,7 +30,7 @@ var _rng := RandomNumberGenerator.new()
 
 static func open(game_seed: int, cfg: Dictionary = {}, is_solo := false) -> RefCounted:
 	var t: RefCounted = new()
-	t._rng.seed = game_seed
+	t._rng.randomize()                              # seat keys and the session id never come from the dice seed
 	t.state = Rules.new_state(game_seed, cfg)
 	t.session = t._word(6)
 	t.solo = is_solo
@@ -163,6 +164,12 @@ func _broadcast() -> void:
 			outbox.emit(p, {"t": "view", "v": view_of(id)})
 
 
+## Push fresh views to every seat (after the host changes something outside the rules, like the join codes).
+func refresh() -> void:
+	state.rev = int(state.rev) + 1
+	_broadcast()
+
+
 func view_of(seat: String) -> Dictionary:
 	var v: Dictionary = Rules.view_for(state, str(seats[seat].role), seat).duplicate(true)
 	var list: Array = []
@@ -173,6 +180,7 @@ func view_of(seat: String) -> Dictionary:
 	v["seats"] = list
 	v["session"] = session
 	v["solo"] = solo
+	v["join"] = public if state.phase == "lobby" else {}
 	return v
 
 
