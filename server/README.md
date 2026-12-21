@@ -105,12 +105,19 @@ Changing it is that one line and a redeploy.
 **Hear them first** (Duff, Dec 21): `tools/compare_models.mjs` plays one short scene (8 beats of the
 Cellar Door) through Haiku 5.5, Sonnet 5.5 and Opus 5.5 with this server's own prompt and settings,
 plus GPT when an OpenAI key and model name are set, and shows every line side by side after the
-game's own cleanup, with what each model cost. Start it from a phone: add the label `run-dm-compare`
-to PR #3, or (once on main) Actions -> dm-compare -> Run workflow. The lines land on the run's
-summary page. It needs the `ANTHROPIC_API_KEY` secret; for GPT also the `OPENAI_API_KEY` secret and
-the model name (Run workflow box, or the repo variable `OPENAI_MODEL`). Worst case about $0.20 for
-one voice, $0.60 for all three; it refuses to start above $0.75. These calls go straight to Claude,
-not through this server's ledger, so they count against the Console's $5 limit but not the game's.
+game's own cleanup, with what each model cost. Worst case about $0.20 for one voice, $0.60 for all
+three; it refuses to start above $0.75. These calls go straight to Claude, not through this server's
+ledger, so they count against the Console's $5 limit but not the game's.
+
+Only Duff can make it spend (`.github/workflows/dm_compare.yml`, checked by
+`tools/test_dm_compare_gate.py`). Asking for a run (the label `run-dm-compare` on a PR, or Actions ->
+dm-compare -> Run workflow once on main) only starts a `gate` job with no keys. The paid job runs in
+the `dm-paid` environment, which GitHub holds until its required reviewer presses Approve; the gate
+stops the run if `dm-paid` is missing or has no required reviewer. One-time setup, phone browser:
+Settings -> Environments -> New environment `dm-paid` -> tick Required reviewers -> add yourself ->
+Save protection rules. Then each run waits for your Approve (Actions -> the run -> Review
+deployments). Keys: the `ANTHROPIC_API_KEY` secret; for GPT also `OPENAI_API_KEY` and the model name
+(Run workflow box, or the repo variable `OPENAI_MODEL`). The lines land on the run's summary page.
 `node tools/compare_models.mjs --persona all --dry-run` shows the plan and sends nothing. Each model's request settings (thinking, effort,
 `max_tokens`) are in `CLAUDE_MODELS` in `lib/providers.mjs`.
 

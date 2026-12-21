@@ -3,8 +3,9 @@
 // Uses the server's own prompt (lib/prompt.mjs) and the server's own Claude settings
 // (lib/providers.mjs CLAUDE_MODELS), so what you read is what the game would get.
 //
-// Spends real money on Duff's accounts, so it only runs from .github/workflows/dm_compare.yml after
-// Duff adds the key and starts it. Refuses to start if the worst case could pass MAX_RUN_USD.
+// Spends real money on Duff's accounts, so it only runs from .github/workflows/dm_compare.yml, whose
+// paid job waits for Duff's Approve on the dm-paid environment. Refuses to start if the worst case
+// could pass MAX_RUN_USD.
 //   node tools/compare_models.mjs [--persona torch|enabler|host|all] [--dry-run]
 // Env: ANTHROPIC_API_KEY (needed unless --dry-run), OPENAI_API_KEY + OPENAI_MODEL (both optional).
 // Output: markdown on stdout (the workflow puts it on the run's summary page).

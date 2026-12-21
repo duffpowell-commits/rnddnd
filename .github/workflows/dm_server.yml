@@ -10,10 +10,10 @@ name: dm-server
 # or put in the game.
 on:
   pull_request:
-    paths: ["server/**", ".github/workflows/dm_server.yml"]
+    paths: ["server/**", ".github/workflows/dm_server.yml", ".github/workflows/dm_compare.yml", "tools/test_dm_compare_gate.py"]
   push:
     branches: [main]
-    paths: ["server/**", ".github/workflows/dm_server.yml"]
+    paths: ["server/**", ".github/workflows/dm_server.yml", ".github/workflows/dm_compare.yml", "tools/test_dm_compare_gate.py"]
   workflow_dispatch:
     inputs:
       deploy:
@@ -56,6 +56,8 @@ jobs:
         run: python3 mutation_check.py
       - name: Cloudflare bundle check (dry run, nothing deployed)
         run: npx wrangler deploy --dry-run --outdir dist
+      - name: Paid model comparison can't run without Duff's approval (no keys, no spend)
+        run: python3 ../tools/test_dm_compare_gate.py
 
   deploy:
     if: github.event_name == 'workflow_dispatch' && inputs.deploy

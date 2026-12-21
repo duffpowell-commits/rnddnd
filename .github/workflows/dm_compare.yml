@@ -6,11 +6,16 @@ name: dm-compare
 # plus GPT when an OpenAI key and model name are set. The lines land on the run's summary page.
 #
 # It spends real money (Claude worst case about $0.20 for one voice, $0.60 for all three; the script
-# refuses anything over $0.75), so it never runs by itself. Two ways Duff starts it, both from a phone:
-#   - on PR #3 (or any PR carrying the script): add the label `run-dm-compare`
-#   - once this file is on main: Actions -> dm-compare -> Run workflow
-# Needs the repo secret ANTHROPIC_API_KEY. Optional: secret OPENAI_API_KEY and repo variable
-# OPENAI_MODEL (the GPT model name to try). Agents never add the label: starting a paid run is Duff's.
+# refuses anything over $0.75), so it never runs by itself, and asking for it is not enough:
+#   1. A request starts it: the label `run-dm-compare` on a PR, or Actions -> dm-compare -> Run
+#      workflow once this file is on main. Anyone who can label could ask, so that alone spends
+#      nothing.
+#   2. The `gate` job (no secrets) checks that the `dm-paid` environment exists AND requires a
+#      reviewer. If it can't confirm that, the run stops here, before any key is in reach.
+#   3. The `compare` job runs in the `dm-paid` environment, so GitHub pauses it until a required
+#      reviewer (Duff, set up once in Settings -> Environments) presses Approve. Only then are the
+#      keys handed to the job. Agents never press Approve and never add the label.
+# tools/test_dm_compare_gate.py checks this shape on every PR (no keys, no spend).
 on:
   pull_request:
     types: [labeled]
@@ -34,8 +39,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  compare:
+  gate:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-dm-compare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: The dm-paid environment exists and needs a reviewer (else stop, fail closed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          env_json=$(gh api "repos/$REPO/environments/dm-paid" 2>&1) || {
+            echo "::error::No 'dm-paid' environment (or it can't be read): Duff sets it up once with himself as required reviewer (server/README.md). Nothing was spent."
+            exit 1
+          }
+          reviewers=$(printf '%s' "$env_json" | jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length')
+          [ "${reviewers:-0}" -gt 0 ] || {
+            echo "::error::'dm-paid' has no required reviewer, so nothing would stop a paid run. Add Duff as its required reviewer. Nothing was spent."
+            exit 1
+          }
+          echo "dm-paid needs $reviewers reviewer(s): the paid job will wait for an Approve."
+
+  compare:
+    needs: gate
+    environment: dm-paid
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
