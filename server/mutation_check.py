@@ -7,6 +7,7 @@ Never run it with unsaved edits: it rewrites each file and restores it from memo
 import os, re, subprocess, sys
 R = os.path.dirname(os.path.abspath(__file__))
 L, P, V, S, W = "lib/ledger.mjs", "lib/prompt.mjs", "lib/providers.mjs", "dm_server.mjs", "worker.mjs"
+RL = "lib/relay.mjs"
 MUTS = [
  ("the hard cap is raised in code", L, "export const HARD_CAP_MICRO = 5_000_000;", "export const HARD_CAP_MICRO = 50_000_000;"),
  ("a setting can raise the cap", L, "  return Math.min(PROMO_CAP_MICRO, Math.floor(n * 1_000_000));", "  return Math.floor(n * 1_000_000);"),
@@ -64,12 +65,30 @@ MUTS = [
  ("Family lets blood through", P, "  family: /\\b(blood\\w*|", "  family: /\\b("),
  ("a store that can't be read starts from zero", L, '      this.locked = "ledger store unreadable: " + e.message;', ""),
  ("the pretend price is not charged to the ledger", V, "    return { ...r, input_tokens: 0, output_tokens: args.max_tokens };", "    return { ...r, input_tokens: 0, output_tokens: 0 };"),
+ # Table relay: remote play + host handoff (slice 2, Dec 21)
+ ("any key opens the host's door", RL, '      if (!same(p.key, this.meta.hostKey)) return { ok: false, code: 4003, why: "not_host" };', ""),
+ ("no seat cap", RL, '      if (this.seatCount() >= this.L.seats) return { ok: false, code: 4009, why: "table full" };', ""),
+ ("a seat's message has no size limit", RL, "      const m = parseObj(text, this.L.seatMsg);", "      const m = parseObj(text, Infinity);"),
+ ("a seat can flood", RL, "      if (b.n < 1) return;                                     // too fast: dropped (the client resends)", ""),
+ ("a seat's message goes to everyone", RL, "        if (target && m.m && typeof m.m === \"object\") this._send(target, m.m);", "        for (const [s2, i2] of this.socks) if (i2.kind === \"seat\") this._send(s2, m.m);"),
+ ("seats are not asked to greet a new host", RL, '        this._send(s, { t: "host_back" });                                   // each says hello again, key and all', ""),
+ ("any heir key may take over", RL, '      if (this.meta.heir === "" || !same(p.heir, this.meta.heir)) return { ok: false, code: 4003, why: "bad_heir" };', ""),
+ ("a claim beats a host who is still there", RL, '      if (this.host) {\n        this._answer(sock, { t: "host_here" });', '      if (false) {\n        this._answer(sock, { t: "host_here" });'),
+ ("an answered claim stays open forever", RL, '      if (i.kind === "answered" && t - i.at >= this.L.answeredMs) this._hangup(s, 4000, "answered");', ""),
+ ("the takeover does not wait 20 s", RL, "      const due = Math.max(this.meta.hostGoneAt + this.L.handoffMs, first + this.L.claimWindowMs);", "      const due = first;"),
+ ("the weakest phone takes over", RL, "    if (best === null || c.score > best.score || (c.score === best.score && c.id < best.id)) best = c;", "    if (best === null || c.score < best.score) best = c;"),
+ ("the old host key keeps working", RL, "    this.meta.hostKey = key;", ""),
+ ("the session's end keeps the checkpoint", RL, '    this.store.delete("save");', ""),
+ ("idle rooms never close", RL, "    if (t - this.meta.lastAt > this.L.idleMs && this.socks.size > 0) {", "    if (false) {"),
+ ("checkpoints are kept forever", RL, "    const saveGone = m.savedAt === 0 || t - m.savedAt > this.L.saveKeepMs;", "    const saveGone = m.savedAt === 0;"),
+ ("tables a day are not capped", RL, "    if (d.n >= this.perDay) return false;", ""),
+ ("an open code can be taken over by init", RL, "    if (this.meta && !this._expired()) return false;", ""),
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]
 def run():
     try:
         # TAP on every node version: newer ones default to another report this parser cannot read.
-        out = subprocess.run(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs")], capture_output=True, text=True, timeout=120).stdout
+        out = subprocess.run(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs"), os.path.join(R, "relay.test.mjs")], capture_output=True, text=True, timeout=120).stdout
     except subprocess.TimeoutExpired:
         return ["(test run hung: counts as red)"]
     fails = [l[len("not ok "):].strip() for l in out.splitlines() if l.startswith("not ok ")]

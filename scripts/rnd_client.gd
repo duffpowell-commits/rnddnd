@@ -19,6 +19,8 @@ var player_name := ""
 var session := ""
 var wrong_seat := false                      # the table offered a seat of another role: nothing is shown
 var persist := true                          # keep the seat key on this device (stand-in bot seats do not)
+var alias := ""                              # also keep the key under this name (a remote table's code)
+var app := not OS.has_feature("web")         # the app can take the table over if the host dies; a browser can't
 var pending: Dictionary = {}                 # action id -> action, until the host acks it
 var _tag := ""
 var _n := 0
@@ -29,7 +31,7 @@ func _init() -> void:
 
 
 func hello() -> void:
-	send.emit({"t": "hello", "name": player_name, "role": role, "token": token})
+	send.emit({"t": "hello", "name": player_name, "role": role, "token": token, "app": app})
 
 
 ## Queue an action and send it. Returns its id.
@@ -58,6 +60,8 @@ func on_msg(msg: Dictionary) -> void:
 			session = str(msg.get("session", ""))
 			if persist:
 				remember(session, role, token)
+				if alias != "":
+					remember(alias, role, token)
 			for id in pending:                                     # anything the host never answered
 				send.emit({"t": "act", "a": pending[id]})
 		"view":

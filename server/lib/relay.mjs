@@ -1,0 +1,382 @@
+// The table relay for remote play and host handoff (slice 2 scope lock, Duff, Dec 21 2026).
+//
+// One Room per open table. The HOST phone stays the one referee: rules and dice never run here.
+// The room only passes messages between the host and the seats that dialed in from elsewhere,
+// keeps the host's latest checkpoint, and settles who takes the table over when the host's phone
+// goes silent. It never reads a seat's message beyond "is this a small JSON object".
+//
+// Sockets (all JSON text frames):
+//   host   ?as=host&key=K       host -> room  {"to":rid,"m":{...}}   pass one table message to one seat
+//                                             {"t":"save","data":"..."} the table's checkpoint (opaque text)
+//                                             {"t":"meta","open":bool,"phase":"lobby|..","heir":"H"}
+//                                             {"t":"kick","rid":n}  hang up on one seat
+//                                             {"t":"close"}         the session ended: forget everything
+//                              room -> host  {"join":rid} {"from":rid,"m":{...}} {"leave":rid}
+//   seat   ?as=seat             plain table messages both ways, exactly as on Wi-Fi (rnd_table.gd)
+//                              room -> seat  also {"t":"host_away"} {"t":"host_moved","name":..}
+//                                            {"t":"host_back"}: say hello again (with your seat key), a
+//                                            host (maybe a new one) is listening now
+//   claim  ?as=claim&heir=H&id=..&score=..&name=..   a phone with the app asking to take over
+//                              room -> claim {"t":"host_here"} | {"t":"you_host","key","data","code"}
+//                                            | {"t":"host_moved","name"} | {"t":"no_save"}
+//                              The answer is the claim's last word: the PHONE hangs up after reading it
+//                              (a close right behind a message can lose the message on some clients).
+//                              An answered claim that stays open is closed after 10 s.
+//
+// Pure logic: no web plumbing, no timers. worker.mjs (Cloudflare) and dm_server.mjs (Node) wrap
+// it; tests drive it with fake sockets and a fake clock.
+
+export const LIMITS = Object.freeze({
+  seats: 6,                       // remote seats per table (Duff's lock: at most 6)
+  seatMsg: 8 * 1024,              // a seat's message: an action or a hello
+  hostMsg: 512 * 1024,            // the host's message: a view or the checkpoint
+  handoffMs: 20_000,              // Duff's lock: 20 s of host silence before another phone takes over
+  claimWindowMs: 3_000,           // after the first claim, wait this long for the others, then pick
+  answeredMs: 10_000,             // an answered claim the phone has not hung up on is closed after this
+  idleMs: 30 * 60_000,            // nobody said anything for 30 min: the room closes
+  saveKeepMs: 24 * 3_600_000,     // a checkpoint is deleted 24 h after the last one
+  seatBurst: 40,                  // a seat may send this many messages at once,
+  seatPerSec: 4,                  // then this many a second
+});
+
+export const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+export const CODE_RE = /^[abcdefghjkmnpqrstuvwxyz23456789]{6}$/;
+
+/** A fresh word from ALPHABET. `rand(n)` returns n random bytes (Uint8Array). */
+export function word(rand, len) {
+  const b = rand(len);
+  let s = "";
+  for (let i = 0; i < len; i++) s += ALPHABET[b[i] % ALPHABET.length];
+  return s;
+}
+
+function same(a, b) {
+  a = String(a ?? "");
+  b = String(b ?? "");
+  if (a === "" || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+/** The handoff pick, the same rule as scripts/rnd_election.gd: best score, ties to the lowest id. */
+export function pickHeir(claims) {
+  let best = null;
+  for (const c of claims) {
+    if (best === null || c.score > best.score || (c.score === best.score && c.id < best.id)) best = c;
+  }
+  return best;
+}
+
+function parseObj(text, max) {
+  if (typeof text !== "string" || text.length > max) return null;
+  try {
+    const v = JSON.parse(text);
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * store: { get(k) -> string|undefined, put(k, string), delete(k) }, synchronous (a SQLite-backed
+ * Durable Object's ctx.storage.kv, or a Map in Node/tests). send(sock, text), close(sock, code, why).
+ */
+export class Room {
+  constructor({ store, now = () => Date.now(), rand, send, close, log = () => {}, limits = LIMITS }) {
+    this.store = store;
+    this.now = now;
+    this.rand = rand;
+    this.sendRaw = send;
+    this.closeRaw = close;
+    this.log = log;
+    this.L = limits;
+    this.socks = new Map();          // sock -> {kind, rid, hello, bucket, at, id, score, name}
+    this.host = null;
+    this.nextRid = 1;
+    this.meta = null;                // {code, hostKey, heir, open, phase, lastAt, hostGoneAt, savedAt}
+    const m = store.get("meta");
+    if (m) {
+      try { this.meta = JSON.parse(m); } catch { this.meta = null; }
+    }
+    if (this.meta && this.meta.hostGoneAt === null) this.meta.hostGoneAt = this.now();  // woke up with no host
+  }
+
+  _save() {
+    if (this.meta) this.store.put("meta", JSON.stringify(this.meta));
+  }
+
+  /** Open a fresh room. False when this code already holds a live table. */
+  init(code, hostKey) {
+    if (this.meta && !this._expired()) return false;
+    this._forget();
+    const t = this.now();
+    this.meta = { code, hostKey, heir: "", open: true, phase: "lobby", lastAt: t, hostGoneAt: t, savedAt: 0 };
+    this._save();
+    return true;
+  }
+
+  live() {
+    return this.meta !== null && !this._expired();
+  }
+
+  _expired() {
+    const m = this.meta;
+    if (!m) return true;
+    const t = this.now();
+    const idle = t - m.lastAt > this.L.idleMs;
+    const saveGone = m.savedAt === 0 || t - m.savedAt > this.L.saveKeepMs;
+    return idle && saveGone;
+  }
+
+  checkpoint() {
+    return this.store.get("save") ?? "";
+  }
+
+  seatCount() {
+    let n = 0;
+    for (const s of this.socks.values()) if (s.kind === "seat") n++;
+    return n;
+  }
+
+  // ------------------------------------------------------------------ sockets
+
+  /** A socket arrives. Returns {ok:true} or {ok:false, code, why} (the caller hangs up). */
+  attach(sock, p) {
+    if (!this.live()) return { ok: false, code: 4004, why: "no such table" };
+    const t = this.now();
+    const as = String(p.as ?? "");
+    if (as === "host") {
+      if (!same(p.key, this.meta.hostKey)) return { ok: false, code: 4003, why: "not_host" };
+      if (this.host) this._hangup(this.host, 4005, "replaced");            // the same phone redialed
+      this.host = sock;
+      this.socks.set(sock, { kind: "host", at: t });
+      this.meta.hostGoneAt = null;
+      this.meta.lastAt = t;
+      this._save();
+      for (const [s, info] of this.socks) {                                  // seats that waited for a host
+        if (info.kind !== "seat") continue;
+        this._toHost({ join: info.rid });
+        this._send(s, { t: "host_back" });                                   // each says hello again, key and all
+      }
+      for (const [s, info] of [...this.socks]) {
+        if (info.kind === "claim") this._answer(s, { t: "host_here" });
+      }
+      return { ok: true };
+    }
+    if (as === "seat") {
+      if (this.seatCount() >= this.L.seats) return { ok: false, code: 4009, why: "table full" };
+      const rid = this.nextRid++;
+      this.socks.set(sock, { kind: "seat", rid, bucket: { n: this.L.seatBurst, at: t }, at: t });
+      this.meta.lastAt = t;
+      this._save();
+      if (this.host) this._toHost({ join: rid });
+      else this._send(sock, { t: "host_away" });
+      return { ok: true };
+    }
+    if (as === "claim") {
+      if (this.meta.heir === "" || !same(p.heir, this.meta.heir)) return { ok: false, code: 4003, why: "bad_heir" };
+      if (this.host) {
+        this._answer(sock, { t: "host_here" });
+        return { ok: true };
+      }
+      if (this.checkpoint() === "") {
+        this._answer(sock, { t: "no_save" });
+        return { ok: true };
+      }
+      const score = Number.isFinite(Number(p.score)) ? Math.max(0, Math.min(10_000, Math.floor(Number(p.score)))) : 0;
+      const id = String(p.id ?? "").replace(/[^0-9a-z]/gi, "").slice(0, 24) || "x";
+      const name = String(p.name ?? "").replace(/[^\p{L}\p{N} '\-]/gu, "").slice(0, 14);
+      this.socks.set(sock, { kind: "claim", at: t, id, score, name });
+      return { ok: true };
+    }
+    return { ok: false, code: 4000, why: "as=host|seat|claim" };
+  }
+
+  message(sock, text) {
+    const info = this.socks.get(sock);
+    if (!info || !this.meta) return;
+    const t = this.now();
+    if (info.kind === "host") {
+      const m = parseObj(text, this.L.hostMsg);
+      if (!m) return;
+      this.meta.lastAt = t;
+      if ("to" in m) {
+        const target = this._seatByRid(Number(m.to));
+        if (target && m.m && typeof m.m === "object") this._send(target, m.m);
+        return;
+      }
+      switch (m.t) {
+        case "save":
+          if (typeof m.data === "string" && m.data.length > 0) {
+            this.store.put("save", m.data);
+            this.meta.savedAt = t;
+          }
+          break;
+        case "meta":
+          if (typeof m.open === "boolean") this.meta.open = m.open;
+          if (typeof m.phase === "string") this.meta.phase = m.phase.slice(0, 12);
+          if (typeof m.heir === "string") this.meta.heir = m.heir.slice(0, 64);
+          break;
+        case "kick": {
+          const target = this._seatByRid(Number(m.rid));
+          if (target) this._hangup(target, 4008, "closed");
+          break;
+        }
+        case "close":
+          this.log("room_closed", { code: this.meta.code });
+          for (const s of [...this.socks.keys()]) this._hangup(s, 4001, "session ended");
+          this._forget();
+          return;
+      }
+      this._save();
+      return;
+    }
+    if (info.kind === "seat") {
+      const b = info.bucket;
+      b.n = Math.min(this.L.seatBurst, b.n + ((t - b.at) / 1000) * this.L.seatPerSec);
+      b.at = t;
+      if (b.n < 1) return;                                     // too fast: dropped (the client resends)
+      b.n -= 1;
+      const m = parseObj(text, this.L.seatMsg);
+      if (!m) return;
+      this.meta.lastAt = t;
+      if (this.host) this._toHost({ from: info.rid, m });
+    }
+    // claim sockets say nothing after they dial
+  }
+
+  detach(sock) {
+    const info = this.socks.get(sock);
+    if (!info) return;
+    this.socks.delete(sock);
+    if (!this.meta) return;
+    if (info.kind === "host" && this.host === sock) {
+      this.host = null;
+      this.meta.hostGoneAt = this.now();
+      this._save();
+      for (const [s, i] of this.socks) if (i.kind === "seat") this._send(s, { t: "host_away" });
+    } else if (info.kind === "seat" && this.host) {
+      this._toHost({ leave: info.rid });
+    }
+  }
+
+  /** Call when the clock moves. Returns the next time (ms) worth calling again, or null. */
+  tick() {
+    if (!this.meta) return null;
+    const t = this.now();
+    if (this._expired()) {
+      for (const s of [...this.socks.keys()]) this._hangup(s, 4001, "table closed");
+      this._forget();
+      return null;
+    }
+    for (const [s, i] of [...this.socks]) {
+      if (i.kind === "answered" && t - i.at >= this.L.answeredMs) this._hangup(s, 4000, "answered");
+    }
+    if (t - this.meta.lastAt > this.L.idleMs && this.socks.size > 0) {
+      for (const s of [...this.socks.keys()]) this._hangup(s, 4001, "idle");
+    }
+    const claims = [];
+    let first = Infinity;
+    for (const [s, i] of this.socks) {
+      if (i.kind === "claim") {
+        claims.push({ sock: s, ...i });
+        first = Math.min(first, i.at);
+      }
+    }
+    let next = Math.max(this.meta.lastAt + this.L.idleMs, this.meta.savedAt ? this.meta.savedAt + this.L.saveKeepMs : 0);
+    for (const i of this.socks.values()) if (i.kind === "answered") next = Math.min(next, i.at + this.L.answeredMs);
+    if (claims.length > 0 && !this.host && this.meta.hostGoneAt !== null) {
+      const due = Math.max(this.meta.hostGoneAt + this.L.handoffMs, first + this.L.claimWindowMs);
+      if (t >= due) {
+        this._handoff(claims);
+      } else {
+        next = Math.min(next, due);
+      }
+    }
+    return next;
+  }
+
+  _handoff(claims) {
+    const win = pickHeir(claims);
+    const key = word(this.rand, 24);
+    this.meta.hostKey = key;
+    this.meta.hostGoneAt = this.now();                       // the clock restarts for the new host
+    this._save();
+    this.log("handoff", { code: this.meta.code, to: win.id, from: claims.length });
+    this._answer(win.sock, { t: "you_host", key, code: this.meta.code, data: this.checkpoint() });
+    for (const c of claims) {
+      if (c.sock !== win.sock) this._answer(c.sock, { t: "host_moved", name: win.name });
+    }
+    for (const [s, i] of this.socks) if (i.kind === "seat") this._send(s, { t: "host_moved", name: win.name });
+  }
+
+  _seatByRid(rid) {
+    for (const [s, i] of this.socks) if (i.kind === "seat" && i.rid === rid) return s;
+    return null;
+  }
+
+  _toHost(obj) {
+    if (this.host) this._send(this.host, obj);
+  }
+
+  _send(sock, obj) {
+    try { this.sendRaw(sock, JSON.stringify(obj)); } catch { /* a socket that just died */ }
+  }
+
+  /** A claim's one answer. The phone hangs up after reading it; tick() closes it after 10 s if not. */
+  _answer(sock, obj) {
+    this._send(sock, obj);
+    this.socks.set(sock, { kind: "answered", at: this.now() });
+  }
+
+  _hangup(sock, code, why) {
+    this.socks.delete(sock);
+    if (this.host === sock) {
+      this.host = null;
+      if (this.meta) this.meta.hostGoneAt = this.now();
+    }
+    try { this.closeRaw(sock, code, why); } catch { /* already gone */ }
+  }
+
+  _forget() {
+    this.store.delete("meta");
+    this.store.delete("save");
+    this.meta = null;
+    this.host = null;
+  }
+}
+
+/** One counter for "how many tables opened today" (the abuse cap). store as above. */
+export class TableCounter {
+  constructor({ store, now = () => Date.now(), perDay = 50 }) {
+    this.store = store;
+    this.now = now;
+    this.perDay = perDay;
+  }
+  take() {
+    const day = new Date(this.now()).toISOString().slice(0, 10);
+    let d = { day, n: 0 };
+    try {
+      const raw = this.store.get("count");
+      if (raw) d = JSON.parse(raw);
+    } catch { /* start over */ }
+    if (d.day !== day) d = { day, n: 0 };
+    if (d.n >= this.perDay) return false;
+    d.n += 1;
+    this.store.put("count", JSON.stringify(d));
+    return true;
+  }
+}
+
+/** Read ?as=..&key=.. off a URL. */
+export function socketParams(url) {
+  const q = new URL(url, "http://x").searchParams;
+  return { as: q.get("as") ?? "", key: q.get("key") ?? "", heir: q.get("heir") ?? "", id: q.get("id") ?? "", score: q.get("score") ?? "0", name: q.get("name") ?? "" };
+}
+
+/** /v1/table/<code> -> code, or "" */
+export function codeFromPath(pathname) {
+  const m = /^\/v1\/table\/([a-z0-9]+)\/?$/.exec(pathname);
+  return m && CODE_RE.test(m[1]) ? m[1] : "";
+}

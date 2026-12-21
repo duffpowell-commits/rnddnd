@@ -8,11 +8,19 @@ it rewrites each file and restores it from memory."""
 import subprocess, sys, os, tempfile
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MUTS = [
+ # Slice 2: remote play + host handoff (Dec 21 2026)
+ ("a friend far away may sit down mid-game", "scripts/rnd_relay.gd", '	return invites and str(table.state.phase) == "lobby"', '	return invites'),
+ ("invites off still lets strangers in", "scripts/rnd_relay.gd", '	return invites and str(table.state.phase) == "lobby"', '	return str(table.state.phase) == "lobby"'),
+ ("a returning remote seat is shut out", "scripts/rnd_relay.gd", '			if str(table.seats[id].token) == tok:\n				return true', '			if false:\n				return true'),
+ ("the table screen learns the heir key", "scripts/rnd_table.gd", 'str(seats[seat].role) in ["player", "dm"] and bool(seats[seat].get("app", false))', 'bool(seats[seat].get("app", false))'),
+ ("a browser seat learns the heir key", "scripts/rnd_table.gd", 'str(seats[seat].role) in ["player", "dm"] and bool(seats[seat].get("app", false))', 'str(seats[seat].role) in ["player", "dm"]'),
+ ("the heir key is lost in the checkpoint", "scripts/rnd_table.gd", '	t.remote = d.get("remote", {})', '	t.remote = {}'),
+ ("the server's table link is not recognised", "scripts/title.gd", '	if q.has("t") and str(q["t"]).length() == 6 and origin.begins_with("http"):', '	if false:'),
  ("whisper leaks to everyone", "scripts/rnd_rules.gd", 'if vis == "all" or role == "dm" or (role == "player" and vis == "seat:" + seat):', 'if true:'),
  ("unseen skeletons sent to phones/TV", "scripts/rnd_rules.gd", 'if role != "dm" and a.kind == "mob" and not bool(a.seen):', 'if false:'),
  ("secret + bag sent to every seat", "scripts/rnd_rules.gd", '		if role == "dm" or id == me:\n			c["inv"]', '		if true:\n			c["inv"]'),
  ("action ids not remembered (resend applies twice)", "scripts/rnd_rules.gd", '	if aid != "" and state.done.has(aid):', '	if false:'),
- ("TV may start / change the DM", "scripts/rnd_rules.gd", '	if role == "tv":\n		err = "the table screen only watches"\n	elif t in', '	if t in', '	if not role in ["dm", "player"]:\n		return "not allowed"', '	if false:\n		return "not allowed"'),
+ ("TV may start / change the DM", "scripts/rnd_rules.gd", '	if role == "tv":\n		err = "the table screen only watches"\n	elif t in', '	if t in', 'from_host: bool) -> String:\n	if not role in ["dm", "player"]:\n		return "not allowed"', 'from_host: bool) -> String:\n	if false:\n		return "not allowed"'),
  ("a guest phone may start the table", "scripts/rnd_rules.gd", '	if not from_host and role != "dm":\n		return "only the host or the dungeon master can start"', '	if false:\n		return "only the host or the dungeon master can start"'),
  ("a private seat's key works for another role (TV rejoin leak)", "scripts/rnd_table.gd", ' and str(seats[id].token) == token and str(seats[id].role) == role:', ' and str(seats[id].token) == token:'),
  ("a screen adopts and draws a seat of another role", "scripts/rnd_client.gd", '			if str(msg.get("role", role)) != role:', '			if false:', '			if v is Dictionary and not wrong_seat and str(v.get("role", role)) == role:', '			if v is Dictionary:'),
@@ -21,7 +29,7 @@ MUTS = [
  ("personality changes a die", "scripts/rnd_table.gd", '		var human: bool = state.dm == "human"', '		var human: bool = state.dm == "human"\n		if str(state.persona) == "enabler":\n			Rules.roll(state, 20)'),
  ("seat key ignored on rejoin", "scripts/rnd_table.gd", '		if token != "" and str(seats[id].token) == token and str(seats[id].role) == role:', '		if false:'),
  ("seat keys from the dice seed", "scripts/rnd_table.gd", '	t._rng.randomize()                              # seat keys', '	t._rng.seed = game_seed                              # seat keys'),
- ("dice state lost on restore", "scripts/rnd_table.gd", '	t.state = d.get("state", {})\n	return t', '	t.state = d.get("state", {})\n	t.state.rng = 1\n	return t'),
+ ("dice state lost on restore", "scripts/rnd_table.gd", '	t.state = d.get("state", {})\n	t.remote', '	t.state = d.get("state", {})\n	t.state.rng = 1\n	t.remote'),
  ("second DM allowed", "scripts/rnd_table.gd", '				if seats[id].role == "dm":\n					outbox.emit(peer, {"t": "refused", "why": "This table already', '				if false:\n					outbox.emit(peer, {"t": "refused", "why": "This table already'),
  ("TV can win the host election", "scripts/rnd_election.gd", '	if not bool(c.get("can_host", false)):\n		return -1', '	if false:\n		return -1'),
  ("QR format bits wrong", "scripts/rnd_qr.gd", "^ 0x5412", "^ 0x5413"),
@@ -29,7 +37,7 @@ MUTS = [
  ("robot line too long", "scripts/rnd_narrator.gd", '"listen_fail": ["Water. Your own breath. Nothing else, yet."', '"listen_fail": ["Water. Your own breath. Nothing else, yet. ' + "And then a very long sentence that keeps going past what a phone can show at a glance." + '"'),
  ("solo meets two skeletons", "scripts/rnd_rules.gd", '		state.actors.erase("mob_warrior")', '		pass'),
  ("live DM lines skip the phone's cleaning", "scripts/rnd_narrator.gd", '				lines = clean(answer.get("lines", []), ctx, 3 if beat == "opening" else MAX_LINES)', '				lines = answer.get("lines", [])'),
- ("a made-up number from the live DM is shown", "scripts/rnd_narrator.gd", '			if made_up:\n				continue', '			if false:\n				continue'),
+ ("a made-up number from the live DM is shown", "scripts/rnd_narrator.gd", '			if made_up or off_room.search(bare)', '			if off_room.search(bare)'),
  ("live DM lines are not cut to two", "scripts/rnd_narrator.gd", '			if out.size() >= most:\n				break', '			if false:\n				break'),
  ("the phone keeps asking a server that said no", "scripts/rnd_narrator.gd", '				_rest_until = int(now.call()) + (rest_cap_ms if code == 402 else rest_error_ms)', '				pass'),
  ("over the cap rests no longer than a dead line", "scripts/rnd_narrator.gd", '(rest_cap_ms if code == 402 else rest_error_ms)', '(rest_error_ms)'),
@@ -38,7 +46,7 @@ MUTS = [
  ("a transport that answers twice is heard twice", "scripts/rnd_narrator.gd", '			if once.done:\n				return', '			if false:\n				return'),
  ("late lines are never sent on to the seats", "scripts/rnd_table.gd", '		if not _narrating:\n			_broadcast()', '		if false:\n			_broadcast()'),
  ("late lines are spoken in the order they arrive", "scripts/rnd_table.gd", '		var slot: Dictionary = _slots.pop_front()', '		var slot: Dictionary = _slots.pop_back()'),
- ("a human DM's prompt cards call the paid server", "scripts/rnd_table.gd", '		_ask(prompts if human else narrator, str(b.beat)', '		_ask(narrator, str(b.beat)'),
+ ("a human DM's prompt cards call the paid server", "scripts/rnd_table.gd", '		_ask(prompts if human or rest else narrator, str(b.beat)', '		_ask(prompts if rest else narrator, str(b.beat)'),
  ("the lobby says LIVE when it is not", "scripts/rnd_table.gd", '	v["live"] = live_dm()', '	v["live"] = true'),
  ("ending never reached (leave ignored)", "scripts/rnd_rules.gd", '			state.ending = "cleared" if mobs(state).is_empty() else "slipped"', '			pass'),
 ]

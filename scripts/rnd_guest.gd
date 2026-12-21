@@ -15,6 +15,7 @@ var _ws: WebSocketPeer
 var _url := ""
 var _was_open := false
 var _retry := 0.0
+var _lost_at := -1                          # msec when this seat last lost its host (line down, or the room said so)
 
 
 func _ready() -> void:
@@ -32,6 +33,7 @@ func start(url: String, role: String, player_name: String, token := "") -> void:
 	client.refused.connect(func(why: String):
 		refusal = why
 		status = "refused"
+		drop()                                                     # hang up: a refused seat stops knocking
 		status_changed.emit())
 	_dial()
 
@@ -41,6 +43,11 @@ func _dial() -> void:
 	_ws.inbound_buffer_size = 1 << 20
 	_was_open = false
 	_ws.connect_to_url(_url)
+
+
+## Seconds this seat has been without its host (0 while the host answers).
+func host_gone_for() -> float:
+	return 0.0 if _lost_at < 0 else (Time.get_ticks_msec() - _lost_at) / 1000.0
 
 
 ## Cut the line (the bot uses this to stand in for a phone that fell asleep).
@@ -63,13 +70,24 @@ func _process(dt: float) -> void:
 		if not _was_open:
 			_was_open = true
 			status = "online"
+			_lost_at = -1
 			client.hello()                                         # with the seat key when we have one
 			status_changed.emit()
 		while _ws.get_available_packet_count() > 0:
 			var msg: Variant = JSON.parse_string(_ws.get_packet().get_string_from_utf8())
 			if msg is Dictionary:
+				var t := str(msg.get("t", ""))
+				if t in ["host_away", "host_moved"]:             # a remote seat: the room says the host is gone
+					if _lost_at < 0:
+						_lost_at = Time.get_ticks_msec()
+				elif t in ["welcome", "view"]:
+					_lost_at = -1
+				elif t == "host_back":                               # a (new) host is listening: hello again, with the key
+					client.hello()
 				client.on_msg(msg)
 	elif st == WebSocketPeer.STATE_CLOSED and status != "refused":
+		if _lost_at < 0:
+			_lost_at = Time.get_ticks_msec()
 		if status != "reconnecting":
 			status = "reconnecting"
 			status_changed.emit()

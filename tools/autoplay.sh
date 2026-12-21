@@ -11,14 +11,16 @@ CLIP=$(mktemp -d)
 # and then the cap. No key, no account, no money.
 command -v node >/dev/null || { echo "autoplay failed: node is needed for the robot-DM server checks"; exit 1; }
 # --test-reporter=tap: newer node prints a different report by default, and the count below reads TAP.
-node --test --test-reporter=tap server/dm_server.test.mjs server/claude.test.mjs > dm_server_tests.log 2>&1 || { tail -40 dm_server_tests.log; echo "autoplay failed: robot-DM server tests"; exit 1; }
+node --test --test-reporter=tap server/dm_server.test.mjs server/claude.test.mjs server/relay.test.mjs > dm_server_tests.log 2>&1 || { tail -40 dm_server_tests.log; echo "autoplay failed: robot-DM server tests"; exit 1; }
 DM_TESTS=$(sed -n 's/^# pass //p' dm_server_tests.log)
 DM_FAILS=$(sed -n 's/^# fail //p' dm_server_tests.log)
 [ -n "$DM_TESTS" ] && [ "$DM_TESTS" -gt 0 ] && [ "$DM_FAILS" = "0" ] || { tail -40 dm_server_tests.log; echo "autoplay failed: could not read the robot-DM server test count (pass '$DM_TESTS', fail '$DM_FAILS')"; exit 1; }
 echo "DM SERVER TESTS PASS ($DM_TESTS tests, node $(node --version))"
 DM_PORT=$((20000 + $$ % 20000))
 DM_DIR=$(mktemp -d)
-PORT=$DM_PORT HOST=127.0.0.1 DM_PROVIDER=mock-metered DM_MOCK_PRICE_USD=0.34 DM_CAP_USD=1 DM_LEDGER="$DM_DIR/ledger.json" \
+# RELAY_HANDOFF_S=3: the table relay's takeover wait is 20 s on the real server (Duff's lock); the
+# bot waits 3 s so the run stays short. Everything else about the handoff is the real code.
+PORT=$DM_PORT HOST=127.0.0.1 RELAY_HANDOFF_S=3 DM_PROVIDER=mock-metered DM_MOCK_PRICE_USD=0.34 DM_CAP_USD=1 DM_LEDGER="$DM_DIR/ledger.json" \
   node server/dm_server.mjs > "$DM_DIR/server.log" 2>&1 &
 DM_PID=$!
 trap 'kill $DM_PID 2>/dev/null || true' EXIT

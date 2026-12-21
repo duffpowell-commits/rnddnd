@@ -19,6 +19,7 @@ const Host = preload("res://scripts/rnd_host.gd")
 const Guest = preload("res://scripts/rnd_guest.gd")
 const Client = preload("res://scripts/rnd_client.gd")
 const NetScript = preload("res://scripts/rnd_net.gd")
+const Relay = preload("res://scripts/rnd_relay.gd")
 var _start_ms := 0                      # when game code first runs (engine/driver start-up excluded)
 
 
@@ -78,6 +79,11 @@ func _run() -> void:
 	_check(backdrop != null and backdrop.mode == "show" and backdrop._flames.size() >= 5 and absf(backdrop.cam.rotation.y - yaw0) > 0.0001
 		and _find("PLAY SOLO") != null and _find("PLAY SOLO").get_global_rect().position.y > get_tree().current_scene.size.y * 0.4,
 		"TITLE ROOM PASS (the cellar is behind the menu: %d flames burning, the view drifting, the menu in the lower half)" % (backdrop._flames.size() if backdrop != null else 0))
+	if "--only-remote" in OS.get_cmdline_user_args():              # dev shortcut: just the slice-2 checks
+		await _remote_checks()
+		print("REMOTE CHECKS DONE" if not failed else "REMOTE CHECKS FAILED")
+		get_tree().quit(1 if failed else 0)
+		return
 	if "--only-table" in OS.get_cmdline_user_args():               # dev shortcut: just the table checks
 		await _table_checks()
 		print("TABLE CHECKS DONE" if not failed else "TABLE CHECKS FAILED")
@@ -309,6 +315,7 @@ func _run() -> void:
 
 	await _live_dm_checks()
 	await _table_checks()
+	await _remote_checks()
 
 	# Bug report sheet carries the build line.
 	await _click("REPORT A BUG")
@@ -1384,4 +1391,202 @@ func _table_checks() -> void:
 	other.close()
 	other.queue_free()
 	save.clear()
+	await _frames(10)
+
+
+
+# ---------------------------------------------------------------- slice 2: remote play + host handoff
+
+## A stand-in phone at a table far away: a real WebSocket seat through the server's table room.
+func _remote_guest(url: String, code: String, role: String, who: String, token := "") -> Node:
+	var g: Node = Guest.new()
+	g.client.persist = false
+	add_child(g)
+	g.start(Relay.seat_url(url, code), role, who, token)
+	return g
+
+
+## Plays one seat from its own view, like a person on another phone would.
+class BotSeat extends Node:
+	const BotRules = preload("res://scripts/rnd_bot.gd")
+	var guest: Node
+	var hand := "torch"
+	var _wait := 0.0
+	var acted := 0
+
+	func _process(dt: float) -> void:
+		_wait -= dt
+		if guest == null or _wait > 0.0 or guest.status != "online" or not guest.client.pending.is_empty():
+			return
+		var a: Dictionary = BotRules.next_action(guest.client.view, hand)
+		if not a.is_empty():
+			guest.client.act(a)
+			acted += 1
+			_wait = 0.35
+
+
+func _bot_seat(g: Node, hand: String) -> Node:
+	var b := BotSeat.new()
+	b.guest = g
+	b.hand = hand
+	add_child(b)
+	return b
+
+
+func _remote_checks() -> void:
+	var url := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--dm-test-url="):
+			url = a.trim_prefix("--dm-test-url=")
+	if url == "":
+		_check(false, "REMOTE PASS (no --dm-test-url given: tools/autoplay.sh starts the server with its table relay)")
+		return
+	var net: Node = get_node("/root/Net")
+	var save: Node = get_node("/root/Save")
+	net.dm_url = url
+	net.claim_after = 2.0
+	# ---- 1. This phone hosts; a friend far away joins through the server.
+	await _click("PLAY WITH FRIENDS")
+	await _frames(5)
+	await _click("I'M A PLAYER")
+	await _wait_scene("Game")
+	var game := get_tree().current_scene
+	var up: bool = await _until(func(): return net.relay != null and net.relay.online(), 10.0)
+	await _frames(10)
+	var code: String = str(net.relay.code) if net.relay != null else ""
+	_check(up and code.length() == 6 and game.find_child("RemoteCode", true, false) != null and _find("INVITE FROM ANYWHERE: ON") != null,
+		"REMOTE INVITE PASS (the host opened a table room on the server; the lobby shows the from-anywhere code %s)" % code.to_upper())
+	_shot("remote_lobby")
+	var far: Node = _remote_guest(url, code, "player", "Far")
+	var sat: bool = await _until(func(): return far.client.seat != "" and game.view.get("seats", []).size() == 2, 10.0)
+	_check(sat and net.relay.remote_seats() == 1, "REMOTE JOIN PASS (a phone with no Wi-Fi to the host sat down through the server)")
+	await _click("INVITE FROM ANYWHERE")
+	await _frames(5)
+	var late: Node = _remote_guest(url, code, "player", "Late")
+	var shut: bool = await _until(func(): return late.status == "refused", 8.0)
+	_check(shut and not net.invites and game.find_child("RemoteCode", true, false) == null and _find("INVITE FROM ANYWHERE: OFF") != null,
+		"INVITES OFF PASS (one tap closed remote invites: a new friend is refused, the code leaves the lobby)")
+	late.stop()
+	late.queue_free()
+	await _click("INVITE FROM ANYWHERE")
+	await _frames(5)
+	await _click("START")
+	await _frames(10)
+	await _click("BLADE")
+	far.client.act({"t": "hand", "item": "lockpick"})
+	await _until(func(): return str(game.view.phase) == "explore", 10.0)
+	var mine: String = str(game.view.you)
+	var theirs: String = str(far.client.view.get("you", ""))
+	var my_secret: String = str(game.view.actors[mine].get("secret", ""))
+	var far_secret: String = str(far.client.view.actors.get(theirs, {}).get("secret", ""))
+	await _until(func(): return net.relay.saves_sent >= 2, 5.0)
+	_check(theirs != "" and my_secret != "" and far_secret != "" and not my_secret in JSON.stringify(far.client.view)
+		and not far_secret in JSON.stringify(game.view) and net.relay.saves_sent >= 2,
+		"REMOTE TRUTH PASS (through the server each phone still gets only its own truth; the host sent %d checkpoints)" % net.relay.saves_sent)
+	var far_seat: String = far.client.seat
+	far.drop()
+	var away: bool = await _until(func(): return int(net.table.seats[far_seat].peer) < 0, 6.0)
+	var back: bool = await _until(func(): return far.status == "online" and int(net.table.seats[far_seat].peer) >= 0, 10.0)
+	_check(away and back and far.client.seat == far_seat, "REMOTE REJOIN PASS (the far phone dropped and came back to the same seat through the server)")
+	far.stop()
+	far.queue_free()
+	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _frames(5)
+	await _click("QUIT TO TITLE")
+	await _wait_scene("Title")
+	save.clear()
+	get_tree().reload_current_scene()
+	await _frames(10)
+
+	# ---- 2. Someone else's phone hosts, this phone sits at it on the Wi-Fi, a friend far away
+	# joins through the server; then the host phone dies mid-session.
+	var first: Node = Host.new()
+	add_child(first)
+	first.lan_port = net.lan_port
+	first.open(Table.open(20261223, {}, false), 8392, 8393)
+	var rel: Node = Relay.new()
+	add_child(rel)
+	first.relay = rel
+	rel.opened.connect(func(c: String): first.table.remote = {"code": c, "heir": "autoplay-heir"})
+	rel.start(url, first.table, first, "", "", "autoplay-heir")
+	var pat: Node = _host_seat(first, "Pat")
+	await _until(func(): return rel.online(), 10.0)
+	var far2: Node = _remote_guest(url, str(rel.code), "player", "Far")
+	await _click("PLAY WITH FRIENDS")
+	await _frames(5)
+	await _click("I'M A PLAYER")
+	await _wait_scene("Game")
+	game = get_tree().current_scene
+	await _until(func(): return net.mode == "guest" and game.view.has("heir") and far2.client.seat != "", 10.0)
+	pat.client.act({"t": "start"})
+	await _until(func(): return str(first.table.state.phase) == "opening", 6.0)
+	pat.client.act({"t": "hand", "item": "blade"})
+	far2.client.act({"t": "hand", "item": "torch"})
+	net.client.act({"t": "hand", "item": "lockpick"})
+	await _until(func(): return str(first.table.state.phase) == "explore", 8.0)
+	pat.client.act({"t": "listen"})
+	await _frames(20)
+	var session: String = str(first.table.session)
+	var me_hero: String = str(game.view.get("you", ""))
+	var far_hero: String = str(far2.client.view.get("you", ""))
+	var pat_token: String = str(pat.client.token)
+	var old_key: String = str(rel.key)
+	var turn_was: int = int(first.table.state.turn)
+	var bags_was := JSON.stringify([first.table.state.actors[me_hero].inv, first.table.state.actors[far_hero].inv])
+	await _until(func(): return rel.saves_sent >= 3, 5.0)
+	# The host phone dies: no goodbye to the room, the Wi-Fi table is gone.
+	var t_dead := Time.get_ticks_msec()
+	pat.queue_free()
+	rel.stop()
+	first.close()
+	first.queue_free()
+	var moved: bool = await _until(func(): return net.mode == "host" and net.took_over == 1 and net.table != null, 30.0)
+	var took_s := (Time.get_ticks_msec() - t_dead) / 1000.0
+	var far_back := false
+	if moved:
+		var far_sat := func() -> bool:
+			return far2.status == "online" and str(far2.client.view.get("you", "")) == far_hero and net.table.seats.has(far2.client.seat) and int(net.table.seats[far2.client.seat].peer) >= 0
+		far_back = await _until(far_sat, 15.0)
+	var said := ""
+	if moved:
+		for e in net.table.state.log:
+			if str(e.text).begins_with("The table moved to"):
+				said = str(e.text)
+	_check(moved and far_back and str(net.table.session) == session and str(game.view.get("you", "")) == me_hero
+		and int(net.table.state.turn) == turn_was and JSON.stringify([net.table.state.actors[me_hero].inv, net.table.state.actors[far_hero].inv]) == bags_was
+		and said != "",
+		"HANDOFF PASS (host phone died; %.1f s later this phone took the table over from the server's checkpoint: same session, heroes, bags and turn; the far phone followed; the table heard \"%s\")" % [took_s, said])
+	await _frames(10)
+	_shot("handoff")
+	# The dead host's phone comes back: its old key no longer opens the host's door.
+	var stale: Node = Relay.new()
+	var stale_host: Node = Host.new()
+	add_child(stale)
+	stale.start(url, Table.open(1, {}, false), stale_host, str(net.relay.code) if net.relay != null else "", old_key, "x")
+	var refused: bool = await _until(func(): return stale.status == "not_host", 8.0)
+	stale.queue_free()
+	stale_host.free()
+	var pat2: Node = _remote_guest(url, str(net.relay.code), "player", "Pat", pat_token)
+	var pat_back: bool = await _until(func(): return pat2.status == "online" and pat2.client.seat != "" and str(pat2.client.view.get("you", "")) != "", 10.0)
+	_check(refused and pat_back, "OLD HOST PASS (the old host's key is refused as host; that phone sits back down at its own hero through the server)")
+	var b1 := _bot_seat(far2, "torch")
+	var b2 := _bot_seat(pat2, "blade")
+	await _play_out(game, "handoff_fight")
+	var ended: bool = str(game.view.phase) == "ended"
+	await _frames(20)
+	_check(ended and (net.relay == null or net.relay.status == "off") and b1.acted + b2.acted > 0,
+		"REMOTE SESSION PASS (the session finished on the new host with the far phone and the old host playing; the room was closed at the end)")
+	_shot("handoff_end")
+	b1.queue_free()
+	b2.queue_free()
+	far2.stop()
+	pat2.stop()
+	far2.queue_free()
+	pat2.queue_free()
+	net.dm_url = ""
+	net.claim_after = 8.0
+	await _click("TITLE")
+	await _wait_scene("Title")
+	save.clear()
+	get_tree().reload_current_scene()
 	await _frames(10)

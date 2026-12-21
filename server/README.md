@@ -186,3 +186,35 @@ organization's limits page (the second guard), then API keys -> Create new secre
 
 Slice 2 (remote play) needs a server too. This one is shaped for that (one small HTTP service,
 table ids, per-table limits) but does nothing for remote play yet.
+
+
+## Remote play and host handoff (slice 2, Duff's lock Dec 21 2026)
+
+Scope contract: Google Doc "rnddnd — Slice 2 Scope Contract", locked Dec 21 10:36 AM CT ("Lock it").
+The same Worker now also holds one **table room** per open table (`lib/relay.mjs`, Durable Object
+`TableRoom`). The host phone stays the one referee; the room only passes messages.
+
+| Call | What it does |
+|---|---|
+| `POST /v1/table` | opens a room: `{code, host_key}` (6-letter code). Capped at 50 tables a day (`TableCount`), table pass checked like `/v1/narrate`. |
+| `GET /v1/table/<code>?as=host&key=K` | the host's line (WebSocket). Wrong key: closed 4003. |
+| `GET /v1/table/<code>?as=seat` | a remote seat (WebSocket). Plain table messages both ways, as on Wi-Fi. At most 6 per table. |
+| `GET /v1/table/<code>?as=claim&heir=H&id=..&score=..&name=..` | an app phone asking to take the table over. |
+| `GET /play/?t=<code>` | the browser build for friends far away (copied in by the deploy). |
+
+- **Join rule** (enforced on the host phone, `scripts/rnd_relay.gd` `admits`): a new seat from
+  outside the room sits down only in the lobby with invites on; after START only a seat with its own key.
+- **Checkpoint**: the host sends the table's save (the same one it keeps for a restart) whenever the
+  table moves, at most twice a second. Deleted when the session ends, or 24 h after the last one.
+- **Handoff**: when the host has been silent for 20 s, the room picks the strongest phone that
+  asked (same rule as `scripts/rnd_election.gd`), gives it the checkpoint and a new host key, and
+  the old key stops working. The other seats are asked to say hello again to the new host.
+- **Limits**: 8 KB per seat message, 40-message burst then 4 a second per seat, 512 KB per host
+  message, idle rooms close after 30 min. Node copy: `RELAY_HANDOFF_S` (the bot uses 3 s),
+  `RELAY_TABLES_PER_DAY`.
+- **Cost**: no AI call of its own; the cap is untouched. Cloudflare free plan (100,000 Durable Object
+  requests and 13,000 GB-s a day; incoming WebSocket messages bill 20:1). Rooms do not use
+  WebSocket hibernation yet: a room is billed for duration while phones are connected, which the
+  free daily allowance covers at this game's size (estimate, not measured).
+- Tests: `node --test --test-reporter=tap server/relay.test.mjs` (20, one through real sockets);
+  `python3 server/mutation_check.py` now breaks the relay's guards too.

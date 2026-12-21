@@ -10,6 +10,7 @@ const Http = preload("res://scripts/rnd_http.gd")
 signal local(msg: Dictionary)
 
 var table: RefCounted
+var relay: Node                           # rnd_relay.gd: seats that dialed in from outside the room (slice 2)
 var http: RefCounted = Http.new()
 var ws_port := 0
 var lan_port := 47474
@@ -53,9 +54,17 @@ func handle_local(msg: Dictionary) -> void:
 		table.handle(0, msg.duplicate(true))
 
 
+## A fresh peer number for a seat that comes through another door (the relay).
+func alloc_peer() -> int:
+	_next_peer += 1
+	return _next_peer - 1
+
+
 func _send(peer: int, msg: Dictionary) -> void:
 	if peer == 0:
 		local.emit(msg.duplicate(true))
+	elif relay != null and relay.owns(peer):
+		relay.send(peer, msg)
 	elif _peers.has(peer) and _peers[peer].get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_peers[peer].send_text(JSON.stringify(msg))
 

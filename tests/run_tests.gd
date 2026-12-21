@@ -16,6 +16,8 @@ const Election = preload("res://scripts/rnd_election.gd")
 const QR = preload("res://scripts/rnd_qr.gd")
 const Net = preload("res://scripts/rnd_net.gd")
 const Game = preload("res://scripts/game.gd")
+const Relay = preload("res://scripts/rnd_relay.gd")
+const Title = preload("res://scripts/title.gd")
 
 var n := 0
 var bad := 0
@@ -1130,3 +1132,92 @@ func test_rnd_anyone_can_pull_the_robot_dms_last_line() -> void:
 	check(fake.bodies.size() == asked, "the next beats come from the book, not the AI")
 	check(not p.view.log.filter(func(e): return str(e.kind) == "say").is_empty(), "the book still narrates them")
 	check(int(rig.table.state.ai_rest) == Rules.AI_REST - 1, "the rest counts down per beat")
+
+
+# ---------------------------------------------------------------- slice 2: remote play + host handoff
+
+func test_rnd_remote_seats_join_only_in_the_lobby_with_invites_on() -> void:
+	var rig := Rig.new(2101)
+	var a: RefCounted = rig.join("player", "A")
+	var relay: Node = Relay.new()
+	relay.table = rig.table
+	relay.invites = true
+	check(relay.admits({"t": "hello", "role": "player", "token": ""}), "lobby + invites on: a friend far away may sit down")
+	relay.invites = false
+	check(not relay.admits({"t": "hello", "role": "player", "token": ""}), "invites off: no new seat from outside the room")
+	check(relay.admits({"t": "hello", "role": "player", "token": a.token}), "invites off: a seat with its own key still comes back")
+	relay.invites = true
+	a.act({"t": "start"})
+	check(not relay.admits({"t": "hello", "role": "tv", "token": ""}), "after START: no new seat from outside, not even a table screen")
+	check(relay.admits({"t": "hello", "role": "player", "token": a.token}), "after START: a seat coming back with its key gets in")
+	check(not relay.admits({"t": "hello", "role": "player", "token": "made-up"}), "a made-up key is a new seat, so it stays out")
+	relay.free()
+
+
+func test_rnd_only_app_players_and_the_dm_learn_the_heir_key() -> void:
+	var rig := Rig.new(2102)
+	rig.table.remote = {"code": "abc234", "heir": "heirkey"}
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var app: RefCounted = rig.join("player", "App")
+	var tv: RefCounted = rig.join("tv", "")
+	var web: RefCounted = Client.new()                        # a browser tab: it cannot host
+	web.persist = false
+	web.app = false
+	web.role = "player"
+	web.player_name = "Web"
+	var peer := rig.clients.size()
+	rig.clients.append(web)
+	rig.online[peer] = true
+	web.send.connect(func(m: Dictionary): rig.table.handle(peer, JSON.parse_string(JSON.stringify(m))))
+	web.hello()
+	check(str(app.view.get("heir", {}).get("heir", "")) == "heirkey" and str(dm.view.get("heir", {}).get("code", "")) == "abc234",
+		"an app player and the DM phone are told how to take the table over")
+	check(not tv.view.has("heir"), "the table screen is never told the heir key")
+	check(not web.view.has("heir") and web.seat != "", "a browser seat plays but is never told the heir key")
+	var plain := Rig.new(2103)
+	var p: RefCounted = plain.join("player", "P")
+	check(not p.view.has("heir"), "a table with no room on the server tells nobody anything")
+
+
+func test_rnd_handoff_checkpoint_keeps_seats_keys_bags_and_whispers() -> void:
+	var rig := Rig.new(2104)
+	rig.table.remote = {"code": "abc234", "heir": "heirkey"}
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var a: RefCounted = rig.join("player", "A")
+	var b: RefCounted = rig.join("player", "B")
+	dm.act({"t": "start"})
+	a.act({"t": "hand", "item": "lockpick"})
+	b.act({"t": "hand", "item": "blade"})
+	dm.act({"t": "whisper", "to": a.seat, "text": "The left stone is loose."})
+	var want := _strip(rig.table.state)
+	# What the relay sends the room, and what the phone that wins the takeover reads back.
+	var data := JSON.stringify(JSON.from_native(rig.table.snapshot()))
+	var back: RefCounted = Table.restore(JSON.to_native(JSON.parse_string(data)))
+	check(_strip(back.state) == want, "the table comes back exactly after the handoff (turn, bags, dice state)")
+	check(str(back.remote.get("heir", "")) == "heirkey", "the new host keeps the heir key, so it can hand the table on again")
+	var views := {}
+	back.outbox.connect(func(p: int, m: Dictionary):
+		if str(m.get("t", "")) == "view":
+			views[p] = m.v)
+	back.handle(1, {"t": "hello", "role": "player", "token": a.token, "app": true})
+	back.handle(2, {"t": "hello", "role": "player", "token": b.token, "app": true})
+	var va: Dictionary = views.get(1, {})
+	var vb: Dictionary = views.get(2, {})
+	check(str(va.get("you", "")) != "" and str(va.get("you", "")) == str(a.view.you) and str(vb.get("you", "")) == str(b.view.you),
+		"each phone gets its own seat and hero back by its key")
+	check("The left stone is loose." in JSON.stringify(va.get("log", [])), "the whisper is still there for the phone it was for")
+	check(not "The left stone is loose." in JSON.stringify(vb), "and still nowhere in anyone else's view")
+	check(str(vb.get("heir", {}).get("heir", "")) == "heirkey", "app seats are told the heir key again by the new host")
+
+
+func test_rnd_remote_link_opens_the_right_table() -> void:
+	var far := Title.parse_table_link("rnddnd-dm.example.workers.dev", "https://rnddnd-dm.example.workers.dev", "t=ABC234")
+	check(str(far.get("remote", "")) == "abc234" and str(far.get("base", "")) == "https://rnddnd-dm.example.workers.dev",
+		"the server's link joins through the server by the table code")
+	var near := Title.parse_table_link("192.168.43.1", "http://192.168.43.1:8377", "s=xyz789&w=8378")
+	check(str(near.get("host", "")) == "192.168.43.1" and int(near.get("ws", 0)) == 8378 and not near.has("remote"),
+		"the host phone's own Wi-Fi link still joins over the Wi-Fi")
+	check(Title.parse_table_link("x", "https://x", "t=abc").is_empty(), "a short code is not a table")
+	check(Relay.seat_url("https://a.example.dev/", "abc234") == "wss://a.example.dev/v1/table/abc234?as=seat"
+		and Relay.play_url("https://a.example.dev", "abc234") == "https://a.example.dev/play/?t=abc234",
+		"the seat line and the friend's link point at the same table room")

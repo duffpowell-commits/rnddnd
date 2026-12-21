@@ -1,5 +1,23 @@
 # Handoff: rnddnd (newest first)
 
+**State, Dec 21 2026 (Claude, builder), slice 2:** remote play + host handoff, per Duff's locked
+scope contract (Google Doc "rnddnd — Slice 2 Scope Contract", locked 10:36 AM CT). Branch
+`claude/rnddnd-slice2`, stacked on PR #3. Not merged, not deployed.
+- Server: `server/lib/relay.mjs` (one room per table: relay, checkpoint, takeover pick),
+  `server/lib/ws_node.mjs` (WebSocket for the Node copy), `worker.mjs` (`TableRoom`, `TableCount`,
+  `/play/` assets), `relay.test.mjs`. README "Remote play and host handoff".
+- Game: `scripts/rnd_relay.gd` (host's line to its room: remote seats become table peers, join
+  rule, checkpoints), `Net` (`_start_relay`, `join_remote`, `_start_claim`, `_take_over`,
+  `set_invites`), `rnd_table.gd` (`remote` + heir key in app player/DM views only),
+  `rnd_guest.gd` (`host_gone_for`, `host_back`), lobby code + toggle in `game.gd`, table code field
+  and `?t=` link in `title.gd`.
+- Proof: rule tests (4 new), `tools/mutation_check.py` (7 new + 4 stale patterns fixed),
+  server tests (20) + mutations, autoplay `REMOTE ... / HANDOFF / OLD HOST / REMOTE SESSION` lines.
+- Not done / not checked: real phones; deploy (and then `rnddnd/dm_server_url` in project.godot,
+  which also turns on the live DM); an Android link that opens the app (the link opens the browser
+  build; app users type the code); rooms don't hibernate yet; a modified client could claim to be
+  an app and learn the heir key.
+
 **State, Dec 21 2026 (Claude, builder):** slice 1 after Duff's scope lock is on
 `duff/wizardly-fermat-6uzgn0`, built on top of PR #1's reviewed head `7e865b6`. Not merged.
 New since PR #1: the robot-DM server with the hard $5 cap (`server/`, mock only, nothing spent), the

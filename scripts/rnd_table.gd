@@ -25,6 +25,10 @@ var seats: Dictionary = {}                      # seat id -> {token, name, role,
 var narrator := Narrator.new()                  # the robot DM's voice (authored lines, or the live server through Net)
 var prompts := Narrator.new()                   # prompt cards for a human DM: always the authored lines, never a paid call
 var public: Dictionary = {}                     # what the room may read off the TV: join link, Wi-Fi code text
+## Remote play (slice 2): this table's room on the DM server, {code, heir}. App phones at a player or
+## DM seat are told it, so one of them can take the table over if the host phone dies. Never the TV,
+## never a browser tab (it cannot host).
+var remote: Dictionary = {}
 var mob_delay := 1.1                            # seconds a skeleton "thinks", so phones can follow
 var _mob_wait := 0.0
 var _next_seat := 1
@@ -104,6 +108,7 @@ func _hello(peer: int, msg: Dictionary) -> void:
 		if int(seats[id].peer) == peer:
 			seats[id].peer = -1
 	seats[seat].peer = peer
+	seats[seat]["app"] = bool(msg.get("app", false))
 	outbox.emit(peer, {"t": "welcome", "seat": seat, "token": seats[seat].token, "role": role, "session": session})
 	state.rev = int(state.rev) + 1
 	_after_change()
@@ -248,6 +253,8 @@ func view_of(seat: String) -> Dictionary:
 	v["join"] = public if state.phase == "lobby" else {}
 	v["live"] = live_dm()
 	v["ai"] = state.get("ai", {}).duplicate()
+	if not remote.is_empty() and str(seats[seat].role) in ["player", "dm"] and bool(seats[seat].get("app", false)):
+		v["heir"] = remote.duplicate()
 	return v
 
 
@@ -256,8 +263,9 @@ func view_of(seat: String) -> Dictionary:
 func snapshot() -> Dictionary:
 	var keep := {}
 	for id in seats:
-		keep[id] = {"token": seats[id].token, "name": seats[id].name, "role": seats[id].role, "peer": -1}
-	return {"session": session, "solo": solo, "next_seat": _next_seat, "seats": keep, "state": state}
+		keep[id] = {"token": seats[id].token, "name": seats[id].name, "role": seats[id].role, "peer": -1,
+			"app": bool(seats[id].get("app", false))}
+	return {"session": session, "solo": solo, "next_seat": _next_seat, "seats": keep, "state": state, "remote": remote}
 
 
 static func restore(d: Dictionary) -> RefCounted:
@@ -268,4 +276,5 @@ static func restore(d: Dictionary) -> RefCounted:
 	t._next_seat = int(d.get("next_seat", 1))
 	t.seats = d.get("seats", {})
 	t.state = d.get("state", {})
+	t.remote = d.get("remote", {})
 	return t

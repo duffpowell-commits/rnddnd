@@ -108,8 +108,7 @@ func _ready() -> void:
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hud)
-	_net.client.view_changed.connect(_on_view)
-	_net.client.rejected.connect(_say_toast)
+	_bind_client()
 	_net.status_changed.connect(_on_view)
 	get_viewport().size_changed.connect(func(): _sig = ""; _on_view())
 	get_node("/root/Audio").music("music_loop")
@@ -154,7 +153,26 @@ func _on_setting(key: String) -> void:
 
 # ---------------------------------------------------------------- view -> screen
 
+## Listen to Net's current seat. After a host handoff (slice 2) Net seats this phone again with a
+## new client, so the screen follows it.
+var _bound: RefCounted
+
+
+func _bind_client() -> void:
+	if _bound == _net.client:
+		return
+	if _bound != null:
+		if _bound.view_changed.is_connected(_on_view):
+			_bound.view_changed.disconnect(_on_view)
+		if _bound.rejected.is_connected(_say_toast):
+			_bound.rejected.disconnect(_say_toast)
+	_bound = _net.client
+	_bound.view_changed.connect(_on_view)
+	_bound.rejected.connect(_say_toast)
+
+
 func _on_view() -> void:
+	_bind_client()
 	view = _net.client.view
 	if not view.is_empty() and str(view.get("role", "")) != str(_net.my_role):
 		view = {}                                                  # a seat of another kind: keep it off this screen
@@ -174,7 +192,8 @@ func _on_view() -> void:
 	else:
 		rv.mode = "top"
 	_layout("%s|%s|%s|%s|%s|%s" % [role(), phase, _settings.get_value("left_handed"), size.x > size.y, map_open,
-		("%d%s%s%s" % [view.get("seats", []).size(), view.get("persona", ""), view.get("live", false), view.get("tone", "")]) if phase == "lobby" else "0"])
+		("%d%s%s%s%d%s" % [view.get("seats", []).size(), view.get("persona", ""), view.get("live", false), view.get("tone", ""),
+			view.get("join", {}).hash(), _net.relay != null and _net.relay.online()]) if phase == "lobby" else "0"])
 	_refresh()
 	_new_lines()
 	if phase == "ended" and not _ending_shown:
@@ -426,7 +445,13 @@ func _lobby(bottom: VBoxContainer) -> void:
 		codes.alignment = BoxContainer.ALIGNMENT_CENTER
 		var wifi := str(join.get("wifi", ""))
 		var url := str(join.get("url", ""))
+		var remote := str(join.get("remote", ""))
+		var n_codes := int(wifi != "") + int(url != "") + int(remote != "")
 		var code_px := 250 if size.x > size.y else 200             # bigger on the TV: it is read from the sofa
+		if n_codes > 1:                                            # side by side: all of them fit the width
+			code_px = mini(code_px, int((size.x * 0.82 - 16.0 * (n_codes - 1)) / n_codes))
+		if remote != "" and size.x <= size.y:
+			code_px = mini(code_px, 160)                           # the invite toggle needs the room on a phone
 		if wifi != "":
 			var w := VBoxContainer.new()
 			w.name = "WifiCode"
@@ -439,6 +464,23 @@ func _lobby(bottom: VBoxContainer) -> void:
 			u.add_child(_qr(url, code_px))
 			u.add_child(UI.label("%s  OPEN THE TABLE\n(phone camera)" % ("2" if wifi != "" else "SCAN:"), 17))
 			codes.add_child(u)
+		if remote != "":                                           # slice 2: friends who are not in the room
+			var r := VBoxContainer.new()
+			r.name = "RemoteCode"
+			r.add_child(_qr(remote, code_px))
+			r.add_child(UI.label(("%d  " % n_codes if n_codes > 1 else "") + "FROM ANYWHERE\ncode %s" % str(join.get("code", "")).to_upper(), 16))
+			codes.add_child(r)
+			if hosting:
+				# One tap off (Duff's lock). Seats already at the table keep their seats.
+				var off := UI.button("INVITE FROM ANYWHERE: ON", func(): _net.set_invites(false))
+				off.name = "Invites"
+				off.add_theme_font_size_override("font_size", UI.font_size(15))
+				r.add_child(off)
+		elif hosting and _net.relay != null and _net.relay.online():
+			var on := UI.button("INVITE FROM ANYWHERE: OFF", func(): _net.set_invites(true))
+			on.name = "Invites"
+			on.add_theme_font_size_override("font_size", UI.font_size(15))
+			box.add_child(on)
 		if hosting and url == "":
 			box.add_child(UI.label("Phones with the app find this table by themselves.\nThe scan-to-join link needs the installed build.", 17, UI.DIM))
 		if hosting and wifi == "":

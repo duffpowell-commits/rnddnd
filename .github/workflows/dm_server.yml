@@ -89,6 +89,26 @@ jobs:
           echo "$NAME set: $HAS_KEY"; echo "CLOUDFLARE_API_TOKEN set: $HAS_CF"; echo "CLOUDFLARE_ACCOUNT_ID set: $HAS_ACCT"
           [ "$HAS_KEY" = true ] && [ "$HAS_CF" = true ] && [ "$HAS_ACCT" = true ] || { echo "::error::add the missing repo secret(s) first (server/README.md)"; exit 1; }
           echo "provider=$PROVIDER" >> "$GITHUB_OUTPUT"
+      # Slice 2 (remote play): the server hands the browser build to friends far away at /play/.
+      # Built here from the same commit; never committed (server/public/play/ holds a placeholder).
+      - name: Install Godot + export templates (for the browser build)
+        env:
+          GODOT_VERSION: 4.8-stable
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip
+          unzip -q godot.zip && sudo mv Godot_v${GODOT_VERSION}_linux.x86_64 /usr/local/bin/godot
+          godot --version | grep -q "^4\.8\." || { echo "Godot must be 4.8.x, got $(godot --version)"; exit 1; }
+          curl -fsSL --retry 5 --retry-all-errors -o tpl.tpz https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates
+          unzip -q tpl.tpz -d /tmp/tpl
+          mv /tmp/tpl/templates ~/.local/share/godot/export_templates/${GODOT_VERSION/-/.}
+      - name: Export the browser build into server/public/play
+        run: |
+          timeout 300 godot --headless --path . --import || true
+          rm -rf server/public/play && mkdir -p server/public/play
+          godot --headless --path . --export-release "Web" server/public/play/index.html 2>&1 | tee web_export.log
+          test -f server/public/play/index.html && test -f server/public/play/index.wasm && test -f server/public/play/index.pck
+          ls -la server/public/play
       - name: Deploy the Worker and set its key
         id: wrangler
         uses: cloudflare/wrangler-action@v3
