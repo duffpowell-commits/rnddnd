@@ -53,7 +53,7 @@ Duff, Dec 21 05:11 UTC: "plug the dnd game into your api for the 5 dollars a mon
 
 | Done when (Duff) | State | Who can close it |
 |---|---|---|
-| CI green with an APK | **Not met yet on this branch as written; see the PR's evidence comment for this head.** Known going in: `rule-lock` reports a rule change on every first PR into this repo (main has no rule files yet), and GitHub's free artifact storage was full on Dec 20, so the APK upload may fail even when the build signs | CI; Torque on rule-lock; storage resets Jan 1 or needs Duff |
+| CI green with an APK | **Not met, and blocked.** On `70b5347` (build run #3) every real check in the test job passed on CI: `ALL PASS (42)`, `AUTOPLAY PASS`, all the new bot lines. The job still ended red at its last step, the upload of the `renders` screenshots: `Artifact storage quota has been hit`. Because web and android wait on test, **neither ran: no web export and no APK were even attempted.** The full artifact storage now blocks the whole build, not just the APK upload. `rule-lock` is red too, as on PR #1 (main has no rule files yet). Newest head: see the PR's evidence comment | Storage: Duff (free space or wait for the reset); nothing was deleted. Rule-lock: Torque |
 | Codex cross-review PASS on the exact head | Not asked yet for this head. PR is labeled `needs-codex-review` | Codex |
 | Duff plays it on his S26 | Not done | Duff (needs an APK he can install) |
 | Two real phones in one room finish a session | Not done | Duff + one more phone |

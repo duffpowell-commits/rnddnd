@@ -18,7 +18,7 @@ from source and never do (`Net.url_for_build`).
 
 ```sh
 node server/dm_server.mjs            # mock provider, port 8787, ledger in ./dm_ledger.json
-node --test server/dm_server.test.mjs server/claude.test.mjs   # 30 tests, no network, no money
+node --test --test-reporter=tap server/dm_server.test.mjs server/claude.test.mjs   # 30 tests, no network, no money
 python3 server/mutation_check.py     # breaks each of 42 guards on purpose; every one must go red
 (cd server && npm ci && npx wrangler deploy --dry-run --outdir dist)   # Cloudflare bundle check
 ```
