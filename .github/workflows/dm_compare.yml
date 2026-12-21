@@ -1,0 +1,68 @@
+name: dm-compare
+
+# Duff, Dec 21 2026: "Give me sample dialogue from Haiku, Sonnet, and Opus to judge from that. We
+# might use GPT because I have API." Plays one short rnddnd scene through Claude Haiku 5.5, Sonnet
+# 5.5 and Opus 5.5 with the game server's own prompt and settings (server/tools/compare_models.mjs),
+# plus GPT when an OpenAI key and model name are set. The lines land on the run's summary page.
+#
+# It spends real money (Claude worst case about $0.20 for one voice, $0.60 for all three; the script
+# refuses anything over $0.75), so it never runs by itself. Two ways Duff starts it, both from a phone:
+#   - on PR #3 (or any PR carrying the script): add the label `run-dm-compare`
+#   - once this file is on main: Actions -> dm-compare -> Run workflow
+# Needs the repo secret ANTHROPIC_API_KEY. Optional: secret OPENAI_API_KEY and repo variable
+# OPENAI_MODEL (the GPT model name to try). Agents never add the label: starting a paid run is Duff's.
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      persona:
+        description: "Which robot DM voice: torch, enabler, host, or all (all costs about 3x)"
+        type: choice
+        options: [torch, enabler, host, all]
+        default: torch
+      openai_model:
+        description: "Optional GPT model name to add (needs the OPENAI_API_KEY secret)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dm-compare
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-dm-compare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Keys present? (names only, never values)
+        env:
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_OPENAI: ${{ secrets.OPENAI_API_KEY != '' }}
+        run: |
+          echo "ANTHROPIC_API_KEY set: $HAS_KEY"
+          echo "OPENAI_API_KEY set: $HAS_OPENAI"
+          [ "$HAS_KEY" = true ] || { echo "::error::add the ANTHROPIC_API_KEY repo secret first (server/README.md)"; exit 1; }
+      - name: One scene through every model
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ inputs.openai_model || vars.OPENAI_MODEL }}
+          PERSONA: ${{ inputs.persona || 'torch' }}
+        run: |
+          node tools/compare_models.mjs --persona "$PERSONA" | tee compare.md
+          cat compare.md >> "$GITHUB_STEP_SUMMARY"

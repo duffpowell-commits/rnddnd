@@ -100,7 +100,18 @@ estimate from prompt size, not measured; the live encounter measures it):
 | `claude-sonnet-5-5` | about $0.04 | about 125 |
 | `claude-haiku-5-5` | about $0.002 | over 2,000 |
 
-Changing it is that one line and a redeploy. Each model's request settings (thinking, effort,
+Changing it is that one line and a redeploy.
+
+**Hear them first** (Duff, Dec 21): `tools/compare_models.mjs` plays one short scene (8 beats of the
+Cellar Door) through Haiku 5.5, Sonnet 5.5 and Opus 5.5 with this server's own prompt and settings,
+plus GPT when an OpenAI key and model name are set, and shows every line side by side after the
+game's own cleanup, with what each model cost. Start it from a phone: add the label `run-dm-compare`
+to PR #3, or (once on main) Actions -> dm-compare -> Run workflow. The lines land on the run's
+summary page. It needs the `ANTHROPIC_API_KEY` secret; for GPT also the `OPENAI_API_KEY` secret and
+the model name (Run workflow box, or the repo variable `OPENAI_MODEL`). Worst case about $0.20 for
+one voice, $0.60 for all three; it refuses to start above $0.75. These calls go straight to Claude,
+not through this server's ledger, so they count against the Console's $5 limit but not the game's.
+`node tools/compare_models.mjs --persona all --dry-run` shows the plan and sends nothing. Each model's request settings (thinking, effort,
 `max_tokens`) are in `CLAUDE_MODELS` in `lib/providers.mjs`.
 
 ## On Cloudflare
