@@ -3,7 +3,7 @@ RED  the hard cap is raised in code -> 10 - the hard cap is five dollars and a s
 RED  a setting can raise the cap -> 10 - the hard cap is five dollars and a setting can only low
 RED  a ledger can be built above the cap -> 10 - the hard cap is five dollars and a setting can only low
 RED  an unreadable cap setting means no cap change -> 10 - the hard cap is five dollars and a setting can only low
-RED  the cap is never checked -> 6 - the cap stops Claude: once the month can't fit one more ; 11 - calls stop at the cap and the provider is not called ag; 12 - many calls at once cannot pass the cap together; 13 - a call is refused when its worst case would pass the ca; 14 - the count survives a restart, and a hold left open by a; 16 - a new month starts from zero; the old month's count is ; 24 - the pretend-priced mock trips the cap through the whole
+RED  the cap is never checked -> 6 - the cap stops Claude: once the month can't fit one more ; 11 - calls stop at the cap and the provider is not called ag; 12 - many calls at once cannot pass the cap together; 13 - a call is refused when its worst case would pass the ca; 14 - the count survives a restart, and a hold left open by a; 16 - a new month starts from zero; the old month's count is ; 24 - the pretend-priced mock trips the cap through the whole; 36 - openai: the cap stops ChatGPT before it is called
 RED  calls in flight are not counted against the cap -> 12 - many calls at once cannot pass the cap together; 13 - a call is refused when its worst case would pass the ca
 RED  a hold is not written down before the call -> 9 - Durable Object store: the count survives a restart, a cr; 14 - the count survives a restart, and a hold left open by a
 RED  holds left by a crash are forgotten -> 9 - Durable Object store: the count survives a restart, a cr; 14 - the count survives a restart, and a hold left open by a
@@ -11,13 +11,13 @@ RED  a broken ledger file restarts from zero -> 9 - Durable Object store: the co
 RED  a ledger with nonsense fields is trusted -> 15 - a ledger file that cannot be trusted locks spending ins
 RED  the month never rolls over -> 16 - a new month starts from zero; the old month's count is 
 RED  a clock set back reopens the old month -> 16 - a new month starts from zero; the old month's count is 
-RED  a cost nobody can read counts as free -> 17 - a failed or unreadable provider answer is charged the f
-RED  a failed provider call is free -> 17 - a failed or unreadable provider answer is charged the f
+RED  a cost nobody can read counts as free -> 17 - a failed or unreadable provider answer is charged the f; 35 - openai: a refusal or an error answer gives no lines, an
+RED  a failed provider call is free -> 17 - a failed or unreadable provider answer is charged the f; 35 - openai: a refusal or an error answer gives no lines, an
 RED  the provider's error text is sent to the phone -> 17 - a failed or unreadable provider answer is charged the f
 RED  the table pass is not checked -> 29 - with a table pass set, a phone without it gets nothing
 RED  no rate limit -> 27 - a table that asks too fast is told to slow down before 
 RED  no body size limit -> 28 - a body that is too big is refused
-RED  an empty answer is sent as a success -> 4 - claude: a refusal gives no text (the phone uses its own ; 22 - a provider answer with nothing usable is an error, not 
+RED  an empty answer is sent as a success -> 4 - claude: a refusal gives no text (the phone uses its own ; 22 - a provider answer with nothing usable is an error, not ; 35 - openai: a refusal or an error answer gives no lines, an
 RED  any beat name is accepted -> 19 - only known beats are accepted, and the phone cannot sen
 RED  a table id is not required -> 19 - only known beats are accepted, and the phone cannot sen
 RED  names go into the prompt uncut -> 19 - only known beats are accepted, and the phone cannot sen
@@ -26,20 +26,26 @@ RED  answers are not cut to two lines -> 21 - answers are cut to short lines and
 RED  long lines are not cut -> 21 - answers are cut to short lines and a made-up number is 
 RED  the opening gets two lines, not three -> 20 - every beat builds a prompt, in every voice
 RED  an unbuilt provider name is accepted -> 25 - the mocks are free; claude is the one paid provider and; 26 - the server will not start on a provider that is not bui
-RED  the worst-case price is a guess, not a bound -> 5 - claude: the hold covers the worst a call can cost at tha; 18 - the worst-case price is never below what the provider c
-RED  a paid provider starts without Duff's spend OK -> 25 - the mocks are free; claude is the one paid provider and
+RED  the worst-case price is a guess, not a bound -> 5 - claude: the hold covers the worst a call can cost at tha; 18 - the worst-case price is never below what the provider c; 36 - openai: the cap stops ChatGPT before it is called
+RED  a paid provider starts without Duff's spend OK -> 25 - the mocks are free; claude is the one paid provider and; 31 - openai: needs Duff's spend OK and a key, like claude
 RED  claude starts without a key -> 25 - the mocks are free; claude is the one paid provider and
+RED  ChatGPT starts without a key -> 31 - openai: needs Duff's spend OK and a key, like claude
 RED  Opus is charged Haiku's output price -> 2 - claude: prices match the price list by hand; 4 - claude: a refusal gives no text (the phone uses its own 
 RED  Haiku's thinking is left on -> 1 - claude: sends the model's settings and reads back the li
 RED  cache reads are free -> 3 - claude: cache tokens, if any ever appear, are charged, n
 RED  a refusal's text is passed on -> 4 - claude: a refusal gives no text (the phone uses its own 
 RED  the hold ignores Opus's bigger max_tokens -> 6 - the cap stops Claude: once the month can't fit one more 
 RED  the 80% warning never comes -> 7 - health is the read-only spend report: warn at 80%, cappe
-RED  capped only after a refusal -> 6 - the cap stops Claude: once the month can't fit one more 
-RED  the cap refusal does not carry the budget -> 6 - the cap stops Claude: once the month can't fit one more 
+RED  capped only after a refusal -> 6 - the cap stops Claude: once the month can't fit one more ; 36 - openai: the cap stops ChatGPT before it is called
+RED  the cap refusal does not carry the budget -> 6 - the cap stops Claude: once the month can't fit one more ; 36 - openai: the cap stops ChatGPT before it is called
 RED  the Cloudflare path has no body limit -> 8 - Cloudflare wrapper: same answers through the fetch API, 
+RED  ChatGPT input charged below the cache-write price -> 33 - openai: input is charged at the cache-write price, so t
+RED  Astra charged Luna's output price -> 33 - openai: input is charged at the cache-write price, so t
+RED  ChatGPT reasons on every model -> 32 - openai: sends one small chat completion with no reasoni
+RED  a ChatGPT refusal's text is passed on -> 35 - openai: a refusal or an error answer gives no lines, an
+RED  a ChatGPT error answer counts as a good one -> 37 - openai: an error answer is an error (never read as an e
 RED  a store that can't be read starts from zero -> 9 - Durable Object store: the count survives a restart, a cr
 RED  the pretend price is not charged to the ledger -> 24 - the pretend-priced mock trips the cap through the whole
 RED  the mock does not say it is a mock -> 23 - the mock answers for free and says it is a mock
 after restore: GREEN
-SERVER MUTATIONS ALL CAUGHT (42)
+SERVER MUTATIONS ALL CAUGHT (48)

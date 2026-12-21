@@ -1,12 +1,14 @@
 name: dm-compare
 
 # Duff, Dec 21 2026: "Give me sample dialogue from Haiku, Sonnet, and Opus to judge from that. We
-# might use GPT because I have API." Plays one short rnddnd scene through Claude Haiku 5.5, Sonnet
-# 5.5 and Opus 5.5 with the game server's own prompt and settings (server/tools/compare_models.mjs),
-# plus GPT when an OpenAI key and model name are set. The lines land on the run's summary page.
+# might use GPT because I have API", then "we're gonna plug ChatGPT into it" and "take a look to see
+# what model of GPT would be best". Plays one short rnddnd scene, with the game server's own prompt
+# and settings (server/tools/compare_models.mjs), through GPT-6 Luna, 6.1 Terra, 6.2 Sol and 6.3
+# Astra when OPENAI_API_KEY is set, and Claude Haiku, Sonnet and Opus 5.5 when ANTHROPIC_API_KEY is
+# set. The lines and each model's cost land on the run's summary page.
 #
-# It spends real money (Claude worst case about $0.20 for one voice, $0.60 for all three; the script
-# refuses anything over $0.75), so it never runs by itself, and asking for it is not enough:
+# It spends real money (one voice through all seven models: worst case about $0.60; the script
+# refuses anything over $1.00), so it never runs by itself, and asking for it is not enough:
 #   1. A request starts it: the label `run-dm-compare` on a PR, or Actions -> dm-compare -> Run
 #      workflow once this file is on main. Anyone who can label could ask, so that alone spends
 #      nothing.
@@ -26,10 +28,6 @@ on:
         type: choice
         options: [torch, enabler, host, all]
         default: torch
-      openai_model:
-        description: "Optional GPT model name to add (needs the OPENAI_API_KEY secret)"
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -85,12 +83,11 @@ jobs:
         run: |
           echo "ANTHROPIC_API_KEY set: $HAS_KEY"
           echo "OPENAI_API_KEY set: $HAS_OPENAI"
-          [ "$HAS_KEY" = true ] || { echo "::error::add the ANTHROPIC_API_KEY repo secret first (server/README.md)"; exit 1; }
+          [ "$HAS_KEY" = true ] || [ "$HAS_OPENAI" = true ] || { echo "::error::add OPENAI_API_KEY (or ANTHROPIC_API_KEY) as a repo secret first (server/README.md)"; exit 1; }
       - name: One scene through every model
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_MODEL: ${{ inputs.openai_model || vars.OPENAI_MODEL }}
           PERSONA: ${{ inputs.persona || 'torch' }}
         run: |
           node tools/compare_models.mjs --persona "$PERSONA" | tee compare.md

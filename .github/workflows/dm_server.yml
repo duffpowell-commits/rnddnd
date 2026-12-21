@@ -71,16 +71,24 @@ jobs:
           node-version: 22
       - run: npm ci
         working-directory: server
-      - name: Secrets present? (names only, never values)
+      - name: Which provider, and are its secrets present? (names only, never values)
+        id: pick
         env:
-          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_ANTHROPIC: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_OPENAI: ${{ secrets.OPENAI_API_KEY != '' }}
           HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
           HAS_ACCT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
         run: |
-          echo "ANTHROPIC_API_KEY set: $HAS_KEY"
-          echo "CLOUDFLARE_API_TOKEN set: $HAS_CF"
-          echo "CLOUDFLARE_ACCOUNT_ID set: $HAS_ACCT"
+          PROVIDER=$(sed -n 's/^DM_PROVIDER *= *"\(.*\)"/\1/p' server/wrangler.toml)
+          echo "DM_PROVIDER in wrangler.toml: $PROVIDER"
+          case "$PROVIDER" in
+            openai) HAS_KEY=$HAS_OPENAI; NAME=OPENAI_API_KEY ;;
+            claude) HAS_KEY=$HAS_ANTHROPIC; NAME=ANTHROPIC_API_KEY ;;
+            *) echo "::error::DM_PROVIDER must be openai or claude to deploy"; exit 1 ;;
+          esac
+          echo "$NAME set: $HAS_KEY"; echo "CLOUDFLARE_API_TOKEN set: $HAS_CF"; echo "CLOUDFLARE_ACCOUNT_ID set: $HAS_ACCT"
           [ "$HAS_KEY" = true ] && [ "$HAS_CF" = true ] && [ "$HAS_ACCT" = true ] || { echo "::error::add the missing repo secret(s) first (server/README.md)"; exit 1; }
+          echo "provider=$PROVIDER" >> "$GITHUB_OUTPUT"
       - name: Deploy the Worker and set its key
         id: wrangler
         uses: cloudflare/wrangler-action@v3
@@ -92,7 +100,7 @@ jobs:
           secrets: |
             DM_API_KEY
         env:
-          DM_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DM_API_KEY: ${{ steps.pick.outputs.provider == 'openai' && secrets.OPENAI_API_KEY || secrets.ANTHROPIC_API_KEY }}
       - name: Read back the spend report (no Claude call, costs nothing)
         env:
           URL: ${{ steps.wrangler.outputs.deployment-url }}

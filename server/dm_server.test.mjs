@@ -293,9 +293,9 @@ test("the mocks are free; claude is the one paid provider and needs Duff's OK an
 });
 
 test("the server will not start on a provider that is not built", () => {
-  const r = spawnSync(process.execPath, [path.join(HERE, "dm_server.mjs")], { env: { ...process.env, DM_PROVIDER: "openai", PORT: "0" }, encoding: "utf8", timeout: 10000 });
+  const r = spawnSync(process.execPath, [path.join(HERE, "dm_server.mjs")], { env: { ...process.env, DM_PROVIDER: "grok", PORT: "0" }, encoding: "utf8", timeout: 10000 });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /No "openai" provider is built/);
+  assert.match(r.stderr, /No "grok" provider is built/);
 });
 
 test("a table that asks too fast is told to slow down before any money is held", async () => {

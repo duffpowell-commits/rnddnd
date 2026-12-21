@@ -91,23 +91,32 @@ Limits a reviewer should know:
 
 ## Which model
 
-`DM_MODEL` in `wrangler.toml`. Default `claude-opus-5-5`. Rough cost per 30-line session (an
-estimate from prompt size, not measured; the live encounter measures it):
+`DM_PROVIDER` and `DM_MODEL` in `wrangler.toml`. Now `openai` / `gpt-6.1-terra` (Duff, Dec 21: "we're
+gonna plug ChatGPT into it"); `claude` still works. Prices from OpenAI's and Anthropic's own pages,
+read Dec 21 (per million tokens; the ledger charges ChatGPT input at the cache-write price so it
+never counts low). Per-night figures are estimates (30 beats, about 300 tokens in and 40 out a beat)
+until the sample run measures them:
 
-| Model | About per session | Sessions per $5 |
-|---|---|---|
-| `claude-opus-5-5` (default) | $0.10-0.20 | 25-50 |
-| `claude-sonnet-5-5` | about $0.04 | about 125 |
-| `claude-haiku-5-5` | about $0.002 | over 2,000 |
+| Model | In / out per M | About per game night | Nights per $5 |
+|---|---|---|---|
+| `gpt-6-luna` | $0.10 / $0.50 | $0.002 | about 2,900 |
+| `gpt-6.1-terra` | $1 / $5 | $0.02 | about 290 |
+| `gpt-6.2-sol` | $2 / $10 | $0.035 | about 145 |
+| `gpt-6.3-astra` | $8 / $40 | $0.30-0.50 (it must reason, and reasoning bills as output) | about 10-16 |
+| `claude-haiku-5-5` | $0.10 / $0.50 | $0.002 | over 2,000 |
+| `claude-sonnet-5-5` | $2 / $10 | $0.04 | about 125 |
+| `claude-opus-5-5` | $4 / $20 | $0.10-0.20 | 25-50 |
 
-Changing it is that one line and a redeploy.
+Changing it is one line and a redeploy. Settings per model (reasoning, `max_tokens`) are in
+`OPENAI_MODELS` and `CLAUDE_MODELS` in `lib/providers.mjs`.
 
 **Hear them first** (Duff, Dec 21): `tools/compare_models.mjs` plays one short scene (8 beats of the
-Cellar Door) through Haiku 5.5, Sonnet 5.5 and Opus 5.5 with this server's own prompt and settings,
-plus GPT when an OpenAI key and model name are set, and shows every line side by side after the
-game's own cleanup, with what each model cost. Worst case about $0.20 for one voice, $0.60 for all
-three; it refuses to start above $0.75. These calls go straight to Claude, not through this server's
-ledger, so they count against the Console's $5 limit but not the game's.
+Cellar Door) with this server's own prompt and settings through GPT-6 Luna, 6.1 Terra, 6.2 Sol and
+6.3 Astra when `OPENAI_API_KEY` is set, and Claude Haiku, Sonnet and Opus 5.5 when
+`ANTHROPIC_API_KEY` is set. Every line shows side by side after the game's own cleanup, with each
+model's measured cost and game nights per $5. Worst case for one voice through all seven models is
+about $0.60; it refuses anything over $1.00. These calls go straight to the providers, not through
+this server's ledger. `node tools/compare_models.mjs --dry-run` shows the plan and sends nothing.
 
 Only Duff can make it spend (`.github/workflows/dm_compare.yml`, checked by
 `tools/test_dm_compare_gate.py`). Asking for a run (the label `run-dm-compare` on a PR, or Actions ->
@@ -116,10 +125,7 @@ the `dm-paid` environment, which GitHub holds until its required reviewer presse
 stops the run if `dm-paid` is missing or has no required reviewer. One-time setup, phone browser:
 Settings -> Environments -> New environment `dm-paid` -> tick Required reviewers -> add yourself ->
 Save protection rules. Then each run waits for your Approve (Actions -> the run -> Review
-deployments). Keys: the `ANTHROPIC_API_KEY` secret; for GPT also `OPENAI_API_KEY` and the model name
-(Run workflow box, or the repo variable `OPENAI_MODEL`). The lines land on the run's summary page.
-`node tools/compare_models.mjs --persona all --dry-run` shows the plan and sends nothing. Each model's request settings (thinking, effort,
-`max_tokens`) are in `CLAUDE_MODELS` in `lib/providers.mjs`.
+deployments). The lines land on the run's summary page.
 
 ## On Cloudflare
 
@@ -144,8 +150,13 @@ Nothing here goes in a chat. The key goes from the Claude Console straight into 
    "Edit Cloudflare Workers" template -> your account -> Create. Copy it. Your Account ID is on
    the Workers & Pages overview page.
 5. **GitHub secrets**: github.com/duffpowell-commits/rnddnd -> Settings -> Secrets and variables
-   -> Actions -> New repository secret, three times: `ANTHROPIC_API_KEY`, `CLOUDFLARE_API_TOKEN`,
-   `CLOUDFLARE_ACCOUNT_ID`. Paste each straight from where you copied it.
+   -> Actions -> New repository secret, three times: `OPENAI_API_KEY` (ChatGPT; or
+   `ANTHROPIC_API_KEY` for Claude), `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. Paste each
+   straight from where you copied it.
+
+For ChatGPT, steps 1-3 happen on platform.openai.com instead: set a $5 monthly budget on your
+organization's limits page (the second guard), then API keys -> Create new secret key, name it
+`rnddnd-dm`, and copy it once.
 6. Say "keys are in". Once this is on main, Actions -> dm-server -> Run workflow (tick deploy,
    then encounter) puts the server up, plays one encounter and reports the measured cost. Then
    `rnddnd/dm_server_url` in `project.godot` gets the server's https address and the next APK

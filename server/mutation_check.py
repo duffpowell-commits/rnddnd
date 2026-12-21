@@ -38,7 +38,8 @@ MUTS = [
  ("the worst-case price is a guess, not a bound", V, "  const inTokens = bytes(system) + bytes(user) + 64;", "  const inTokens = Math.ceil((system.length + user.length) / 4);"),
  # Claude provider + budget report (Dec 21)
  ("a paid provider starts without Duff's spend OK", V, '  if (p.paid && env.DM_SPEND_OK !== "duff-approved-spend") {', "  if (false) {"),
- ("claude starts without a key", V, '  if (key === "") throw new Error', "  if (false) throw new Error"),
+ ("claude starts without a key", V, '  if (key === "") throw new Error(`"claude" needs', '  if (false) throw new Error(`"claude" needs'),
+ ("ChatGPT starts without a key", V, '  if (key === "") throw new Error(`"openai" needs', '  if (false) throw new Error(`"openai" needs'),
  ("Opus is charged Haiku's output price", V, "    price: { in: 4_000_000, out: 20_000_000 }", "    price: { in: 4_000_000, out: 500_000 }"),
  ("Haiku's thinking is left on", V, '    params: { thinking: { type: "disabled" }, output_config: { effort: "low" } },', '    params: { output_config: { effort: "low" } },'),
  ("cache reads are free", V, "Math.ceil(n(u.cache_read_input_tokens) * m.cache.read / m.price.in)", "0"),
@@ -48,6 +49,11 @@ MUTS = [
  ("capped only after a refusal", S, '      capped: s.locked !== "" || usedMicro + typicalMicro > capMicro,', '      capped: s.locked !== "",'),
  ("the cap refusal does not carry the budget", S, '      return [402, { error: "cap", ...publicStatus(), budget: budget() }];', '      return [402, { error: "cap", ...publicStatus() }];'),
  ("the Cloudflare path has no body limit", S, "  if (raw.length > MAX_BODY) return send(413, { error: \"too_big\" });", ""),
+ ("ChatGPT input charged below the cache-write price", V, "  const price = { in: Math.max(m.price.in, m.cacheWrite), out: m.price.out };", "  const price = m.price;"),
+ ("Astra charged Luna's output price", V, '"gpt-6.3-astra": { price: { in: 8_000_000, out: 40_000_000 }', '"gpt-6.3-astra": { price: { in: 8_000_000, out: 500_000 }'),
+ ("ChatGPT reasons on every model", V, "            reasoning_effort: m.effort,", '            reasoning_effort: "medium",'),
+ ("a ChatGPT refusal's text is passed on", V, '        text: msg.refusal ? "" : String(msg.content ?? ""),', '        text: String(msg.content ?? ""),'),
+ ("a ChatGPT error answer counts as a good one", V, "      if (!res.ok || j === null) throw new Error", "      if (j === null) throw new Error"),
  ("a store that can't be read starts from zero", L, '      this.locked = "ledger store unreadable: " + e.message;', ""),
  ("the pretend price is not charged to the ledger", V, "    return { ...r, input_tokens: 0, output_tokens: args.max_tokens };", "    return { ...r, input_tokens: 0, output_tokens: 0 };"),
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
@@ -55,7 +61,7 @@ MUTS = [
 def run():
     try:
         # TAP on every node version: newer ones default to another report this parser cannot read.
-        out = subprocess.run(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "claude.test.mjs")], capture_output=True, text=True, timeout=120).stdout
+        out = subprocess.run(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs")], capture_output=True, text=True, timeout=120).stdout
     except subprocess.TimeoutExpired:
         return ["(test run hung: counts as red)"]
     fails = [l[len("not ok "):].strip() for l in out.splitlines() if l.startswith("not ok ")]
