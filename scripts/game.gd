@@ -144,7 +144,7 @@ func _on_view() -> void:
 	else:
 		rv.mode = "top"
 	_layout("%s|%s|%s|%s|%s|%s" % [role(), phase, _settings.get_value("left_handed"), size.x > size.y, map_open,
-		view.get("seats", []).size() if phase == "lobby" else 0])
+		("%d%s%s" % [view.get("seats", []).size(), view.get("persona", ""), view.get("live", false)]) if phase == "lobby" else "0"])
 	_refresh()
 	_new_lines()
 	if phase == "ended" and not _ending_shown:
@@ -378,6 +378,10 @@ func _lobby(bottom: VBoxContainer) -> void:
 		box.add_child(UI.button("ROBOT DM: %s" % str(Narrator.PERSONAS[p].name).to_upper(), func():
 			_net.client.act({"t": "persona", "persona": order[(order.find(p) + 1) % 3]})))
 		box.add_child(UI.label(str(Narrator.PERSONAS[p].blurb), 17, UI.DIM))
+		if bool(view.get("live", false)):                          # the one part of the game that goes online
+			var live := UI.label("LIVE NARRATION  (*)  built-in lines if it drops", 16, UI.key("info"))
+			live.name = "LiveDM"
+			box.add_child(live)
 	if hosting or role() == "dm" or bool(view.get("solo", false)):
 		var go := UI.button("START", func(): _net.client.act({"t": "start"}), 88)
 		go.name = "Start"
@@ -672,6 +676,10 @@ func _refresh() -> void:
 		act_btn.disabled = c == ""
 		end_btn.disabled = not my_turn() or not bool(view.first_roll)
 	rv.show_reach(Rules.view_reach(view) if my_turn() else {}, UI.key("good"))
+	if over and is_instance_valid(sheet_box):
+		var ep := sheet_box.find_child("Epilogue", true, false) as Label
+		if ep != null:
+			ep.text = _epilogue()
 	# Last public line + my last whisper.
 	var said := ""
 	var whisper := ""
@@ -793,16 +801,22 @@ func _show_ending() -> void:
 		UI.close_sheet(sheet_box)
 	sheet_box = UI.sheet(self)
 	sheet_box.add_child(UI.label(str(e[0]), 34, UI.key(str(e[1]))))
-	var last := ""
-	for l in view.get("log", []):
-		if str(l.kind) == "say":
-			last = str(l.text)
-	var epilogue := UI.label(last, 22)
+	var epilogue := UI.label(_epilogue(), 22)
 	epilogue.name = "Epilogue"
 	sheet_box.add_child(epilogue)
 	if _net.mode in ["solo", "host"]:
 		sheet_box.add_child(UI.button("PLAY AGAIN", play_again, 88))
 	sheet_box.add_child(UI.button("TITLE", quit_to_title))
+
+
+## The DM's closing line. A live DM's line can arrive a moment after the ending itself, so the
+## card shows the newest line and is refreshed when a later one lands (_refresh).
+func _epilogue() -> String:
+	var last := ""
+	for l in view.get("log", []):
+		if str(l.kind) == "say":
+			last = str(l.text)
+	return last
 
 
 func play_again() -> void:

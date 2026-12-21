@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Ledger, capFor, HARD_CAP_MICRO } from "./lib/ledger.mjs";
 import { readRequest, buildPrompt, cleanLines, BEATS, MAX_CHARS } from "./lib/prompt.mjs";
-import { load, mockProvider, worstCaseMicro } from "./lib/providers.mjs";
+import { load, mockProvider, meteredMockProvider, worstCaseMicro } from "./lib/providers.mjs";
 import { createApp, Limiter, MAX_BODY } from "./dm_server.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -260,9 +260,28 @@ test("the mock answers for free and says it is a mock", async () => {
   }
 });
 
-test("only the mock provider exists, and a paid one would need Duff's OK", () => {
+test("the pretend-priced mock trips the cap through the whole server, and still spends nothing real", async () => {
+  const provider = meteredMockProvider({ DM_MOCK_PRICE_USD: "0.34" });
+  assert.equal(provider.paid, false);
+  const ledger = new Ledger({ capMicro: capFor("1") });
+  const s = await serve(createApp({ provider, ledger, ...freeLimits() }));
+  try {
+    const codes = [];
+    for (let i = 0; i < 4; i++) codes.push((await s.post(BEAT)).code);
+    assert.deepEqual(codes, [200, 200, 402, 402], "two calls fit under a pretend $1 cap at $0.34 each");
+    assert.equal(ledger.spent, 680_000);
+    assert.equal(provider.calls, 2);
+    const h = await s.health();
+    assert.deepEqual([h.provider, h.paid, h.cap_usd, h.refused], ["mock-metered", false, 1, 2]);
+  } finally {
+    await s.close();
+  }
+});
+
+test("only mock providers exist, and a paid one would need Duff's OK", () => {
   assert.equal(load({}).name, "mock");
   assert.equal(load({ DM_PROVIDER: "mock" }).paid, false);
+  assert.equal(load({ DM_PROVIDER: "mock-metered" }).paid, false);
   assert.throws(() => load({ DM_PROVIDER: "anthropic" }), /not picked a live provider/);
   assert.throws(() => load({ DM_PROVIDER: "__proto__" }), /not picked a live provider/);
 });

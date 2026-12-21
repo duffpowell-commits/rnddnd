@@ -72,9 +72,6 @@ func _ready() -> void:
 	device_id = "%08x%04x" % [randi(), Time.get_ticks_usec() & 0xffff]
 	dm_url = str(ProjectSettings.get_setting(DM_URL_SETTING, ""))
 	dm_pass = str(ProjectSettings.get_setting(DM_PASS_SETTING, ""))
-	for arg in OS.get_cmdline_user_args():                       # the bot points the game at a local mock server
-		if arg.begins_with("--dm-url="):
-			dm_url = arg.trim_prefix("--dm-url=")
 	var dm: Node = get_node_or_null("/root/DebugMenu")
 	if dm != null and dm.has_method("apply_tune"):
 		dm.apply_tune(self)

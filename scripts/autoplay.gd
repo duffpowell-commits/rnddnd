@@ -275,6 +275,7 @@ func _run() -> void:
 	await _frames(5)
 	_check(_find("CONTINUE") == null, "FLOW PASS (back at title, no stale CONTINUE)")
 
+	await _live_dm_checks()
 	await _table_checks()
 
 	# Bug report sheet carries the build line.
@@ -963,6 +964,86 @@ func _until(cond: Callable, secs := 8.0) -> bool:
 			return true
 		await _frames(2)
 	return cond.call()
+
+
+## The robot DM's live line. tools/autoplay.sh starts the real server (server/dm_server.mjs) with a
+## mock model and a PRETEND price, so two calls fit under its cap and the third is refused. Real
+## HTTP, the real server, the real cap code. No model, no key, no money.
+func _live_dm_checks() -> void:
+	var url := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--dm-test-url="):
+			url = a.trim_prefix("--dm-test-url=")
+	if url == "":
+		_check(false, "LIVE DM PASS (no --dm-test-url given: tools/autoplay.sh starts the mock server)")
+		return
+	var net: Node = get_node("/root/Net")
+	var says := func(game: Node) -> PackedStringArray:
+		var out: PackedStringArray = []
+		for e in game.view.get("log", []):
+			if str(e.kind) == "say":
+				out.append(str(e.text))
+		return out
+	# ---- 1. A server that answers: the opening is its words.
+	net.dm_url = url
+	net.next_seed = 20261221
+	await _click("PLAY SOLO")
+	await _frames(5)
+	await _click("TABLE HOST")
+	await _wait_scene("Game")
+	var game := get_tree().current_scene
+	await _frames(10)
+	_check(game.find_child("LiveDM", true, false) != null and bool(game.view.get("live", false)),
+		"LIVE DM LOBBY PASS (the join screen says the narration is live)")
+	_shot("live_dm_lobby")
+	await _click("START")
+	await _frames(10)
+	await _click("BLADE")
+	var remote: RefCounted = net.table.narrator.provider
+	var t0 := Time.get_ticks_msec()
+	var answered: bool = await _until(func(): return remote.live >= 2 and says.call(game).size() >= 2)
+	var opening: PackedStringArray = says.call(game)
+	_check(answered and opening.size() >= 2 and opening[0].begins_with("(mock) ") and remote.fell_back == 0,
+		"LIVE DM PASS (the opening came from the server over HTTP in %d ms: \"%s\")" % [Time.get_ticks_msec() - t0, opening[0] if opening.size() > 0 else ""])
+	await _frames(20)
+	_shot("live_dm_opening")
+	# ---- 2. The server's cap: the third call is refused there, and the built-in line covers the beat.
+	await _click("ROLL d20")
+	var covered: bool = await _until(func(): return remote.fell_back >= 1 and says.call(game).size() > opening.size())
+	var after: PackedStringArray = says.call(game)
+	_check(covered and remote.resting() and remote.asked == 3 and bool(game.view.first_roll) and not after[-1].begins_with("(mock)"),
+		"LIVE DM CAP PASS (the server refused call 3 at its cap; the built-in line \"%s\" covered the beat and the phone stopped asking)" % (after[-1] if after.size() > 0 else ""))
+	await _click("PAUSE")
+	await _frames(5)
+	await _click("QUIT TO TITLE")
+	await _wait_scene("Title")
+	# ---- 3. Nobody answering at all: the table opens on the built-in lines and never stalls.
+	net.dm_url = "http://127.0.0.1:9"
+	get_node("/root/Save").clear()
+	net.next_seed = 20261221
+	net.start_solo("torch")
+	get_node("/root/Loader").go("res://scenes/game.tscn")
+	await _wait_scene("Game")
+	game = get_tree().current_scene
+	await _frames(10)
+	await _click("START")
+	await _frames(10)
+	t0 = Time.get_ticks_msec()
+	await _click("BLADE")
+	var dead: RefCounted = net.table.narrator.provider
+	var opened: bool = await _until(func(): return says.call(game).size() >= 3, 10.0)
+	var waited := Time.get_ticks_msec() - t0
+	_check(opened and dead.live == 0 and dead.fell_back >= 1 and str(game.view.phase) == "explore" and waited < int(net.dm_wait * 1000.0) + 1500,
+		"LIVE DM DOWN PASS (no server answering: the built-in lines opened the game after %d ms and play went on)" % waited)
+	net.dm_url = ""
+	await _click("PAUSE")
+	await _frames(5)
+	await _click("QUIT TO TITLE")
+	await _wait_scene("Title")
+	get_node("/root/Save").clear()
+	get_tree().reload_current_scene()
+	await _frames(10)
+	_check(_find("CONTINUE") == null, "LIVE DM CLEANUP PASS (back at a clean title)")
 
 
 func _table_checks() -> void:

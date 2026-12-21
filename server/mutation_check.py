@@ -36,6 +36,7 @@ MUTS = [
  ("the opening gets two lines, not three", P, '  const lines = req.beat === "opening" ? 3 : MAX_LINES;', "  const lines = MAX_LINES;"),
  ("an unbuilt provider name is accepted", V, "  if (!Object.hasOwn(REGISTRY, name)) {", "  if (false) {"),
  ("the worst-case price is a guess, not a bound", V, '  const inTokens = Buffer.byteLength(system, "utf8") + Buffer.byteLength(user, "utf8") + 64;', "  const inTokens = Math.ceil((system.length + user.length) / 4);"),
+ ("the pretend price is not charged to the ledger", V, "    return { ...r, input_tokens: 0, output_tokens: args.max_tokens };", "    return { ...r, input_tokens: 0, output_tokens: 0 };"),
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]
 def run():

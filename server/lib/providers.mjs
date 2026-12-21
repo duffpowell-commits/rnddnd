@@ -4,7 +4,7 @@
 //   price           {in, out} micro-dollars per million tokens (0 for the mock)
 //   async complete({system, user, max_tokens, timeout_ms}) -> {text, input_tokens, output_tokens}
 //
-// DECLARED PLACEHOLDER: the only provider that exists is the mock. Duff has not picked a live
+// DECLARED PLACEHOLDER: the only providers that exist are mocks. Duff has not picked a live
 // provider or a paid account (scope lock, Dec 20 2026), so no code here can spend anything.
 // When he picks one, it is added to REGISTRY with paid: true, and load() will still refuse to
 // start it unless DM_SPEND_OK says, in his words, that spending is approved.
@@ -31,7 +31,26 @@ export function mockProvider() {
   };
 }
 
-const REGISTRY = { mock: mockProvider };
+/**
+ * The mock with a PRETEND price per call, so the cap can be watched tripping end to end (the bot
+ * does this on every run). The ledger counts pretend dollars; no money exists anywhere near it.
+ */
+export function meteredMockProvider(env = {}) {
+  const usd = Number(env.DM_MOCK_PRICE_USD ?? 0.25);
+  const perCallMicro = Number.isFinite(usd) && usd >= 0 ? Math.floor(usd * 1_000_000) : 250_000;
+  const p = mockProvider();
+  p.name = "mock-metered";
+  // Billed on output tokens only, and always `max_tokens` of them: one call costs exactly the pretend price.
+  p.price = { in: 0, out: Math.floor((perCallMicro * 1_000_000) / 80) };
+  const answer = p.complete;
+  p.complete = async function (args) {
+    const r = await answer.call(this, args);
+    return { ...r, input_tokens: 0, output_tokens: args.max_tokens };
+  };
+  return p;
+}
+
+const REGISTRY = { mock: mockProvider, "mock-metered": meteredMockProvider };
 
 /** The provider named by the settings. Throws with a plain sentence when it cannot be used. */
 export function load(env = process.env) {
@@ -39,7 +58,7 @@ export function load(env = process.env) {
   if (!Object.hasOwn(REGISTRY, name)) {
     throw new Error(`No "${name}" provider is built. Duff has not picked a live provider yet; only "mock" exists.`);
   }
-  const p = REGISTRY[name]();
+  const p = REGISTRY[name](env);
   if (p.paid && env.DM_SPEND_OK !== "duff-approved-spend") {
     throw new Error(`"${name}" costs money. It stays off until Duff approves spending (DM_SPEND_OK).`);
   }
