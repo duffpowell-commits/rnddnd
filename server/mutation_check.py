@@ -41,7 +41,8 @@ MUTS = [
 ]
 def run():
     try:
-        out = subprocess.run(["node", "--test", os.path.join(R, "dm_server.test.mjs")], capture_output=True, text=True, timeout=120).stdout
+        # TAP on every node version: newer ones default to another report this parser cannot read.
+        out = subprocess.run(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs")], capture_output=True, text=True, timeout=120).stdout
     except subprocess.TimeoutExpired:
         return ["(test run hung: counts as red)"]
     fails = [l[len("not ok "):].strip() for l in out.splitlines() if l.startswith("not ok ")]

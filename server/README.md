@@ -13,7 +13,7 @@ lines. Nothing here needs Duff's OK until a real provider goes in.
 
 ```sh
 node server/dm_server.mjs            # mock provider, port 8787, ledger in ./dm_ledger.json
-node --test server/dm_server.test.mjs   # 21 tests, no network, no money
+node --test --test-reporter=tap server/dm_server.test.mjs   # 21 tests, no network, no money
 python3 server/mutation_check.py     # breaks each guard on purpose; every one must go red
 ```
 

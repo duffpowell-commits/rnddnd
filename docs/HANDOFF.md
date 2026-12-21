@@ -32,7 +32,7 @@ nobody has checked on a real phone.
 `tools/test.sh` -> `TESTS PASS` (42 rule tests, 20 of them rnddnd). `tools/autoplay.sh` ->
 `AUTOPLAY PASS` (about 200 s; needs node: it runs the server's tests and starts a mock server for
 the bot). `python3 tools/mutation_check.py` breaks 33 rules one at a time and expects a red test
-each time. `node --test server/dm_server.test.mjs` (21) and `python3 server/mutation_check.py` (30)
+each time. `node --test --test-reporter=tap server/dm_server.test.mjs` (21) and `python3 server/mutation_check.py` (30)
 do the same for the server. `python3 tools/unpack_kaykit.py --check` -> `KAYKIT UNPACK PASS`.
 
 ## Next step

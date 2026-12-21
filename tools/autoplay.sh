@@ -10,8 +10,12 @@ CLIP=$(mktemp -d)
 # Mock model with a PRETEND price ($0.34 a call under a $1 cap), so the bot sees two live answers
 # and then the cap. No key, no account, no money.
 command -v node >/dev/null || { echo "autoplay failed: node is needed for the robot-DM server checks"; exit 1; }
-node --test server/dm_server.test.mjs > dm_server_tests.log 2>&1 || { tail -40 dm_server_tests.log; echo "autoplay failed: robot-DM server tests"; exit 1; }
-echo "DM SERVER TESTS PASS ($(sed -n 's/^# pass //p' dm_server_tests.log) tests)"
+# --test-reporter=tap: newer node prints a different report by default, and the count below reads TAP.
+node --test --test-reporter=tap server/dm_server.test.mjs > dm_server_tests.log 2>&1 || { tail -40 dm_server_tests.log; echo "autoplay failed: robot-DM server tests"; exit 1; }
+DM_TESTS=$(sed -n 's/^# pass //p' dm_server_tests.log)
+DM_FAILS=$(sed -n 's/^# fail //p' dm_server_tests.log)
+[ -n "$DM_TESTS" ] && [ "$DM_TESTS" -gt 0 ] && [ "$DM_FAILS" = "0" ] || { tail -40 dm_server_tests.log; echo "autoplay failed: could not read the robot-DM server test count (pass '$DM_TESTS', fail '$DM_FAILS')"; exit 1; }
+echo "DM SERVER TESTS PASS ($DM_TESTS tests, node $(node --version))"
 DM_PORT=$((20000 + $$ % 20000))
 DM_DIR=$(mktemp -d)
 PORT=$DM_PORT HOST=127.0.0.1 DM_PROVIDER=mock-metered DM_MOCK_PRICE_USD=0.34 DM_CAP_USD=1 DM_LEDGER="$DM_DIR/ledger.json" \
