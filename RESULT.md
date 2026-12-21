@@ -1,16 +1,97 @@
-# RESULT: rnddnd slice 1 (build lane: Claude, Fable 5.2 high)
+# RESULT: rnddnd slice 1 (build lane: Claude)
 
-Dispatch: Nexus board 2, "DISPATCH → Claude (via Duet) · 2026-12-20 11:30 CT · rnddnd BUILD slice 1".
-Branch `claude/rnddnd-slice1`, draft PR. Cross-review: Codex. Merge: Torque, only with Codex PASS +
-CI green on the exact head. **Not merged, not published, nothing spent, no keys or accounts.**
+**Newest first. Section A is the pass after Duff's scope lock (Dec 21 2026). Sections 0-8 below it
+are the earlier pass (PR #1, Dec 20), kept as written except where a line says "updated Dec 21".**
+
+Scope: Google Doc "rnddnd, Duet Interview #4", locked by Duff Dec 20 2026 10:07 PM CT ("lock it and
+build it"). Branch `duff/wizardly-fermat-6uzgn0`, built on top of PR #1's head `7e865b6` (the head
+Codex passed on Dec 20). **Not merged, not published, nothing spent, no keys or accounts.**
 
 The exact head commit, CI run and artifact checksums are in the PR's evidence comment, because a
-file cannot name the commit it is part of. Every claim below names the file, test or log behind it.
-Evidence kinds are kept apart: **tests** (headless rules), **bot** (the autoplay run with real taps
-and real sockets on one build box), **browser** (a real Chrome on the build box), **device** (a real
-phone). There is no device evidence in this PR. None.
+file cannot name the commit it is part of. Evidence kinds are kept apart: **tests** (headless
+rules), **server tests** (node), **bot** (the autoplay run: real taps, real sockets, real HTTP, on
+one build box), **browser** (a desktop browser on the build box), **device** (a real phone).
+**There is no device evidence. None.**
 
-## 0. Review round 1 (Codex review 6431914765 on head `2f0b354`: CHANGES REQUESTED)
+## A. After the scope lock (Dec 21 2026)
+
+### A1. The six pieces of slice 1
+
+| Piece (Duff's words) | Where it stands | Proof that exists | Not proven |
+|---|---|---|---|
+| Two phones join by QR and see the same room | Built in PR #1, untouched here: Wi-Fi code + table-link code on the join screen; phones with the app find the table themselves | tests `test_rnd_qr_matches_reference`, `test_rnd_each_screen_gets_only_its_truth`; bot `HOST`, `JOIN`, `QR`, `WEB JOIN`, `DISCOVERY PASS` (real sockets, one box) | Two real phones. A camera reading the codes off a real screen in CI (decoded by hand once, Dec 20) |
+| Turns pass cleanly; the off-turn phone spectates | Built in PR #1. New here: the spectator sees the active hero's weapon and off-hand item | test `test_rnd_turns_pass_and_only_the_active_hero_acts`; bot `SPECTATE`, `SPECTATE SHEET PASS`; `docs/renders/flow_spectate.png` | Real phones |
+| AI dungeon master runs one encounter | The robot DM runs the whole cellar from built-in lines (PR #1). **New: the live path.** `server/` holds the key and the $5 cap; the game asks it per beat and falls back to the built-in lines. **Only a mock model exists; no provider is picked; nothing can spend** | server tests (21) + `server/mutation_check.py` (30 caught); tests `test_rnd_live_dm_*` (4) + `test_rnd_human_dm_table_never_calls_the_live_dm`; bot `LIVE DM LOBBY`, `LIVE DM`, `LIVE DM CAP`, `LIVE DM DOWN PASS` over real HTTP against the real server | A real model: line quality, latency per turn, real cost per session. The server running anywhere but the build box. All of that waits on Duff's provider call |
+| A player can be the DM instead | Built in PR #1, untouched: DM phone with whispers, prompt cards, rolls. New rule: a human DM's prompt cards never call the paid server | bot `PLAYER DM`, `DM TRUTH`, `WHISPER`, `DM SCREEN`, `PROMPT CARD PASS`; `flow_dm_phone.png` | Real phones. `set_hp` rulings still have no button (section 5) |
+| TV shows the DM screen and map | Built in PR #1: map, turn order, narration, dice, join codes; public truth only. New here: the dice strip, the lit-model map look | bot `TV TRUTH`, `TV READ-ONLY`, `TV VIEW`, `TV REJOIN PASS`; `flow_tv_lobby.png`, `flow_tv_fight.png` | A real TV or laptop browser. Reading it from a sofa |
+| One first-person fight, Lethemoor style | **Reworked here.** Your weapon in your right hand, your pick in your left (a lit torch is the light); swings, skeleton step-ins, hit flash, sparks, floating damage / MISS / CRIT, a jolt and red edge when you are hit; the room framed above a solid control deck; a die that tumbles and lands | bot `FIGHT`, `FIGHT FEEL`, `HANDS`, `DECK`, `TAP AIM`, `DICE`, `HURT FEEL`, `HURT SETTLES PASS`; `flow_fight_first_person.png`, `flow_hurt_first_person.png`, `flow_first_person.png` | How it feels in the hand. Frame rate on the S26. Whether it reads as "Lethemoor style" to Duff |
+
+### A2. The six "done when" lines
+
+| Done when (Duff) | State | Who can close it |
+|---|---|---|
+| CI green with an APK | **Not met yet on this branch as written; see the PR's evidence comment for this head.** Known going in: `rule-lock` reports a rule change on every first PR into this repo (main has no rule files yet), and GitHub's free artifact storage was full on Dec 20, so the APK upload may fail even when the build signs | CI; Torque on rule-lock; storage resets Jan 1 or needs Duff |
+| Codex cross-review PASS on the exact head | Not asked yet for this head. PR is labeled `needs-codex-review` | Codex |
+| Duff plays it on his S26 | Not done | Duff (needs an APK he can install) |
+| Two real phones in one room finish a session | Not done | Duff + one more phone |
+| Brittany plays it on her iPhone (a working iOS web build) | Not done. Builder check only: the web export of this branch boots and draws first person in Chromium with an iPhone profile, 0 page errors (`docs/proof/web_2026-12-21/`). That is not Safari and not a phone | Brittany |
+| "Would someone guess Unity or Unreal?" | Duff's eye, on his phone. What changed for it: section A3 | Duff |
+
+### A3. What is new in this pass
+
+- `server/`: the robot-DM server (README inside). Beats in, two short lines out. Hard cap $5 a month
+  in code, held before every call, never raised by a setting. Mock providers only.
+- `scripts/rnd_narrator.gd` `Remote`, `scripts/rnd_table.gd` (lines spoken in beat order even when
+  late), `scripts/rnd_net.gd` (`_dm_ask`). No server address is set: nothing leaves the phone.
+- `scripts/rnd_room_view.gd`: first-person hands, swing, step-in, flash, floating words, jolt;
+  off-axis view above the deck and `ray_through()` for taps; flames, sparks, dust, matte stone,
+  the lit-model map, the title backdrop.
+- `scripts/game.gd`: control deck, dice strip, hurt edge, lit action button, labels that wrap,
+  LIVE NARRATION tag, ending line that can arrive late.
+- `scripts/ui.gd`, `assets/fonts/`: the look (dark panels, brass trim, Cinzel + IM Fell English).
+- `scripts/title.gd`: the cellar behind the menu (not on LOW graphics).
+- 7 more KayKit pieces unpacked from the pinned zips.
+
+### A4. Counts on the last local run of this tree
+
+`tools/test.sh` -> `TESTS PASS` (`ALL PASS (42)`). `tools/autoplay.sh` -> `AUTOPLAY PASS`, 103 PASS
+lines in autoplay.log, 0 FAIL, about 200 s, after `DM SERVER TESTS PASS (21 tests)` from the script itself.
+`python3 tools/mutation_check.py` -> `MUTATIONS ALL CAUGHT (33)`.
+`python3 server/mutation_check.py` -> `SERVER MUTATIONS ALL CAUGHT (30)`.
+Seven on-screen behaviours broken on purpose -> 8 bot lines red
+(`docs/proof/onscreen_mutations_2026-12-21.txt`).
+
+### A5. NOT checked in this pass. Read before anyone says "done"
+
+1. **No real phone, no real TV, no Safari.** Same as before. Everything visual was judged from
+   engine screenshots on a build box that draws with software (the game picks LOW graphics there).
+2. **No live AI model has ever been called.** Line quality, how long a line takes, and what a
+   session costs are all unknown. Duet's "2-5 cents a session" is an estimate nobody tested.
+3. **The cap is this server's arithmetic, not the provider's invoice.** It is tested hard against
+   fakes. Against a real provider's billing it is untested, and a matching limit should also be set
+   in the provider's own dashboard.
+4. **The server has only run on the build box.** Not deployed, no https, no host picked.
+5. **The hurt feedback in the bot is driven directly** (`HURT FEEL PASS` says so): the bot's own
+   fight may be watched on the map, so a blow on you in first person is shown by calling the
+   look code with a skeleton that is really there. The dice and damage in the real fight are the
+   host engine's.
+6. **Eyes (`tools/eyes`) was not run.** I looked at every changed screen through the bot's renders
+   and a scratch script that drives a solo table (not in the repo).
+7. **Frame rate.** PERF PASS is the template's character scene. The cellar with flames, dust and a
+   view model has not been timed on any phone.
+8. **Fonts and colours are my pick from Lethemoor's look.** Duff has not seen them as a choice.
+9. **Writing.** The robot DM's built-in lines are unchanged first drafts (Writer's Desk review is
+   Torque / Blitzo). The server's persona prompts are new first drafts too (`server/lib/prompt.mjs`).
+10. The 15 s clip CI records still shows the template's character test, not this game.
+
+### A6. Open calls: only Duff (adds to section 7)
+
+1. **Which AI provider and model, and who holds the paid account.** Not part of the lock.
+2. **The OK to spend**, and where the server runs (it needs a small always-on host with https).
+3. **Keep or change the look**: fonts, gold-on-dark, the control deck.
+4. Everything still open in section 7 below (host handoff, CLAUDE.md handoff text).
+
+## 0. (Dec 20 pass) Review round 1 (Codex review 6431914765 on head `2f0b354`: CHANGES REQUESTED)
 
 Both blockers were real and are fixed at the referee, with the tests Codex asked for.
 
@@ -104,10 +185,13 @@ Counts on my last local run: `tools/test.sh` -> `TESTS PASS` (37 tests, 15 of th
 
 | Placeholder | Where | Real thing later |
 |---|---|---|
-| Robot-DM narration provider | `scripts/rnd_narrator.gd` `Stub` | The live provider from Duff's plan, behind the same method. No key, account or spend exists |
+| Robot-DM narration provider | `scripts/rnd_narrator.gd` `Stub`; `server/lib/providers.mjs` mocks (updated Dec 21) | A live model behind the server. The server, cap and phone side are built; the model is not picked. No key, account or spend exists |
+| Robot-DM server address | `rnddnd/dm_server_url`, empty (Dec 21) | The https address of the deployed server, once there is one |
+| Server persona prompts | `server/lib/prompt.mjs` (Dec 21) | First drafts by Claude; Writer's Desk review |
 | Robot-DM lines (3 voices) | same file | First drafts by Claude; Writer's Desk review (Torque / Blitzo) |
 | Secret pocket cards | `rnd_rules.gd` SECRETS | Flavour only: no rule reads them yet |
-| Room dressing, lighting, torch without a flame | `rnd_room_view.gd` | Art pass |
+| Room dressing and lighting (updated Dec 21: flames, matte stone, dust, mood pass are in) | `rnd_room_view.gd` | Duff's eye; an art pass if he wants more |
+| First-person hands | `rnd_room_view.gd` (Dec 21): the weapon and off-hand item, no hand model | A gloved-hand model through Foxboard, if Duff wants hands like Lethemoor's |
 | Sounds | template placeholder `.wav` | Real sound through the audio inbox |
 | App icon, page-kit cover, page text | `icon.svg`, `page_kit/` | Made from real renders; Duff approves any page before it exists |
 | Game title "rnddnd" | `project.godot` | The repo name; no title was given |
@@ -149,7 +233,8 @@ Counts on my last local run: `tools/test.sh` -> `TESTS PASS` (37 tests, 15 of th
 4. **`KEYSTONE_PASS` on this repo is missing** (CI run #1, android job: "KEYSTONE_PASS is not set
    in this repo"). Only Duff can add it (GitHub app -> repo Settings -> Secrets and variables ->
    Actions). Until then there is no APK and the browser-client step never runs.
-5. **Live narration provider and its spend:** nothing started. The stub is the whole robot today.
+5. **Live narration provider and its spend** (updated Dec 21): the server and the phone side are
+   built and tested against mocks. Provider, account and the OK to spend are still Duff's: A6.
 
 ## 8. Real-phone gate (Vig, Dec 20), ready to run once open call 1 and CI are settled
 
