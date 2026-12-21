@@ -106,8 +106,9 @@ Limits a reviewer should know:
 
 ## Which model
 
-`DM_PROVIDER` and `DM_MODEL` in `wrangler.toml`. Now `openai` / `gpt-6.1-terra` (Duff, Dec 21: "we're
-gonna plug ChatGPT into it"); `claude` still works. Prices from OpenAI's and Anthropic's own pages,
+`DM_PROVIDER` and `DM_MODEL` in `wrangler.toml`: one model at a time. Now `openai` / `gpt-6.3-astra`
+(Duff, Dec 21: "we're gonna plug ChatGPT into it", then "Let's go [Astra] 6.3 for right now, just to
+burn through those credits"); `claude` still works. Prices from OpenAI's and Anthropic's own pages,
 read Dec 21 (per million tokens; the ledger charges ChatGPT input at the cache-write price so it
 never counts low). Per-night figures are estimates (30 beats, about 300 tokens in and 40 out a beat)
 until the sample run measures them:

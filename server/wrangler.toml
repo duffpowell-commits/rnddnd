@@ -10,8 +10,9 @@ workers_dev = true
 # Duff, Dec 21 2026: "we're gonna plug ChatGPT into it for the AI". ("claude" also works.)
 DM_PROVIDER = "openai"
 # gpt-6-luna, gpt-6.1-terra, gpt-6.2-sol or gpt-6.3-astra (lib/providers.mjs OPENAI_MODELS).
-# Duff picks after hearing the sample run; see README "Which model".
-DM_MODEL = "gpt-6.1-terra"
+# Duff, Dec 21 2026: "Let's go [Astra] 6.3 for right now, just to burn through those credits."
+# One model at a time; README "Which model" has the others.
+DM_MODEL = "gpt-6.3-astra"
 # Can only LOWER the hard $5 in lib/ledger.mjs.
 DM_CAP_USD = "5"
 # Duff, Dec 21 2026 05:11 UTC, main chat: "plug the dnd game into your api for the 5 dollars a month budget".
