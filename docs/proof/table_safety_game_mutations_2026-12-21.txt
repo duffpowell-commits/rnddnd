@@ -1,0 +1,9 @@
+Game-side table-safety mutations, 2026-12-21. Each breaks one rule; a named test must go red.
+any tone name is accepted -> FAIL test_rnd_tone_pick_reaches_the_ai_and_every_screen FAILED 1 of 48 
+the AI isn't told the table's tone -> FAIL test_rnd_tone_pick_reaches_the_ai_and_every_screen FAILED 1 of 48 
+the phone keeps made-up monsters and loot -> FAIL test_rnd_made_up_monsters_and_loot_are_cut_on_the_phone FAILED 2 of 48 
+the phone keeps words the tone rules out -> FAIL test_rnd_tone_pick_reaches_the_ai_and_every_screen FAILED 1 of 48 
+after a skip the AI keeps talking -> FAIL test_rnd_anyone_can_pull_the_robot_dms_last_line FAILED 2 of 48 
+the table isn't told a line was skipped -> FAIL test_rnd_anyone_can_pull_the_robot_dms_last_line FAILED 1 of 48 
+the table screen can pull a line (first try only reordered a branch the TV never reaches, so it changed nothing; second try lets the TV through both guards) -> FAIL test_rnd_anyone_can_pull_the_robot_dms_last_line FAILED 1 of 48 
+a skip pulls only one line of a beat -> FAIL test_rnd_anyone_can_pull_the_robot_dms_last_line FAILED 4 of 48 

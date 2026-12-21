@@ -174,7 +174,7 @@ func _on_view() -> void:
 	else:
 		rv.mode = "top"
 	_layout("%s|%s|%s|%s|%s|%s" % [role(), phase, _settings.get_value("left_handed"), size.x > size.y, map_open,
-		("%d%s%s" % [view.get("seats", []).size(), view.get("persona", ""), view.get("live", false)]) if phase == "lobby" else "0"])
+		("%d%s%s%s" % [view.get("seats", []).size(), view.get("persona", ""), view.get("live", false), view.get("tone", "")]) if phase == "lobby" else "0"])
 	_refresh()
 	_new_lines()
 	if phase == "ended" and not _ending_shown:
@@ -461,6 +461,12 @@ func _lobby(bottom: VBoxContainer) -> void:
 		box.add_child(UI.button("ROBOT DM: %s" % str(Narrator.PERSONAS[p].name).to_upper(), func():
 			_net.client.act({"t": "persona", "persona": order[(order.find(p) + 1) % 3]})))
 		box.add_child(UI.label(str(Narrator.PERSONAS[p].blurb), 17, UI.DIM))
+		var tone := str(view.get("tone", "spooky"))
+		var tones := ["family", "spooky", "grim"]
+		var tb := UI.button("TONE: %s" % TONE_NAMES.get(tone, tone).to_upper(), func():
+			_net.client.act({"t": "tone", "tone": tones[(tones.find(tone) + 1) % 3]}))
+		tb.name = "Tone"
+		box.add_child(tb)
 		if bool(view.get("live", false)):                          # the one part of the game that goes online
 			var live := UI.label("LIVE NARRATION  (*)  built-in lines if it drops", 16, UI.key("info"))
 			live.name = "LiveDM"
@@ -592,6 +598,12 @@ func _sheet() -> void:
 	box.add_child(UI.label("Bag: " + (", ".join(PackedStringArray(bag)) if not bag.is_empty() else "empty"), 20))
 	box.add_child(UI.label("FOR YOUR EYES ONLY", 18, UI.key("info")))
 	box.add_child(UI.label(str(a.get("secret", "")), 20))
+	if str(view.get("dm", "")) == "robot":                    # table safety: anyone can pull the robot DM's last line
+		var pull := UI.button("SKIP THE DM'S LAST LINE", func():
+			_net.client.act({"t": "pull_line"})
+			UI.close_sheet(box))
+		pull.name = "PullLine"
+		box.add_child(pull)
 	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box), 88))
 
 
@@ -708,6 +720,7 @@ func _dm_tools() -> void:
 	if not bool(view.fight):
 		box.add_child(UI.button("START THE FIGHT", func(): act.call({"t": "start_fight"})))
 	box.add_child(UI.button("SKIP THIS TURN", func(): act.call({"t": "skip"})))
+	box.add_child(UI.button("PULL THE LAST DM LINE", func(): act.call({"t": "pull_line"})))
 	for id in view.actors:
 		var a: Dictionary = view.actors[id]
 		if a.kind == "mob" and bool(a.alive):
@@ -717,6 +730,9 @@ func _dm_tools() -> void:
 
 
 # ---------------------------------------------------------------- live text
+
+const TONE_NAMES := {"family": "Family", "spooky": "Spooky", "grim": "Grim"}
+
 
 ## The lobby line about the AI DM's monthly $5: "" until the month is 80% used.
 static func ai_budget_note(ai: Dictionary) -> String:

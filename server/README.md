@@ -66,6 +66,21 @@ lobby under the robot DM's name, and one line to everyone the first time the mon
 the first time it is capped (`scripts/rnd_table.gd` `on_ai_budget`). Without a key the Cloudflare
 copy answers health with `ok: false` and the reason, and every narrate with `503`.
 
+## Table safety (Duff, Dec 21 2026: "Add all three")
+
+- **Tone pick** in the lobby, under the robot DM's name: Family, Spooky (default) or Grim. It is a
+  table setting every screen sees (`state.tone`, Rules action `tone`); every narrate request carries
+  it (`tone`), the prompt gets that tone's rule (`TONES` in `lib/prompt.mjs`), and a line using a word
+  the tone rules out is dropped (`TONE_BANS`), on the server and again on the phone
+  (`scripts/rnd_narrator.gd` `Remote.clean`).
+- **Made-up things are cut**: a line that names a creature or loot the Cellar Door doesn't hold
+  (goblins, rats, gold, keys, treasure...) is dropped (`NOT_IN_ROOM`, same list on both sides). A
+  hero's own gear and plain scenery pass. The prompt also tells the model what the room holds.
+- **Skip button**: any player (their SHEET) or the DM (TOOLS) can pull the robot DM's last line.
+  It leaves every screen, the table hears "A line was skipped." (not why), and the next 3 beats
+  come from the built-in lines (Rules action `pull_line`, `AI_REST`). The TV can't pull.
+- Every dropped line falls back to the built-in line for that beat, so the table never waits.
+
 ## How the cap holds (`lib/ledger.mjs`)
 
 1. Before a call, the server **holds the most that call can cost** (prompt bytes are an upper bound

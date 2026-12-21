@@ -998,7 +998,8 @@ func test_rnd_live_dm_is_sent_the_beat_and_nothing_private() -> void:
 	for b in fake.bodies:
 		var keys: Array = b.keys()
 		keys.sort()
-		check(keys == ["beat", "ctx", "persona", "table"], "only beat, ctx, persona, table go out: %s" % str(keys))
+		check(keys == ["beat", "ctx", "persona", "table", "tone"], "only beat, ctx, persona, table, tone go out: %s" % str(keys))
+		check(str(b.tone) in ["family", "spooky", "grim"], "the tone is one of the three picks")
 		for k in b.ctx:
 			check(k in ["who", "target", "dmg", "hands"], "ctx carries only plain facts, not %s" % k)
 		var text := JSON.stringify(b)
@@ -1074,3 +1075,58 @@ func test_rnd_ai_budget_notices_are_said_once() -> void:
 	t.on_ai_budget({"warn": true, "capped": true, "percent": 100.0, "resets_at": "2027-01-01T00:00:00.000Z"})
 	check(int(count.call(Table.AI_CAPPED_LINE)) == 1, "the out-of-budget notice is said once")
 	check(bool(c.view.get("ai", {}).get("capped", false)) and Game.ai_budget_note(c.view.get("ai", {})).contains("2027-01-01"), "every seat learns the cap and when it resets")
+
+
+# ================================================================ table safety (Dec 21, Duff: "Add all three")
+
+func test_rnd_tone_pick_reaches_the_ai_and_every_screen() -> void:
+	var fake := FakeDM.new()
+	var rig := _live_rig(21, fake)
+	var p: RefCounted = rig.join("player", "A")
+	var tv: RefCounted = rig.join("tv", "")
+	check(str(p.view.get("tone", "")) == "spooky", "a new table starts on Spooky")
+	tv.act({"t": "tone", "tone": "family"})
+	check(str(rig.table.state.tone) == "spooky", "the table screen can't change the tone")
+	p.act({"t": "tone", "tone": "nsfw"})
+	check(str(rig.table.state.tone) == "spooky", "only the three tones exist")
+	p.act({"t": "tone", "tone": "family"})
+	check(str(p.view.tone) == "family" and str(tv.view.tone) == "family", "every screen sees the pick")
+	p.act({"t": "start"})
+	p.act({"t": "hand", "item": "torch"})
+	check(fake.bodies.size() > 0 and fake.bodies.all(func(b): return str(b.tone) == "family"), "every AI request carries the table's tone: %s" % str(fake.bodies.map(func(b): return [b.beat, b.get("tone")])))
+	var R = Narrator.Remote
+	var ctx := {"who": "Ann", "target": "Skeleton", "dmg": 4, "tone": "family"}
+	check(R.clean(["Blood sprays the stones.", "The Skeleton staggers."], ctx, 2) == ["The Skeleton staggers."], "the phone drops a line the tone rules out")
+	ctx.tone = "grim"
+	check(R.clean(["Blood sprays the stones."], ctx, 2).size() == 1, "Grim allows it")
+
+
+func test_rnd_made_up_monsters_and_loot_are_cut_on_the_phone() -> void:
+	var R = Narrator.Remote
+	var ctx := {"who": "Ann", "target": "Skeleton", "dmg": 4, "tone": "spooky"}
+	check(R.clean(["A goblin laughs in the dark.", "The Skeleton turns."], ctx, 2) == ["The Skeleton turns."], "a creature that isn't in the room is cut")
+	check(R.clean(["Gold glints in the chest."], ctx, 2).is_empty() and R.clean(["A key hangs there."], ctx, 2).is_empty(), "loot that isn't there is cut")
+	check(R.clean(["Ann raises her shield.", "Rattling bones."], ctx, 2).size() == 2, "a hero's gear and whole words only (rattling is not rat)")
+	check(R.clean(["Wolf hits the Skeleton."], {"who": "Wolf", "target": "Skeleton", "dmg": 4}, 2).size() == 1, "a hero named like a monster is still the hero")
+
+
+func test_rnd_anyone_can_pull_the_robot_dms_last_line() -> void:
+	var fake := FakeDM.new()
+	var rig := _live_rig(22, fake)
+	var p: RefCounted = rig.join("player", "A")
+	var tv: RefCounted = rig.join("tv", "")
+	p.act({"t": "start"})
+	p.act({"t": "hand", "item": "torch"})
+	var has_live := func(v: Dictionary, beat: String) -> bool:
+		return v.get("log", []).any(func(e): return str(e.text) == "(live) " + beat)
+	check(bool(has_live.call(p.view, "opening")), "the opening came from the live AI")
+	var asked := fake.bodies.size()
+	tv.act({"t": "pull_line"})
+	check(bool(has_live.call(p.view, "opening")), "the table screen can't pull a line")
+	p.act({"t": "pull_line"})
+	check(not bool(has_live.call(p.view, "opening")) and not bool(has_live.call(tv.view, "opening")), "the pulled line leaves every screen")
+	check(p.view.log.any(func(e): return str(e.text) == "A line was skipped."), "the table hears a line was skipped, not why")
+	p.act({"t": "listen"})
+	check(fake.bodies.size() == asked, "the next beats come from the book, not the AI")
+	check(not p.view.log.filter(func(e): return str(e.kind) == "say").is_empty(), "the book still narrates them")
+	check(int(rig.table.state.ai_rest) == Rules.AI_REST - 1, "the rest counts down per beat")

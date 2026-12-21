@@ -99,7 +99,7 @@ export function createCore({ provider, ledger, tablePass = "", tableLimit = new 
     }
     ledger.settle(ticket, actualMicro(provider, result));
     log("narrated", { beat: req.beat, in: result?.input_tokens, out: result?.output_tokens, spent_usd: ledger.status().spent_usd });
-    const lines = cleanLines(result?.text, req.facts, prompt.max_lines);
+    const lines = cleanLines(result?.text, req.facts, prompt.max_lines, req.tone);
     if (lines.length === 0) return [502, { error: "empty" }];
     return [200, { lines, source: provider.name, remaining_usd: ledger.status().remaining_usd, budget: budget() }];
   }

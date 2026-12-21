@@ -64,12 +64,26 @@ class Remote extends RefCounted:
 	## Lines from somewhere this phone does not control are cleaned before the table sees them: at
 	## most `most` short lines, and no number the rules did not hand over (a model that writes
 	## "takes 12 damage" when the dice said 4 has made it up, so that line is dropped).
+	## Same word lists as the server (server/lib/prompt.mjs NOT_IN_ROOM, TONE_BANS): a line that brings
+	## in a creature or loot the Cellar Door doesn't hold, or a word the table's tone rules out, is
+	## dropped here too (Duff, Dec 21 2026: "Add all three").
+	const NOT_IN_ROOM := "(?i)\\b(dragon\\w*|goblin\\w*|orcs?|trolls?|ogres?|giants?|zombies?|ghouls?|ghosts?|wraiths?|spectres?|specters?|vampires?|werewol\\w*|wol(f|ves)|rats?|spiders?|snakes?|serpents?|bats?|demons?|devils?|lich\\w*|slimes?|imps?|kobolds?|cultists?|necromancers?|gold|coins?|gems?|jewels?|rings?|amulets?|keys?|treasures?|scrolls?|wands?|maps?|crowns?|altars?|traps?)\\b"
+	const TONE_BANS := {
+		"family": "(?i)\\b(blood\\w*|bleed\\w*|gore|gory|guts|entrails|viscera|flesh|corpse\\w*|sever\\w*|decapitat\\w*|dismember\\w*|torture\\w*|damn\\w*|hell|shit\\w*|fuck\\w*|bitch\\w*|bastard\\w*)\\b",
+		"spooky": "(?i)\\b(gore|gory|guts|entrails|viscera|decapitat\\w*|dismember\\w*|torture\\w*|shit\\w*|fuck\\w*|bitch\\w*|bastard\\w*)\\b",
+		"grim": "(?i)\\b(entrails|viscera|torture\\w*|fuck\\w*)\\b",
+	}
+
 	static func clean(lines: Variant, ctx: Dictionary, most: int) -> Array:
 		var out: Array = []
 		if not lines is Array:
 			return out
 		var digits := RegEx.new()
 		digits.compile("\\d+")
+		var off_room := RegEx.new()
+		off_room.compile(NOT_IN_ROOM)
+		var banned := RegEx.new()
+		banned.compile(str(TONE_BANS.get(str(ctx.get("tone", "spooky")), TONE_BANS["spooky"])))
 		var dmg := int(ctx.get("dmg", 0))
 		for raw in lines:
 			if not raw is String:
@@ -86,7 +100,7 @@ class Remote extends RefCounted:
 			for m in digits.search_all(bare):
 				if dmg == 0 or int(m.get_string()) != dmg:
 					made_up = true
-			if made_up:
+			if made_up or off_room.search(bare) != null or banned.search(bare) != null:
 				continue
 			out.append(line)
 			if out.size() >= most:
@@ -107,7 +121,8 @@ class Remote extends RefCounted:
 			if ctx.has(k):
 				facts[k] = ctx[k]
 		var once := {"done": false}                # a transport that answers twice is only heard once
-		transport.call({"table": table, "beat": beat, "persona": persona, "ctx": facts}, func(code: int, answer: Dictionary):
+		var tone := str(ctx.get("tone", "spooky"))
+		transport.call({"table": table, "beat": beat, "persona": persona, "tone": tone, "ctx": facts}, func(code: int, answer: Dictionary):
 			if once.done:
 				return
 			once.done = true

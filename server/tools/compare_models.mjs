@@ -80,7 +80,7 @@ export async function run({ personas, providers, out = (s) => process.stdout.wri
         spent[pr.model] += actualMicro(pr, r) / 1e6;
         tokens[pr.model].in += Number(r.input_tokens) || 0;
         tokens[pr.model].out += Number(r.output_tokens) || 0;
-        const lines = cleanLines(r.text, p.req.facts, p.max_lines);
+        const lines = cleanLines(r.text, p.req.facts, p.max_lines, p.req.tone);
         const raw = String(r.text ?? "").split(/\r?\n/).filter((l) => l.trim() !== "").length;
         const cut = raw > lines.length ? ` _(${raw - lines.length} line(s) cut)_` : "";
         out(`- ${pr.model} (${ms} ms): ${lines.length ? lines.join(" / ") : "(nothing usable: the game would use its built-in line)"}${cut}`);

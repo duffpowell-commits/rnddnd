@@ -155,12 +155,18 @@ func _narrate() -> void:
 	_narrating = true
 	for b in beats:
 		var human: bool = state.dm == "human"
-		_ask(prompts if human else narrator, str(b.beat), b.ctx, "host" if human else str(state.persona),
+		# After someone pulls a line, the next few beats come from the book, not the AI.
+		var rest := not human and int(state.get("ai_rest", 0)) > 0
+		if rest:
+			state.ai_rest = int(state.ai_rest) - 1
+		var ctx: Dictionary = b.ctx.duplicate()
+		ctx["tone"] = str(state.get("tone", "spooky"))               # the AI follows the table's tone pick
+		_ask(prompts if human or rest else narrator, str(b.beat), ctx, "host" if human else str(state.persona),
 			"dm" if human else "all", "hint" if human else "say")
 		if solo and str(b.beat) in ["opening", "fight_start"]:        # solo keeps a private whisper slot
 			for id in seats:
 				if seats[id].role == "player":
-					_ask(narrator, "side_note", {}, str(state.persona), "seat:" + str(id), "whisper")
+					_ask(prompts if int(state.get("ai_rest", 0)) > 0 else narrator, "side_note", {"tone": str(state.get("tone", "spooky"))}, str(state.persona), "seat:" + str(id), "whisper")
 	_narrating = false
 
 
@@ -178,8 +184,10 @@ func _speak() -> void:
 	var said := false
 	while not _slots.is_empty() and bool(_slots[0].ready):
 		var slot: Dictionary = _slots.pop_front()
+		var group := int(state.next_log)                               # one beat's lines share a group: a skip pulls them together
 		for l in slot.lines:
 			Rules.say(state, str(slot.vis), str(slot.kind), "dm", str(l))
+			state.log[-1]["g"] = group
 			said = true
 	if said:
 		state.rev = int(state.rev) + 1

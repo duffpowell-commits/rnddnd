@@ -356,3 +356,33 @@ test("the key is never sent back or logged", async () => {
     if (old === undefined) delete process.env.DM_API_KEY; else process.env.DM_API_KEY = old;
   }
 });
+
+test("tone: the table's pick goes in the prompt, defaults to spooky, and unknown tones fall back", () => {
+  const base = { table: "t1", beat: "pc_hit", persona: "torch", ctx: { who: "Ann", target: "Skeleton", dmg: 4 } };
+  assert.equal(readRequest(base).tone, "spooky");
+  assert.equal(readRequest({ ...base, tone: "family" }).tone, "family");
+  assert.equal(readRequest({ ...base, tone: "nsfw" }).tone, "spooky");
+  assert.match(buildPrompt(readRequest({ ...base, tone: "family" })).system, /family-friendly/);
+  assert.match(buildPrompt(readRequest({ ...base, tone: "grim" })).system, /grim/);
+  assert.match(buildPrompt(readRequest(base)).system, /only creatures here are skeletons/);
+});
+
+test("tone: a line with a word the table's tone rules out is dropped", () => {
+  const facts = { who: "Ann", target: "Skeleton", dmg: 4, hands: [] };
+  const blood = "Blood sprays across the stones.\nThe Skeleton staggers.";
+  assert.deepEqual(cleanLines(blood, facts, 2, "family"), ["The Skeleton staggers."]);
+  assert.deepEqual(cleanLines(blood, facts, 2, "grim"), ["Blood sprays across the stones.", "The Skeleton staggers."]);
+  assert.deepEqual(cleanLines("Its guts spill out.\nIt falls.", facts, 2, "spooky"), ["It falls."]);
+  assert.deepEqual(cleanLines("Ann swears: shit.\nIt falls.", facts, 2, "grim"), ["Ann swears: shit.", "It falls."]);
+});
+
+test("made-up things: a line naming a creature or loot that isn't in the room is dropped", () => {
+  const facts = { who: "Ann", target: "Skeleton", dmg: 4, hands: [] };
+  assert.deepEqual(cleanLines("A goblin laughs in the dark.\nThe Skeleton turns.", facts), ["The Skeleton turns."]);
+  assert.deepEqual(cleanLines("Gold glints in the chest.\nDust settles.", facts), ["Dust settles."]);
+  assert.deepEqual(cleanLines("A key hangs on the wall.", facts), []);
+  assert.deepEqual(cleanLines("Ann raises her shield.\nThe torch gutters.", facts), ["Ann raises her shield.", "The torch gutters."], "a hero's own gear is fine");
+  assert.deepEqual(cleanLines("Rattling bones.", facts), ["Rattling bones."], "whole words only: rattling is not rat");
+  // A hero named like a monster is still that hero.
+  assert.deepEqual(cleanLines("Wolf hits the Skeleton.", { ...facts, who: "Wolf" }), ["Wolf hits the Skeleton."]);
+});
