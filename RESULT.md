@@ -253,9 +253,11 @@ Counts on my last local run: `tools/test.sh` -> `TESTS PASS` (37 tests, 15 of th
    its own PR, (b) leave it, `docs/HANDOFF.md` carries the handoff.
 3. **If the host phone dies mid-session:** today the table waits for that phone. A handoff to
    another phone is real work and was not in the dispatch's list. Slice 1 or later?
-4. **`KEYSTONE_PASS` on this repo is missing** (CI run #1, android job: "KEYSTONE_PASS is not set
-   in this repo"). Only Duff can add it (GitHub app -> repo Settings -> Secrets and variables ->
-   Actions). Until then there is no APK and the browser-client step never runs.
+4. ~~`KEYSTONE_PASS` on this repo is missing.~~ **Settled: it's there and it works** (Duff, Dec 21:
+   "Keystone Pass is already in the repo secrets"). Build run 50670654348 (Dec 20, 20:38 UTC, PR #1)
+   printed `Signing with the keystone key, SHA-256 F4:67:23:EE:...:7A:27`; that android job failed
+   only at `upload-artifact` ("Artifact storage quota has been hit"). Since then the `test` job hits
+   the same quota first, so `android` is skipped. The blocker is Actions artifact storage, not the key.
 5. **Live narration provider and its spend** (updated Dec 21): the server and the phone side are
    built and tested against mocks. Provider, account and the OK to spend are still Duff's: A6.
 
