@@ -58,7 +58,7 @@ export class Ledger {
   constructor({ file = null, store = null, capMicro = HARD_CAP_MICRO, now = () => new Date() } = {}) {
     this.file = file;
     this.store = store;
-    this.requestedMicro = Math.max(0, Math.min(PROMO_CAP_MICRO, Math.floor(capMicro)));
+    this.requestedMicro = Math.max(0, Math.floor(capMicro));      // held under ceilingAt(now) on every read
     this.now = now;
     this.locked = "";
     this.month = monthKey(now());

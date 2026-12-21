@@ -1,7 +1,7 @@
 baseline: GREEN
 RED  the hard cap is raised in code -> 10 - the hard cap is five dollars and a setting can only low; 11 - the Dec 26 promo: up to $70 until the end of Dec 26 Cen; 12 - calls stop at the cap and the provider is not called ag; 13 - many calls at once cannot pass the cap together; 24 - the mock answers for free and says it is a mock
 RED  a setting can raise the cap -> 11 - the Dec 26 promo: up to $70 until the end of Dec 26 Cen
-STILL GREEN  a ledger can be built above the cap -> 
+RED  a ledger can be built above the cap -> 6 - the cap stops Claude: once the month can't fit one more ; 7 - health is the read-only spend report: warn at 80%, cappe; 10 - the hard cap is five dollars and a setting can only low; 11 - the Dec 26 promo: up to $70 until the end of Dec 26 Cen; 12 - calls stop at the cap and the provider is not called ag; 13 - many calls at once cannot pass the cap together; 14 - a call is refused when its worst case would pass the ca; 15 - the count survives a restart, and a hold left open by a; 24 - the mock answers for free and says it is a mock; 25 - the pretend-priced mock trips the cap through the whole; 40 - openai: the cap stops ChatGPT before it is called
 RED  the promo never ends -> 10 - the hard cap is five dollars and a setting can only low; 11 - the Dec 26 promo: up to $70 until the end of Dec 26 Cen
 RED  the promo ceiling is raised -> 11 - the Dec 26 promo: up to $70 until the end of Dec 26 Cen
 RED  the promo runs a day longer -> 10 - the hard cap is five dollars and a setting can only low; 11 - the Dec 26 promo: up to $70 until the end of Dec 26 Cen
@@ -56,4 +56,4 @@ RED  a store that can't be read starts from zero -> 9 - Durable Object store: th
 RED  the pretend price is not charged to the ledger -> 25 - the pretend-priced mock trips the cap through the whole
 RED  the mock does not say it is a mock -> 24 - the mock answers for free and says it is a mock
 after restore: GREEN
-SERVER MUTATIONS NOT CAUGHT: 1
+SERVER MUTATIONS ALL CAUGHT (56)
