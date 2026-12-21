@@ -24,6 +24,20 @@ const ENDINGS := {
 	"cleared": ["THE CELLAR IS QUIET", "good"], "slipped": ["YOU SLIPPED AWAY", "info"], "fallen": ["THE CELLAR KEEPS YOU", "bad"]}
 const HAND_HINT := {"torch": "see further", "blade": "hit easier", "lockpick": "opens the chest", "empty": "one more step"}
 const WHISPERS := ["You notice something the others missed.", "Someone here is lying.", "Check the closet. Alone."]
+## Dark corners in first person, and a red edge for a moment when you are hit (shape: it closes in).
+const VIGNETTE := """
+shader_type canvas_item;
+uniform float strength = 0.0;
+uniform float hurt = 0.0;
+void fragment() {
+	vec2 uv = UV - vec2(0.5);
+	float d = length(uv * vec2(1.0, 1.12));
+	float edge = smoothstep(0.34, 0.86, d);
+	float close_in = smoothstep(0.36 - hurt * 0.08, 0.8, d) * hurt;
+	vec3 c = mix(vec3(0.0), vec3(0.5, 0.02, 0.02), clamp(hurt * 1.4, 0.0, 1.0));
+	COLOR = vec4(c, clamp(edge * strength + close_in * 0.36, 0.0, 0.88));
+}
+"""
 
 var view: Dictionary = {}
 var paused := false
@@ -38,6 +52,10 @@ var say_label: Label
 var whisper_label: Label
 var dice_box: PanelContainer
 var dice_label: Label
+var dice_title: Label
+var die_face: Label
+var deck: PanelContainer             # the solid control panel along the bottom of a phone
+var vignette: ColorRect
 var act_btn: Button
 var end_btn: Button
 var map_btn: Button
@@ -49,6 +67,8 @@ var _sig := ""
 var _tags: Dictionary = {}
 var _last_log := -1
 var _dice_left := 0.0
+var _die_spin := 0.0                 # seconds the die face still tumbles before it shows what was rolled
+var _die: Dictionary = {}
 var _toast_left := 0.0
 var _press := Vector2.ZERO
 var _pressed := false
@@ -73,6 +93,16 @@ func _ready() -> void:
 	field.set_anchors_preset(Control.PRESET_FULL_RECT)
 	field.gui_input.connect(_field_input)
 	add_child(field)
+	vignette = ColorRect.new()
+	vignette.name = "Vignette"
+	vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vs := Shader.new()
+	vs.code = VIGNETTE
+	var vm := ShaderMaterial.new()
+	vm.shader = vs
+	vignette.material = vm
+	add_child(vignette)
 	hud = Control.new()
 	hud.name = "Hud"
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -83,7 +113,7 @@ func _ready() -> void:
 	_net.status_changed.connect(_on_view)
 	get_viewport().size_changed.connect(func(): _sig = ""; _on_view())
 	get_node("/root/Audio").music("music_loop")
-	get_node("/root/Subs").place(0.62)                             # clear of the two rows of thumb controls
+	get_node("/root/Subs").place(0.5)                              # clear of the control deck and the dice strip
 	_on_view()
 
 
@@ -196,11 +226,9 @@ func _layout(sig: String) -> void:
 	var talk := PanelContainer.new()
 	talk.name = "Talk"
 	talk.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tb := StyleBoxFlat.new()
-	tb.bg_color = Color(UI.panel_color(), 0.82)
-	tb.set_corner_radius_all(14)
-	tb.content_margin_left = 16
-	tb.content_margin_right = 16
+	var tb := UI.box(Color(UI.panel_color(), 0.86), Color(UI.BRASS_DIM, 0.9) if not UI.contrast() else Color.WHITE, 1, 10)
+	tb.content_margin_left = 18
+	tb.content_margin_right = 18
 	tb.content_margin_top = 10
 	tb.content_margin_bottom = 10
 	talk.add_theme_stylebox_override("panel", tb)
@@ -211,41 +239,96 @@ func _layout(sig: String) -> void:
 	say_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv_box.add_child(say_label)
 	whisper_label = UI.label("", 19, UI.key("info"))
+	whisper_label.add_theme_font_override("font", UI.italic())
 	whisper_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv_box.add_child(whisper_label)
 	hud.add_child(talk)
+	# The dice: a die face that tumbles and lands, and one line that says what it meant. On a phone
+	# it sits just above the controls so the fight in the middle of the screen stays clear.
 	dice_box = PanelContainer.new()
 	dice_box.name = "Dice"
 	dice_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dice_box.visible = false
-	dice_label = UI.label("", 34 if role() == "tv" else 26)
+	var db := UI.box(Color(UI.panel_color(), 0.94), UI.BRASS if not UI.contrast() else Color.WHITE, 2, 10)
+	db.content_margin_left = 12
+	db.content_margin_right = 14
+	db.content_margin_top = 10
+	db.content_margin_bottom = 10
+	dice_box.add_theme_stylebox_override("panel", db)
+	var drow := HBoxContainer.new()
+	drow.add_theme_constant_override("separation", 14)
+	drow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dice_box.add_child(drow)
+	var face_box := PanelContainer.new()
+	face_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var big := role() == "tv"
+	face_box.custom_minimum_size = Vector2(96, 96) if big else Vector2(70, 70)
+	face_box.add_theme_stylebox_override("panel", UI.box(Color("0d0b11"), UI.ACCENT if not UI.contrast() else Color.WHITE, 3, 14))
+	die_face = UI.label("20", 44 if big else 32, UI.ACCENT)
+	die_face.name = "DieFace"
+	die_face.autowrap_mode = TextServer.AUTOWRAP_OFF
+	die_face.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	die_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face_box.add_child(die_face)
+	drow.add_child(face_box)
+	var dcol := VBoxContainer.new()
+	dcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dcol.alignment = BoxContainer.ALIGNMENT_CENTER
+	dcol.add_theme_constant_override("separation", 2)
+	dcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	drow.add_child(dcol)
+	dice_title = UI.label("", 24 if big else 17, UI.DIM)
+	dice_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	dice_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dcol.add_child(dice_title)
+	dice_label = UI.label("", 30 if big else 21)
+	dice_label.add_theme_font_override("font", UI.head())
+	dice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	dice_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dice_box.add_child(dice_label)
+	dcol.add_child(dice_label)
 	hud.add_child(dice_box)
-	# Phones: centre, under the talk card. Wide screens: top-left corner, off the map.
-	dice_box.anchor_left = 0.0 if wide else 0.5
-	dice_box.anchor_right = dice_box.anchor_left
-	dice_box.offset_left = 24 if wide else -230
-	dice_box.offset_right = 484 if wide else 230
-	dice_box.offset_top = 330 if not wide else 130
-	dice_box.grow_vertical = Control.GROW_DIRECTION_END
+	if wide:                                                       # TV / laptop: top-left corner, off the map
+		dice_box.offset_left = 24
+		dice_box.offset_right = 24 + (640 if big else 500)
+		dice_box.offset_top = 130
+		dice_box.grow_vertical = Control.GROW_DIRECTION_END
+	else:
+		dice_box.anchor_right = 1.0
+		dice_box.anchor_top = 1.0
+		dice_box.anchor_bottom = 1.0
+		dice_box.offset_left = 20
+		dice_box.offset_right = -20
+		dice_box.offset_bottom = -300
+		dice_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	# The control deck: on a phone in play, a solid panel along the bottom (the room is drawn above
+	# it, so nothing in your hands hides behind a button). Elsewhere it is only a frame for a card.
+	deck = PanelContainer.new()
+	deck.name = "Deck"
+	deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	deck.anchor_top = 1.0
+	deck.anchor_bottom = 1.0
+	deck.anchor_right = 1.0
+	deck.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var solid: bool = not wide and phase in ["explore", "fight"] and role() in ["player", "dm"]
+	deck.set_meta("solid", solid)
+	var ds := StyleBoxFlat.new()
+	ds.bg_color = (Color.BLACK if UI.contrast() else Color("0d0b11")) if solid else Color(0, 0, 0, 0)
+	ds.border_color = Color.WHITE if UI.contrast() else UI.BRASS
+	ds.border_width_top = 2 if solid else 0
+	ds.content_margin_left = 20 if solid else 24
+	ds.content_margin_right = 20 if solid else 24
+	ds.content_margin_top = 16 if solid else 0
+	ds.content_margin_bottom = 34 if solid else 40
+	deck.add_theme_stylebox_override("panel", ds)
+	hud.add_child(deck)
 	var bottom := VBoxContainer.new()
 	bottom.name = "Bottom"
-	bottom.anchor_top = 1.0
-	bottom.anchor_bottom = 1.0
-	bottom.anchor_right = 1.0
-	bottom.offset_left = 24
-	bottom.offset_right = -24
-	bottom.offset_bottom = -40
-	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bottom.add_theme_constant_override("separation", UI.GAP)
+	bottom.add_theme_constant_override("separation", 14 if solid else UI.GAP)
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hud.add_child(bottom)
+	deck.add_child(bottom)
 	if wide:                                                       # TV / laptop: controls in a column on the right
-		bottom.anchor_left = 1.0
-		bottom.anchor_right = 1.0
-		bottom.offset_left = -560
-		bottom.offset_right = -24
+		deck.anchor_left = 1.0
+		deck.offset_left = -584
 	if phase == "lobby":
 		_lobby(bottom)
 	elif phase == "opening":
@@ -383,7 +466,7 @@ func _lobby(bottom: VBoxContainer) -> void:
 			live.name = "LiveDM"
 			box.add_child(live)
 	if hosting or role() == "dm" or bool(view.get("solo", false)):
-		var go := UI.button("START", func(): _net.client.act({"t": "start"}), 88)
+		var go := UI.lit(UI.button("START", func(): _net.client.act({"t": "start"}), 88))
 		go.name = "Start"
 		box.add_child(go)
 	else:
@@ -449,6 +532,7 @@ func _player_bar(bottom: VBoxContainer, left: bool) -> void:
 	turn_r.custom_minimum_size.x = 96
 	act_btn = UI.button("", _act, 88)
 	act_btn.name = "Act"
+	act_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART         # long labels and large text wrap; the row never runs off the screen
 	r1.add_child(turn_l)
 	r1.add_child(_wide(act_btn))
 	r1.add_child(turn_r)
@@ -465,6 +549,8 @@ func _player_bar(bottom: VBoxContainer, left: bool) -> void:
 	if left:
 		order.reverse()                                           # END TURN under the thumb that holds the phone
 	for b in order:
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.add_theme_font_size_override("font_size", UI.font_size(20))
 		r2.add_child(_wide(b))
 
 
@@ -661,7 +747,7 @@ func _refresh() -> void:
 	banner.text = text
 	if act_btn != null:
 		var c := Rules.context_action(view)
-		var label := "..."
+		var label := "TAP A LIT TILE" if my_turn() and int(view.get("moves", 0)) > 0 else ("NOTHING IN REACH" if my_turn() else "WAIT FOR YOUR TURN")
 		if c == "listen":
 			label = "ROLL d20"
 		elif c.begins_with("attack:"):
@@ -674,6 +760,15 @@ func _refresh() -> void:
 			label = "DRINK THE DRAUGHT"
 		act_btn.text = label
 		act_btn.disabled = c == ""
+		if (c != "") != bool(act_btn.get_meta("lit", false)):       # gold when there is something to do
+			act_btn.set_meta("lit", c != "")
+			if c != "":
+				UI.lit(act_btn)
+			else:
+				for k in ["normal", "hover"]:
+					act_btn.remove_theme_stylebox_override(k)
+				for k in ["font_color", "font_hover_color"]:
+					act_btn.remove_theme_color_override(k)
 		end_btn.disabled = not my_turn() or not bool(view.first_roll)
 	rv.show_reach(Rules.view_reach(view) if my_turn() else {}, UI.key("good"))
 	if over and is_instance_valid(sheet_box):
@@ -699,7 +794,8 @@ func _refresh() -> void:
 ## Name + health tags over the heroes and any skeleton the seat may know about.
 func _refresh_tags() -> void:
 	var want := {}
-	if str(view.get("phase", "")) in ["explore", "fight", "lobby", "opening"]:
+	var room_px: float = size.y - rv.inset.position.y - rv.inset.size.y
+	if str(view.get("phase", "")) in ["explore", "fight", "lobby", "opening"] and (rv.mode == "fp" or size.x > size.y or room_px > 190.0):
 		for id in view.actors:
 			var a: Dictionary = view.actors[id]
 			if not bool(a.alive) or (rv.mode == "fp" and id == rv.watch):
@@ -746,26 +842,40 @@ func _new_lines() -> void:
 func _show_die(what: String, die: Dictionary) -> void:
 	if dice_label == null:
 		return
-	var mod := int(die.get("mod", 0))
-	var line := "d%d: %d" % [int(die.sides), int(die.raw)]
-	if mod != 0:
-		line += " + %d = %d" % [mod, int(die.total)]
-	if int(die.get("vs", 0)) > 0:
-		line += "  vs %d" % int(die.vs)
-	var ok: bool = bool(die.get("ok", true))
-	var mark := "(+) " if ok else "(x) "                           # shape cue next to the colour
-	var tail := str(die.get("label", ""))
-	if int(die.get("dmg", 0)) > 0:
-		tail += "  %d damage" % int(die.dmg)
-	dice_label.text = "%s\n%s\n%s%s" % [what, line, mark, tail]
-	dice_label.add_theme_color_override("font_color", UI.key("good") if ok else UI.key("bad"))
+	_die = die.duplicate()
+	_die["what"] = what
+	dice_title.text = what
+	dice_label.text = ""
 	dice_box.visible = true
-	_dice_left = 3.2
+	_dice_left = 3.4
+	_die_spin = 0.38                                               # the face tumbles, then lands on what the host rolled
 	var audio: Node = get_node("/root/Audio")
-	audio.sfx("hit" if die.has("target") and ok else "click")     # the dice card is the caption for this sound
+	var ok: bool = bool(die.get("ok", true))
+	audio.sfx("hit" if die.has("target") and ok else "click")     # the dice strip is the caption for this sound
 	if die.has("target") and ok and str(die.target) == me():
 		UI.buzz(90)
 		audio.sfx("bad")
+
+
+## The die has landed: show the face and say what it meant, in words and with a shape cue.
+func _land_die() -> void:
+	var die := _die
+	var mod := int(die.get("mod", 0))
+	var line := ""
+	if mod != 0:
+		line = "%d + %d = %d" % [int(die.raw), mod, int(die.total)]
+	if int(die.get("vs", 0)) > 0:
+		line += ("  vs %d" if line != "" else "vs %d") % int(die.vs)
+	var ok: bool = bool(die.get("ok", true))
+	var mark := "(+) " if ok else "(x) "                           # shape cue next to the colour
+	var tail := mark + str(die.get("label", ""))
+	if int(die.get("dmg", 0)) > 0:
+		tail += "  %d damage" % int(die.dmg)
+	die_face.text = str(int(die.raw))
+	dice_label.text = (line + "   " + tail) if line != "" else tail
+	var col := UI.key("good") if ok else UI.key("bad")
+	dice_label.add_theme_color_override("font_color", col)
+	die_face.add_theme_color_override("font_color", col if die.has("label") else UI.ACCENT)
 
 
 func _say_toast(err: String) -> void:
@@ -775,10 +885,35 @@ func _say_toast(err: String) -> void:
 
 
 func _process(dt: float) -> void:
+	if _die_spin > 0.0 and die_face != null:
+		_die_spin -= dt
+		if _die_spin <= 0.0:
+			_land_die()
+		else:
+			die_face.text = str(1 + (Time.get_ticks_msec() / 45) % maxi(int(_die.get("sides", 20)), 2))
 	if _dice_left > 0.0:
 		_dice_left -= dt
 		if _dice_left <= 0.0 and dice_box != null:
 			dice_box.visible = false
+	# The room is drawn above the control deck: tell it how much of the screen the deck takes.
+	var deck_h := 0.0
+	if is_instance_valid(deck) and bool(deck.get_meta("solid", false)):
+		deck_h = deck.size.y
+		if is_instance_valid(dice_box) and size.x <= size.y:
+			dice_box.offset_bottom = -(deck_h + 12.0)
+	rv.deck = deck_h / maxf(size.y, 1.0)
+	# On a phone the map fits between whatever is at the top (banner, the DM's words) and the deck.
+	if is_instance_valid(deck) and size.x <= size.y and not view.is_empty():
+		var top_cover := 30.0 + UI.MIN_TOUCH + 16.0
+		if say_label != null:
+			var talk := say_label.get_parent().get_parent() as Control
+			if talk.visible:
+				top_cover = talk.position.y + talk.size.y + 14.0
+		rv.inset = Rect2(0, top_cover, 0, deck.size.y + 14.0)
+	var fp: bool = rv.mode == "fp"
+	var vmat := vignette.material as ShaderMaterial
+	vmat.set_shader_parameter("strength", 0.62 if fp else 0.0)
+	vmat.set_shader_parameter("hurt", rv.hurt if fp else 0.0)
 	if _toast_left > 0.0:
 		_toast_left -= dt
 		if _toast_left <= 0.0 and toast != null:

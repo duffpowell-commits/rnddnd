@@ -9,19 +9,51 @@ extends RefCounted
 const MIN_TOUCH := 72
 const GAP := 18
 
-const BG := Color("12161f")
-const PANEL := Color("1d2433")
-const INK := Color("e9e4d8")
-const DIM := Color("9aa3b5")
-const ACCENT := Color("e8a33d")
+## The look (Dec 21 2026, "Lethemoor style"): soot-dark panels, thin brass trim, torch-gold accent.
+## Cinzel for headings, buttons and dice; IM Fell English for anything the DM says or you read.
+## Built in code so the web build ships no .tres. Fonts and licences: assets/fonts/SOURCES.md.
+const BG := Color("0b0a0d")
+const PANEL := Color("15121a")
+const INK := Color("ecdfc6")
+const DIM := Color("a59b88")
+const ACCENT := Color("e9b44c")
+const BRASS := Color("8a6d3b")
+const BRASS_DIM := Color("4d3f29")
 
 ## Key gameplay colours. Normal set, then Okabe-Ito (safe for every common colour blindness).
 const KEYS := {
-	"good": [Color("4cc35a"), Color("009e73")],
-	"bad": [Color("e5484d"), Color("d55e00")],
-	"info": [Color("4f8ef7"), Color("56b4e9")],
+	"good": [Color("5fcf6a"), Color("009e73")],
+	"bad": [Color("f0554d"), Color("d55e00")],
+	"info": [Color("6aa6ff"), Color("56b4e9")],
 	"warn": [Color("f2c94c"), Color("f0e442")],
 }
+
+static var _head: Font
+static var _body: Font
+static var _italic: Font
+
+
+## Cinzel, a little heavy: headings, buttons, numbers.
+static func head() -> Font:
+	if _head == null:
+		var v := FontVariation.new()
+		v.base_font = load("res://assets/fonts/rnddnd_font_cinzel_v1.ttf")
+		v.variation_opentype = {"wght": 650}
+		_head = v
+	return _head
+
+
+## IM Fell English: the reading face.
+static func body() -> Font:
+	if _body == null:
+		_body = load("res://assets/fonts/rnddnd_font_imfell_v1.ttf")
+	return _body
+
+
+static func italic() -> Font:
+	if _italic == null:
+		_italic = load("res://assets/fonts/rnddnd_font_imfell_italic_v1.ttf")
+	return _italic
 
 
 static func _s() -> Node:
@@ -53,39 +85,55 @@ static func panel_color() -> Color:
 	return Color.BLACK if contrast() else PANEL
 
 
+## A flat box with a thin trim: every panel, card and button is one of these.
+static func box(bg: Color, border: Color, width := 2, radius := 8) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(width)
+	sb.set_corner_radius_all(radius)
+	sb.anti_aliasing = true
+	return sb
+
+
 static func theme() -> Theme:
 	var t := Theme.new()
+	t.default_font = body()
 	t.default_font_size = font_size(22)
 	var hc := contrast()
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = {"normal": Color("2b3448"), "hover": Color("33405a"), "pressed": Color("4a5878"),
-			"focus": Color("2b3448"), "disabled": Color("1f2533")}[state]
+		var sb := box({"normal": Color("1b1722"), "hover": Color("231d2b"), "pressed": Color("3d2c12"),
+			"focus": Color("1b1722"), "disabled": Color("121016")}[state],
+			ACCENT if state == "pressed" else (BRASS_DIM if state == "disabled" else BRASS))
 		if hc:
 			sb.bg_color = Color.BLACK if state != "pressed" else Color("333333")
-		sb.set_corner_radius_all(14)
-		sb.set_border_width_all(3 if hc else 2)
-		sb.border_color = Color.WHITE if hc else (ACCENT if state == "pressed" else Color("4a5878"))
-		sb.content_margin_left = 18
-		sb.content_margin_right = 18
+			sb.border_color = Color.WHITE
+			sb.set_border_width_all(3)
+		sb.shadow_color = Color(0, 0, 0, 0.45)
+		sb.shadow_size = 0 if hc else 4
+		sb.shadow_offset = Vector2(0, 2)
+		sb.content_margin_left = 16
+		sb.content_margin_right = 16
 		sb.content_margin_top = 10
 		sb.content_margin_bottom = 10
 		t.set_stylebox(state, "Button", sb)
+	t.set_font("font", "Button", head())
 	t.set_color("font_color", "Button", ink())
 	t.set_color("font_pressed_color", "Button", ACCENT)
 	t.set_color("font_hover_color", "Button", ink())
-	t.set_color("font_disabled_color", "Button", DIM)
+	t.set_color("font_disabled_color", "Button", Color("6f6858") if not hc else Color("999999"))
 	t.set_color("font_color", "Label", ink())
-	var p := StyleBoxFlat.new()
-	p.bg_color = panel_color()
-	p.set_corner_radius_all(20)
-	p.set_border_width_all(3 if hc else 2)
-	p.border_color = Color.WHITE if hc else ACCENT.darkened(0.3)
-	p.content_margin_left = 24
-	p.content_margin_right = 24
-	p.content_margin_top = 22
-	p.content_margin_bottom = 22
-	t.set_stylebox("panel", "PanelContainer", p)
+	t.set_font("font", "LineEdit", body())
+	t.set_stylebox("normal", "LineEdit", _pad(box(Color("0d0b11"), BRASS_DIM if not hc else Color.WHITE), 14, 10))
+	t.set_stylebox("focus", "LineEdit", _pad(box(Color("0d0b11"), ACCENT if not hc else Color.WHITE), 14, 10))
+	t.set_color("font_color", "LineEdit", ink())
+	t.set_color("font_placeholder_color", "LineEdit", DIM)
+	t.set_font("font", "OptionButton", head())
+	var p := box(panel_color(), Color.WHITE if hc else BRASS, 3 if hc else 2, 12)
+	p.bg_color.a = 1.0 if hc else 0.97
+	p.shadow_color = Color(0, 0, 0, 0.6)
+	p.shadow_size = 0 if hc else 12
+	t.set_stylebox("panel", "PanelContainer", _pad(p, 22, 20))
 	# Sliders: a fat grabber so a thumb can hold it.
 	var grab := GradientTexture2D.new()
 	grab.width = 44
@@ -101,7 +149,7 @@ static func theme() -> Theme:
 	t.set_icon("grabber", "HSlider", grab)
 	t.set_icon("grabber_highlight", "HSlider", grab)
 	var track := StyleBoxFlat.new()
-	track.bg_color = Color("4a5878")
+	track.bg_color = BRASS_DIM
 	track.content_margin_top = 8
 	track.content_margin_bottom = 8
 	track.set_corner_radius_all(6)
@@ -109,12 +157,35 @@ static func theme() -> Theme:
 	return t
 
 
+static func _pad(sb: StyleBoxFlat, x: int, y: int) -> StyleBoxFlat:
+	sb.content_margin_left = x
+	sb.content_margin_right = x
+	sb.content_margin_top = y
+	sb.content_margin_bottom = y
+	return sb
+
+
+## The one button a screen wants you to press: lit gold.
+static func lit(b: Button) -> Button:
+	if contrast():
+		return b
+	for state in ["normal", "hover"]:
+		var sb := (b.get_theme_stylebox(state) if b.has_theme_stylebox_override(state) else theme().get_stylebox(state, "Button")).duplicate() as StyleBoxFlat
+		sb.bg_color = Color("3a2a10")
+		sb.border_color = ACCENT
+		b.add_theme_stylebox_override(state, sb)
+	b.add_theme_color_override("font_color", ACCENT)
+	b.add_theme_color_override("font_hover_color", ACCENT)
+	return b
+
+
 static func button(text: String, on_press: Callable = Callable(), h: int = MIN_TOUCH) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(0, h)
-	b.add_theme_font_size_override("font_size", font_size(24))
+	b.add_theme_font_size_override("font_size", font_size(22))
+	b.clip_text = false
 	if on_press.is_valid():
 		b.pressed.connect(func():
 			var a: Node = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Audio")
@@ -129,7 +200,11 @@ static func label(text: String, size: int = 22, color: Color = Color(0, 0, 0, 0)
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_size_override("font_size", font_size(size))
+	# A gold label is a heading: Cinzel. Everything else is for reading: Fell, a touch larger
+	# because it runs small for its point size.
+	var heading := color.a > 0 and color.is_equal_approx(ACCENT)
+	l.add_theme_font_override("font", head() if heading else body())
+	l.add_theme_font_size_override("font_size", font_size(size) if heading else font_size(size) + 2)
 	l.add_theme_color_override("font_color", color if color.a > 0 else ink())
 	return l
 

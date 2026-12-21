@@ -10,6 +10,7 @@ const Config = preload("res://scripts/config.gd")
 const SettingsSheet = preload("res://scripts/settings_sheet.gd")
 const BugReport = preload("res://scripts/bug_report.gd")
 const Narrator = preload("res://scripts/rnd_narrator.gd")
+const RoomView = preload("res://scripts/rnd_room_view.gd")
 
 var _ver_taps := 0
 var _box: VBoxContainer
@@ -35,23 +36,48 @@ func _on_setting(key: String) -> void:
 
 func _build() -> void:
 	for c in get_children():
-		if not c.is_in_group("sheet"):
+		if not c.is_in_group("sheet") and c.name != "Backdrop":
 			c.queue_free()
 	theme = UI.theme()
-	var bg := ColorRect.new()
-	bg.color = UI.BG
+	# Behind the menu: the cellar itself, torches burning, seen from where the heroes will stand.
+	if not has_node("Backdrop"):
+		var room: Node3D = RoomView.new()
+		room.name = "Backdrop"
+		room.mode = "show"
+		add_child(room)
+		move_child(room, 0)
+	var bg := ColorRect.new()                                      # a scrim so the menu reads over the room
+	bg.color = Color(UI.BG, 1.0 if UI.contrast() else 0.28)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
-	move_child(bg, 0)
+	move_child(bg, 1)
+	# The name up top, the menu along the bottom, the torch-lit room between them.
+	var head := VBoxContainer.new()
+	head.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	head.custom_minimum_size = Vector2(460, 0)
+	head.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	head.offset_top = 120
+	head.add_theme_constant_override("separation", 6)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(head)
 	var col := VBoxContainer.new()
-	col.set_anchors_preset(Control.PRESET_CENTER)
+	col.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	col.custom_minimum_size = Vector2(380, 0)
 	col.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	col.grow_vertical = Control.GROW_DIRECTION_BOTH
+	col.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	col.offset_bottom = -110
 	col.add_theme_constant_override("separation", UI.GAP)
 	add_child(col)
-	col.add_child(UI.label(Config.game_title(), 44, UI.ACCENT))
-	col.add_child(Control.new())
+	var name_label := UI.label(Config.game_title().to_upper(), 54, UI.ACCENT)
+	name_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
+	name_label.add_theme_constant_override("outline_size", 10)
+	head.add_child(name_label)
+	var tag := UI.label("THE CELLAR DOOR", 19)
+	tag.add_theme_font_override("font", UI.head())
+	tag.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
+	tag.add_theme_constant_override("outline_size", 8)
+	head.add_child(tag)
 	var save: Node = get_node("/root/Save")
 	if save.exists():
 		var d: Dictionary = save.read()

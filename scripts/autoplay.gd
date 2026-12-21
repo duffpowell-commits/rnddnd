@@ -72,6 +72,12 @@ func _run() -> void:
 	await _frames(10)
 	_shot("title")
 	_check(_find("CONTINUE") == null, "TITLE PASS (no save yet)")
+	var backdrop := get_tree().current_scene.get_node_or_null("Backdrop") as Node3D
+	var yaw0: float = backdrop.cam.rotation.y if backdrop != null else 0.0
+	await _frames(20)
+	_check(backdrop != null and backdrop.mode == "show" and backdrop._flames.size() >= 5 and absf(backdrop.cam.rotation.y - yaw0) > 0.0001
+		and _find("PLAY SOLO") != null and _find("PLAY SOLO").get_global_rect().position.y > get_tree().current_scene.size.y * 0.4,
+		"TITLE ROOM PASS (the cellar is behind the menu: %d flames burning, the view drifting, the menu in the lower half)" % (backdrop._flames.size() if backdrop != null else 0))
 	if "--only-table" in OS.get_cmdline_user_args():               # dev shortcut: just the table checks
 		await _table_checks()
 		print("TABLE CHECKS DONE" if not failed else "TABLE CHECKS FAILED")
@@ -144,7 +150,30 @@ func _run() -> void:
 	await _click("ROLL d20")
 	await _frames(10)
 	_check(bool(game.view.first_roll) and game.dice_box.visible, "FIRST ROLL PASS (a live d20 on the phone before any walking)")
+	var rolled := 0
+	for e in game.view.log:
+		if not e.roll.is_empty():
+			rolled = int(e.roll.raw)
+	await _until(func(): return game._die_spin <= 0.0, 2.0)
+	_check(rolled > 0 and game.die_face.text == str(rolled) and game.dice_label.text.contains("LISTEN"),
+		"DICE PASS (the die face tumbled and landed on the %d the host rolled; the strip says what it meant)" % rolled)
 	_shot("first_roll")
+	# First person, Lethemoor style: your sword and torch are in view, and the room is drawn above the controls.
+	var hands: Node3D = game.rv._vm
+	var deck_top: float = game.size.y - game.deck.size.y
+	var ahead_px: Vector2 = game.rv.screen_of_cell(Vector2i(int(game.view.actors[me].x), int(game.view.actors[me].y)) + Rules.DIRS[int(game.view.actors[me].f)])
+	_check(hands != null and game.rv._vm_right.get_child_count() == 1 and (game.rv._vm_right.get_child(0) as MeshInstance3D).mesh != null
+		and game.rv._vm_left.get_child_count() >= 2,
+		"HANDS PASS (first person shows what you hold: the knight's sword in the right hand, a lit torch in the left)")
+	var blade_px: Vector2 = game.rv.cam.unproject_position(game.rv._vm_right.global_transform * Vector3(0, 0.2, 0))
+	var eye_line: Vector2 = game.rv.cam.unproject_position(game.rv.cam.global_position + game.rv.cam.global_transform.basis * Vector3(0, 0, -10) )
+	_check(bool(game.deck.get_meta("solid")) and game.rv.deck > 0.15 and ahead_px.y < deck_top and blade_px.y < deck_top
+		and eye_line.y < game.size.y * 0.5 - 40.0,
+		"DECK PASS (the room is drawn above the control deck: the tile ahead and the blade are clear of the buttons, the eye line is %d px above mid-screen; deck is %d%% of the screen)" % [int(game.size.y * 0.5 - eye_line.y), int(game.rv.deck * 100.0)])
+	# A tap must land on the tile it is drawn on, in the slid-up view too (the engine's own ray misses there).
+	var back: Vector2i = game.rv.cell_at(ahead_px)
+	_check(back == Vector2i(int(game.view.actors[me].x), int(game.view.actors[me].y)) + Rules.DIRS[int(game.view.actors[me].f)],
+		"TAP AIM PASS (a tap on the tile ahead reads back as that tile: %s)" % str(back))
 	# Tap-to-move in first person: tap the lit tile straight ahead.
 	var hero: Dictionary = game.view.actors[me]
 	var steps0: int = int(game.view.moves)
@@ -264,6 +293,9 @@ func _run() -> void:
 			fights += 1
 	_shot("ending")
 	_check(fights > rolls0 and game.fight_seen_fp, "FIGHT PASS (one first-person fight: %d attack rolls, all rolled by the host engine)" % fights)
+	var rv: Node3D = game.rv
+	_check(rv.swings >= 1 and rv.lunges >= 1 and rv.floats >= fights and rv.flashes >= 1,
+		"FIGHT FEEL PASS (your weapon swung %d times, skeletons stepped in %d times, %d damage/MISS words rose, %d hit flashes, %d blows jolted your view)" % [rv.swings, rv.lunges, rv.floats, rv.flashes, rv.jolts])
 	var epilogue := game.find_child("Epilogue", true, false) as Label
 	_check(game.over and _find("PLAY AGAIN") != null and epilogue != null and epilogue.text != "" and not save.exists(),
 		"ENDING PASS (ending '%s' with an epilogue line; save cleared)" % str(game.view.ending))
@@ -912,7 +944,9 @@ func _play_out(game: Node, fight_shot: String) -> void:
 					await _frames(25)
 				if not game.fight_seen_fp:
 					game.fight_seen_fp = game.rv.mode == "fp"
-					_shot(fight_shot)
+					await _shot(fight_shot)
+					if fight_shot == "fight_first_person":
+						await _hurt_check(game, str(a.target))
 				await _click("ATTACK")
 			"listen":
 				await _click("ROLL d20")
@@ -923,6 +957,28 @@ func _play_out(game: Node, fight_shot: String) -> void:
 			_:
 				await _click("END TURN")
 		await _settle(game)
+
+
+## A blow on your own hero in first person, shown directly: the bot's own fight may be watched on
+## the map, so the look of being hit is driven here, once, with a skeleton that is really there.
+func _hurt_check(game: Node, mob: String) -> void:
+	var rv: Node3D = game.rv
+	var scale_was := Engine.time_scale
+	Engine.time_scale = 1.0
+	var jolts0: int = rv.jolts
+	var ready: bool = rv.mode == "fp" and rv._actors.has(mob)
+	if ready:
+		rv._strike_fx(mob, game.me(), {"ok": true, "label": "HIT", "dmg": 3})
+	# Read at once (a slow build box draws few frames a second, and all three fade fast).
+	var struck: bool = ready and rv.jolts >= jolts0 + 1 and rv.hurt > 0.9 and rv._trauma > 0.5 and rv._recoil > 0.9
+	await _frames(2)                                               # two: this may be resumed after a draw, before any _process
+	var edge := float((game.vignette.material as ShaderMaterial).get_shader_parameter("hurt"))
+	_check(struck and edge > 0.0,
+		"HURT FEEL PASS (a blow on you in first person: the view jolts, a red edge closes in, your hands flinch; look only, driven directly by the bot)")
+	_shot("hurt_first_person")
+	await _until(func(): return rv.hurt <= 0.01 and rv._trauma <= 0.01, 2.0)
+	_check(rv.hurt <= 0.01 and rv._trauma <= 0.01, "HURT SETTLES PASS (the jolt and the red edge are gone inside two seconds)")
+	Engine.time_scale = scale_was
 
 
 ## A stand-in phone: a real WebSocket guest (same code the app uses to join someone else's table).

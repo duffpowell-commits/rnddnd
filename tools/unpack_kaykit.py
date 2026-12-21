@@ -19,7 +19,9 @@ DUNGEON = ["floor_tile_large", "floor_tile_large_rocks", "floor_dirt_large", "fl
            "wall", "wall_cracked", "wall_doorway", "wall_gated", "pillar", "pillar_decorated",
            "torch_mounted", "chest", "barrel_large", "barrel_small_stack", "crates_stacked",
            "banner_patternA_red", "rubble_half", "table_medium_broken", "stairs", "candle_triple",
-           "keg", "shelves", "sword_shield", "coin_stack_small", "trunk_small_A", "stool"]
+           "keg", "shelves", "sword_shield", "coin_stack_small", "trunk_small_A", "stool",
+           # first-person hands and the mood pass (Dec 21)
+           "torch_lit", "key", "candle_lit", "rubble_large", "banner_shield_red", "keyring_hanging", "box_stacked"]
 WANT = {  # zip -> [(suffix inside the zip, output name)]
     "KayKit-Dungeon-Remastered-1.0.zip": [], 
     "KayKit-Character-Pack-Adventures-1.0.zip": [
