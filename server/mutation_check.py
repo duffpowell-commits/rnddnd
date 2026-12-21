@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Proves the robot-DM server tests bite: breaks one guard at a time, runs `node --test`, expects
+red, then puts the file back. Same idea as tools/mutation_check.py, for server/.
+Usage: python3 server/mutation_check.py   (needs node 20+; about 30 s)
+Last line: SERVER MUTATIONS ALL CAUGHT (N)  or  SERVER MUTATIONS NOT CAUGHT: k.
+Never run it with unsaved edits: it rewrites each file and restores it from memory."""
+import os, re, subprocess, sys
+R = os.path.dirname(os.path.abspath(__file__))
+L, P, V, S = "lib/ledger.mjs", "lib/prompt.mjs", "lib/providers.mjs", "dm_server.mjs"
+MUTS = [
+ ("the hard cap is raised in code", L, "export const HARD_CAP_MICRO = 5_000_000;", "export const HARD_CAP_MICRO = 50_000_000;"),
+ ("a setting can raise the cap", L, "  return Math.min(HARD_CAP_MICRO, Math.floor(n * 1_000_000));", "  return Math.floor(n * 1_000_000);"),
+ ("a ledger can be built above the cap", L, "    this.capMicro = Math.max(0, Math.min(HARD_CAP_MICRO, Math.floor(capMicro)));", "    this.capMicro = Math.floor(capMicro);"),
+ ("an unreadable cap setting means no cap change", L, "  if (!Number.isFinite(n) || n < 0) return 0;", "  if (!Number.isFinite(n) || n < 0) return HARD_CAP_MICRO;"),
+ ("the cap is never checked", L, "worst < 0 || this.spent + this._held() + worst > this.capMicro) {", "worst < 0) {"),
+ ("calls in flight are not counted against the cap", L, "worst < 0 || this.spent + this._held() + worst > this.capMicro) {", "worst < 0 || this.spent + worst > this.capMicro) {"),
+ ("a hold is not written down before the call", L, "held: this._held(), calls", "held: 0, calls"),
+ ("holds left by a crash are forgotten", L, "      this.spent = d.spent + (d.held ?? 0);", "      this.spent = d.spent;"),
+ ("a broken ledger file restarts from zero", L, '      this.locked = "ledger unreadable: " + e.message;', "      this.spent = 0;"),
+ ("a ledger with nonsense fields is trusted", L, '      if (!ok) throw new Error("ledger fields are not what this server writes");', ""),
+ ("the month never rolls over", L, "    if (m > this.month) {", "    if (false) {"),
+ ("a clock set back reopens the old month", L, "    if (m > this.month) {", "    if (m !== this.month) {"),
+ ("a cost nobody can read counts as free", L, "    if (!Number.isSafeInteger(cost) || cost < 0) cost = ticket.worst;", "    if (!Number.isSafeInteger(cost) || cost < 0) cost = 0;"),
+ ("a failed provider call is free", S, "      ledger.settle(ticket, NaN);", "      ledger.settle(ticket, 0);"),
+ ("the provider's error text is sent to the phone", S, '      return [502, { error: "provider" }];', "      return [502, { error: String(e.message) }];"),
+ ("the table pass is not checked", S, '    if (tablePass !== "" && !samePass(headers["x-table-pass"] ?? "", tablePass)) return [401, { error: "pass" }];', ""),
+ ("no rate limit", S, '    if (!globalLimit.take("all") || !tableLimit.take(req.table)) return [429, { error: "slow_down" }];', ""),
+ ("no body size limit", S, "      if (size > MAX_BODY) tooBig = true; else chunks.push(c);", "      chunks.push(c);"),
+ ("an empty answer is sent as a success", S, '    if (lines.length === 0) return [502, { error: "empty" }];', ""),
+ ("any beat name is accepted", P, '  if (!BEATS.has(beat)) return { ok: false, why: "unknown beat" };', ""),
+ ("a table id is not required", P, '  if (table === "") return { ok: false, why: "table is required" };', ""),
+ ("names go into the prompt uncut", P, '  const s = String(v ?? "").replace(/[^\\p{L}\\p{N} \'\\-]/gu, "").replace(/\\s+/g, " ").trim().slice(0, NAME_CHARS);', '  const s = String(v ?? "");'),
+ ("made-up numbers are kept", P, "    if (numbers.some((n) => Number(n) !== facts.dmg || facts.dmg === 0)) continue;", ""),
+ ("answers are not cut to two lines", P, "    if (out.length >= maxLines) break;", ""),
+ ("long lines are not cut", P, "    out.push(line.slice(0, MAX_CHARS));", "    out.push(line);"),
+ ("the opening gets two lines, not three", P, '  const lines = req.beat === "opening" ? 3 : MAX_LINES;', "  const lines = MAX_LINES;"),
+ ("an unbuilt provider name is accepted", V, "  if (!Object.hasOwn(REGISTRY, name)) {", "  if (false) {"),
+ ("the worst-case price is a guess, not a bound", V, '  const inTokens = Buffer.byteLength(system, "utf8") + Buffer.byteLength(user, "utf8") + 64;', "  const inTokens = Math.ceil((system.length + user.length) / 4);"),
+ ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
+]
+def run():
+    try:
+        out = subprocess.run(["node", "--test", os.path.join(R, "dm_server.test.mjs")], capture_output=True, text=True, timeout=120).stdout
+    except subprocess.TimeoutExpired:
+        return ["(test run hung: counts as red)"]
+    fails = [l[len("not ok "):].strip() for l in out.splitlines() if l.startswith("not ok ")]
+    if not re.search(r"^# pass \d+", out, re.M) and not fails: fails = ["(no result line)"]
+    return fails
+base = run()
+print("baseline:", "GREEN" if not base else base)
+bad = 0 if not base else 1
+for name, f, old, new in MUTS:
+    p = os.path.join(R, f); src = open(p).read()
+    if src.count(old) != 1:
+        print("SKIP (pattern count %d): %s" % (src.count(old), name)); bad += 1; continue
+    open(p, "w").write(src.replace(old, new))
+    try:
+        fails = run()
+    finally:
+        open(p, "w").write(src)
+    print(("RED  " if fails else "STILL GREEN  ") + name + " -> " + "; ".join(f[:60] for f in fails))
+    if not fails: bad += 1
+print("after restore:", "GREEN" if not run() else "NOT GREEN")
+print("SERVER MUTATIONS", "ALL CAUGHT (%d)" % len(MUTS) if not bad else "NOT CAUGHT: %d" % bad)
+sys.exit(1 if bad else 0)

@@ -28,6 +28,18 @@ MUTS = [
  ("a skeleton stands in sight of the start", "scripts/rnd_rules.gd", '	"#3.P...#..m.x#",', '	"#3.P.m.#....x#",'),
  ("robot line too long", "scripts/rnd_narrator.gd", '"listen_fail": ["Water. Your own breath. Nothing else, yet."', '"listen_fail": ["Water. Your own breath. Nothing else, yet. ' + "And then a very long sentence that keeps going past what a phone can show at a glance." + '"'),
  ("solo meets two skeletons", "scripts/rnd_rules.gd", '		state.actors.erase("mob_warrior")', '		pass'),
+ ("live DM lines skip the phone's cleaning", "scripts/rnd_narrator.gd", '				lines = clean(answer.get("lines", []), ctx, 3 if beat == "opening" else MAX_LINES)', '				lines = answer.get("lines", [])'),
+ ("a made-up number from the live DM is shown", "scripts/rnd_narrator.gd", '			if made_up:\n				continue', '			if false:\n				continue'),
+ ("live DM lines are not cut to two", "scripts/rnd_narrator.gd", '			if out.size() >= most:\n				break', '			if false:\n				break'),
+ ("the phone keeps asking a server that said no", "scripts/rnd_narrator.gd", '				_rest_until = int(now.call()) + (rest_cap_ms if code == 402 else rest_error_ms)', '				pass'),
+ ("over the cap rests no longer than a dead line", "scripts/rnd_narrator.gd", '(rest_cap_ms if code == 402 else rest_error_ms)', '(rest_error_ms)'),
+ ("no authored line when the server fails", "scripts/rnd_narrator.gd", '				fell_back += 1\n				fallback.request(beat, ctx, persona, done)\n			else:', '				fell_back += 1\n			else:'),
+ ("everything in a beat is sent to the server", "scripts/rnd_narrator.gd", '		for k in SEND:\n			if ctx.has(k):', '		for k in ctx:\n			if ctx.has(k):'),
+ ("a transport that answers twice is heard twice", "scripts/rnd_narrator.gd", '			if once.done:\n				return', '			if false:\n				return'),
+ ("late lines are never sent on to the seats", "scripts/rnd_table.gd", '		if not _narrating:\n			_broadcast()', '		if false:\n			_broadcast()'),
+ ("late lines are spoken in the order they arrive", "scripts/rnd_table.gd", '		var slot: Dictionary = _slots.pop_front()', '		var slot: Dictionary = _slots.pop_back()'),
+ ("a human DM's prompt cards call the paid server", "scripts/rnd_table.gd", '		_ask(prompts if human else narrator, str(b.beat)', '		_ask(narrator, str(b.beat)'),
+ ("the lobby says LIVE when it is not", "scripts/rnd_table.gd", '	v["live"] = live_dm()', '	v["live"] = true'),
  ("ending never reached (leave ignored)", "scripts/rnd_rules.gd", '			state.ending = "cleared" if mobs(state).is_empty() else "slipped"', '			pass'),
 ]
 def run():

@@ -22,11 +22,14 @@ var state: Dictionary = {}
 var session := ""
 var solo := false
 var seats: Dictionary = {}                      # seat id -> {token, name, role, peer}
-var narrator := Narrator.new()
+var narrator := Narrator.new()                  # the robot DM's voice (authored lines, or the live server through Net)
+var prompts := Narrator.new()                   # prompt cards for a human DM: always the authored lines, never a paid call
 var public: Dictionary = {}                     # what the room may read off the TV: join link, Wi-Fi code text
 var mob_delay := 1.1                            # seconds a skeleton "thinks", so phones can follow
 var _mob_wait := 0.0
 var _next_seat := 1
+var _slots: Array = []                          # narration asked for, kept in the order the beats happened
+var _narrating := false
 var _rng := RandomNumberGenerator.new()
 
 
@@ -143,22 +146,52 @@ func _after_change() -> void:
 
 ## Turn the rules' beats into lines. Robot DM: spoken to everyone. Human DM: offered to the DM
 ## phone as a prompt card instead, because at a human table the human has the last word.
+## A line may come back at once (authored lines) or a moment later (the live server). Either way
+## lines are spoken in the order their beats happened, and they are only ever text: the rules have
+## already moved on by the time a line arrives, and nothing a line says can change them.
 func _narrate() -> void:
 	var beats: Array = state.beats
 	state.beats = []
+	_narrating = true
 	for b in beats:
 		var human: bool = state.dm == "human"
-		narrator.narrate(str(b.beat), b.ctx, "host" if human else str(state.persona), func(lines: Array):
-			for l in lines:
-				Rules.say(state, "dm" if human else "all", "hint" if human else "say", "dm", str(l))
-			state.rev = int(state.rev) + 1)
+		_ask(prompts if human else narrator, str(b.beat), b.ctx, "host" if human else str(state.persona),
+			"dm" if human else "all", "hint" if human else "say")
 		if solo and str(b.beat) in ["opening", "fight_start"]:        # solo keeps a private whisper slot
 			for id in seats:
 				if seats[id].role == "player":
-					var sid: String = id
-					narrator.narrate("side_note", {}, str(state.persona), func(lines: Array):
-						for l in lines:
-							Rules.say(state, "seat:" + sid, "whisper", "dm", str(l)))
+					_ask(narrator, "side_note", {}, str(state.persona), "seat:" + str(id), "whisper")
+	_narrating = false
+
+
+func _ask(voice: RefCounted, beat: String, ctx: Dictionary, persona: String, vis: String, kind: String) -> void:
+	var slot := {"ready": false, "lines": [], "vis": vis, "kind": kind}
+	_slots.append(slot)
+	voice.narrate(beat, ctx, persona, func(lines: Array):
+		slot.lines = lines
+		slot.ready = true
+		_speak())
+
+
+## Say every line whose turn has come. Lines that arrive late get their own update to every seat.
+func _speak() -> void:
+	var said := false
+	while not _slots.is_empty() and bool(_slots[0].ready):
+		var slot: Dictionary = _slots.pop_front()
+		for l in slot.lines:
+			Rules.say(state, str(slot.vis), str(slot.kind), "dm", str(l))
+			said = true
+	if said:
+		state.rev = int(state.rev) + 1
+		if not _narrating:
+			_broadcast()
+			changed.emit()
+
+
+## True while the robot DM's lines come from the live server (shown in the lobby: it is the part
+## of the game that costs money).
+func live_dm() -> bool:
+	return state.dm == "robot" and narrator.provider is Narrator.Remote and narrator.provider.transport.is_valid()
 
 
 func _broadcast() -> void:
@@ -185,6 +218,7 @@ func view_of(seat: String) -> Dictionary:
 	v["session"] = session
 	v["solo"] = solo
 	v["join"] = public if state.phase == "lobby" else {}
+	v["live"] = live_dm()
 	return v
 
 

@@ -8,10 +8,15 @@ extends RefCounted
 ## A provider only ever receives a COPY of the beat's facts and can only hand back text, so a
 ## personality can never change a die, a rule or an outcome (Duff's lock, Dec 20 2026).
 ##
-## DECLARED PLACEHOLDER: `Stub` below is the only provider in slice 1. It answers from authored
-## lines, offline, with no key, no account and no spend. The live model provider from Duff's plan
-## plugs in here later; nothing else has to change. The lines themselves are first drafts for the
-## Writer's Desk (Torque / Blitzo review), not final copy.
+## Two providers:
+##   Stub    authored lines, offline, no key, no account, no spend. Always there.
+##   Remote  asks the robot-DM server (server/dm_server.mjs) for the lines. The server holds the AI
+##           key and the $5-a-month cap; this phone holds neither. Whenever the server is slow,
+##           down, over its cap or says something odd, Remote hands the beat to the Stub, so the
+##           table never waits on the internet and never stops because of it.
+## DECLARED PLACEHOLDER: the server only has a mock model behind it until Duff picks a provider
+## and OKs spending (scope lock, Dec 20 2026). The Stub's lines are first drafts for the Writer's
+## Desk (Torque / Blitzo review), not final copy.
 
 const PERSONAS := {
 	"enabler": {"name": "Chaotic Enabler", "blurb": "Says yes. Then says \"and\"."},
@@ -36,6 +41,85 @@ func narrate(beat: String, ctx: Dictionary, persona: String, done: Callable) -> 
 		for l in lines.slice(0, 3 if beat == "opening" else MAX_LINES):
 			out.append(str(l).left(MAX_CHARS))
 		done.call(out))
+
+
+class Remote extends RefCounted:
+	## `transport` does the HTTP: func(body: Dictionary, done: Callable), and calls
+	## done.call(code: int, answer: Dictionary) once: the HTTP status (0 = no answer in time) and
+	## the parsed JSON. Net supplies the real one; tests supply fakes. Nothing else leaves the phone:
+	## the body is the beat's name, the voice, the table's code and four plain facts.
+	const SEND := ["who", "target", "dmg", "hands"]
+	var transport: Callable
+	var fallback: RefCounted = Stub.new()
+	var table := ""
+	var rest_cap_ms := 600000                  # the server said "cap reached": do not ask again for a while
+	var rest_error_ms := 30000                 # the server did not answer: stop adding a wait to every beat
+	var asked := 0
+	var live := 0                              # beats the server answered
+	var fell_back := 0                         # beats the authored lines covered
+	var now := func() -> int: return Time.get_ticks_msec()
+	var _rest_until := -1
+
+	## Lines from somewhere this phone does not control are cleaned before the table sees them: at
+	## most `most` short lines, and no number the rules did not hand over (a model that writes
+	## "takes 12 damage" when the dice said 4 has made it up, so that line is dropped).
+	static func clean(lines: Variant, ctx: Dictionary, most: int) -> Array:
+		var out: Array = []
+		if not lines is Array:
+			return out
+		var digits := RegEx.new()
+		digits.compile("\\d+")
+		var dmg := int(ctx.get("dmg", 0))
+		for raw in lines:
+			if not raw is String:
+				continue
+			var line := ""
+			for ch in str(raw):
+				line += " " if ch.unicode_at(0) < 32 or ch.unicode_at(0) == 127 else ch
+			line = " ".join(line.split(" ", false)).left(MAX_CHARS)
+			if line == "":
+				continue
+			# Digits inside a hero's own name ("Bo2") are not a made-up number.
+			var bare := line.replace(str(ctx.get("who", "\n")), " ").replace(str(ctx.get("target", "\n")), " ")
+			var made_up := false
+			for m in digits.search_all(bare):
+				if dmg == 0 or int(m.get_string()) != dmg:
+					made_up = true
+			if made_up:
+				continue
+			out.append(line)
+			if out.size() >= most:
+				break
+		return out
+
+	func resting() -> bool:
+		return int(now.call()) < _rest_until
+
+	func request(beat: String, ctx: Dictionary, persona: String, done: Callable) -> void:
+		if not transport.is_valid() or resting():
+			fell_back += 1
+			fallback.request(beat, ctx, persona, done)
+			return
+		asked += 1
+		var facts := {}
+		for k in SEND:
+			if ctx.has(k):
+				facts[k] = ctx[k]
+		var once := {"done": false}                # a transport that answers twice is only heard once
+		transport.call({"table": table, "beat": beat, "persona": persona, "ctx": facts}, func(code: int, answer: Dictionary):
+			if once.done:
+				return
+			once.done = true
+			var lines: Array = []
+			if code == 200:
+				lines = clean(answer.get("lines", []), ctx, 3 if beat == "opening" else MAX_LINES)
+			if lines.is_empty():
+				_rest_until = int(now.call()) + (rest_cap_ms if code == 402 else rest_error_ms)
+				fell_back += 1
+				fallback.request(beat, ctx, persona, done)
+			else:
+				live += 1
+				done.call(lines))
 
 
 class Stub extends RefCounted:

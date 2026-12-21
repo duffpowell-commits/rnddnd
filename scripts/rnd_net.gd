@@ -14,14 +14,21 @@ const Client = preload("res://scripts/rnd_client.gd")
 const Host = preload("res://scripts/rnd_host.gd")
 const Guest = preload("res://scripts/rnd_guest.gd")
 const Election = preload("res://scripts/rnd_election.gd")
+const Narrator = preload("res://scripts/rnd_narrator.gd")
 
 const HTTP_PORT := 8377
 const WS_PORT := 8378
 const LAN_PORT := 47474
 const NET_FILE := "user://table_net.cfg"
+## Where the robot-DM server lives (server/dm_server.mjs). Empty = no server: the robot DM speaks
+## its authored lines and nothing leaves the phone. DECLARED PLACEHOLDER: empty until Duff picks a
+## provider and a place to run the server. The AI key is never here: only the server has it.
+const DM_URL_SETTING := "rnddnd/dm_server_url"
+const DM_PASS_SETTING := "rnddnd/dm_table_pass"
 ## Gameplay numbers with live sliders (DEV MENU -> TUNE). Copied into a table when it opens.
 const TUNE := {"move_tiles": [2.0, 8.0], "sight": [4.0, 14.0], "pc_hp": [4.0, 30.0], "pc_hit": [0.0, 10.0],
-	"minion_hp": [2.0, 30.0], "warrior_hp": [2.0, 40.0], "chest_dc": [2.0, 20.0], "mob_delay": [0.2, 3.0]}
+	"minion_hp": [2.0, 30.0], "warrior_hp": [2.0, 40.0], "chest_dc": [2.0, 20.0], "mob_delay": [0.2, 3.0],
+	"dm_wait": [1.0, 8.0]}
 
 signal status_changed
 signal seek_done(result: Dictionary)
@@ -34,6 +41,9 @@ var minion_hp := 7.0
 var warrior_hp := 12.0
 var chest_dc := 12.0
 var mob_delay := 1.1
+var dm_wait := 3.5                        # seconds the table waits for a live line before the authored one is used
+var dm_url := ""                          # robot-DM server address; "" = authored lines only
+var dm_pass := ""
 var next_seed := 0                        # tests and the bot set this for a repeatable table; 0 = roll a fresh one
 
 var mode := ""
@@ -60,6 +70,11 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS       # a paused screen must not stall the table
 	add_to_group("tunable")
 	device_id = "%08x%04x" % [randi(), Time.get_ticks_usec() & 0xffff]
+	dm_url = str(ProjectSettings.get_setting(DM_URL_SETTING, ""))
+	dm_pass = str(ProjectSettings.get_setting(DM_PASS_SETTING, ""))
+	for arg in OS.get_cmdline_user_args():                       # the bot points the game at a local mock server
+		if arg.begins_with("--dm-url="):
+			dm_url = arg.trim_prefix("--dm-url=")
 	var dm: Node = get_node_or_null("/root/DebugMenu")
 	if dm != null and dm.has_method("apply_tune"):
 		dm.apply_tune(self)
@@ -155,6 +170,11 @@ func resume(saved: Dictionary) -> bool:
 func _open_table(t: RefCounted) -> void:
 	table = t
 	table.mob_delay = mob_delay
+	if dm_url != "":
+		var live := Narrator.Remote.new()
+		live.table = str(table.session)
+		live.transport = _dm_ask
+		table.narrator.use(live)
 	table.changed.connect(_checkpoint)
 	if mode == "solo":
 		table.outbox.connect(func(peer: int, msg: Dictionary):
@@ -208,6 +228,27 @@ func join(ip: String, port: int, role: String, player_name: String, session := "
 		status_changed.emit())
 	guest.start("ws://%s:%d" % [ip, port], role, player_name, Client.recall(session, role))
 	status_changed.emit()
+
+
+# ---------------------------------------------------------------- the robot DM's line to its server
+
+## One question to the robot-DM server. `done.call(code, answer)`: the HTTP status and the parsed
+## JSON, or (0, {}) when nothing usable came back within `dm_wait` seconds. Only the phone that
+## runs the table ever calls this; guests, the TV and the DM phone never talk to the server.
+func _dm_ask(body: Dictionary, done: Callable) -> void:
+	var req := HTTPRequest.new()
+	req.timeout = dm_wait
+	add_child(req)
+	req.request_completed.connect(func(result: int, code: int, _headers: PackedStringArray, raw: PackedByteArray):
+		req.queue_free()
+		var answer: Variant = JSON.parse_string(raw.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS else null
+		done.call(code if result == HTTPRequest.RESULT_SUCCESS else 0, answer if answer is Dictionary else {}))
+	var headers := PackedStringArray(["content-type: application/json"])
+	if dm_pass != "":
+		headers.append("x-table-pass: " + dm_pass)
+	if req.request(dm_url.trim_suffix("/") + "/v1/narrate", headers, HTTPClient.METHOD_POST, JSON.stringify(body)) != OK:
+		req.queue_free()
+		done.call(0, {})
 
 
 # ---------------------------------------------------------------- every frame

@@ -1,0 +1,151 @@
+// The money guard. Counts every cent the robot DM costs in a month and says NO before the cap is
+// crossed. All amounts are whole micro-dollars (1 USD = 1,000,000) so nothing drifts.
+//
+// The rule (Duff, Dec 20 2026): hard cap $5 a month. `HARD_CAP_MICRO` is that number in code.
+// A setting can make the cap smaller. Nothing can make it bigger without changing this file.
+//
+// How a call is paid for:
+//   1. reserve(worst case)  -> a ticket, or null when spent + held + worst case would pass the cap
+//   2. the provider is called
+//   3. settle(ticket, real cost)  -> the hold becomes real spend
+// The hold is written to disk BEFORE the provider is called. If the server dies mid-call, the next
+// start counts every open hold as spent (it may have been billed). The count can be too high. It is
+// never too low.
+// A ledger file that cannot be read or does not make sense locks the ledger: every reserve says no
+// until a person looks at it. It never quietly restarts from zero.
+// Run ONE server per ledger file. Two servers on two files would each allow the full cap.
+
+import fs from "node:fs";
+import path from "node:path";
+
+export const HARD_CAP_MICRO = 5_000_000;
+
+export function monthKey(date) {
+  return date.toISOString().slice(0, 7); // UTC, "2026-12"
+}
+
+/** The cap in micro-dollars for a requested dollar amount: never above the hard cap, never below 0. */
+export function capFor(requestedUsd) {
+  if (requestedUsd === undefined || requestedUsd === null || requestedUsd === "") return HARD_CAP_MICRO;
+  const n = Number(requestedUsd);
+  if (!Number.isFinite(n) || n < 0) return 0; // a setting nobody can read means "spend nothing"
+  return Math.min(HARD_CAP_MICRO, Math.floor(n * 1_000_000));
+}
+
+export class Ledger {
+  /**
+   * @param {object} o
+   * @param {string|null} o.file  where the count is kept; null = memory only (tests, mock runs)
+   * @param {number} o.capMicro   already clamped by capFor()
+   * @param {() => Date} [o.now]
+   */
+  constructor({ file = null, capMicro = HARD_CAP_MICRO, now = () => new Date() } = {}) {
+    this.file = file;
+    this.capMicro = Math.max(0, Math.min(HARD_CAP_MICRO, Math.floor(capMicro)));
+    this.now = now;
+    this.locked = "";
+    this.month = monthKey(now());
+    this.spent = 0;
+    this.calls = 0;
+    this.refused = 0;
+    this.holds = new Map(); // ticket id -> micro
+    this._next = 1;
+    this._load();
+  }
+
+  _load() {
+    if (!this.file || !fs.existsSync(this.file)) return;
+    try {
+      const d = JSON.parse(fs.readFileSync(this.file, "utf8"));
+      const ok = typeof d.month === "string" && /^\d{4}-\d{2}$/.test(d.month) &&
+        Number.isSafeInteger(d.spent) && d.spent >= 0 &&
+        Number.isSafeInteger(d.held ?? 0) && (d.held ?? 0) >= 0;
+      if (!ok) throw new Error("ledger fields are not what this server writes");
+      this.month = d.month;
+      // Holds left open by a crash may have been billed: count them.
+      this.spent = d.spent + (d.held ?? 0);
+      this.calls = Number.isSafeInteger(d.calls) ? d.calls : 0;
+      this.refused = Number.isSafeInteger(d.refused) ? d.refused : 0;
+      if ((d.held ?? 0) > 0) this._save();
+    } catch (e) {
+      this.locked = "ledger unreadable: " + e.message;
+    }
+  }
+
+  _held() {
+    let h = 0;
+    for (const v of this.holds.values()) h += v;
+    return h;
+  }
+
+  _save() {
+    if (!this.file) return true;
+    try {
+      const tmp = this.file + ".tmp";
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify({ month: this.month, spent: this.spent, held: this._held(), calls: this.calls, refused: this.refused }));
+      fs.renameSync(tmp, this.file);
+      return true;
+    } catch (e) {
+      this.locked = "ledger cannot be written: " + e.message;
+      return false;
+    }
+  }
+
+  _roll() {
+    const m = monthKey(this.now());
+    if (m > this.month) {
+      // A new month starts at zero, but money still held from calls in flight carries over.
+      this.month = m;
+      this.spent = 0;
+      this.calls = 0;
+      this.refused = 0;
+      this._save();
+    }
+  }
+
+  /** Hold `worstMicro` for one call. Returns a ticket, or null: the call must not be made. */
+  reserve(worstMicro) {
+    if (this.locked) return null;
+    this._roll();
+    const worst = Math.ceil(worstMicro);
+    if (!Number.isSafeInteger(worst) || worst < 0 || this.spent + this._held() + worst > this.capMicro) {
+      this.refused += 1;
+      this._save();
+      return null;
+    }
+    const id = this._next++;
+    this.holds.set(id, worst);
+    if (!this._save()) {
+      this.holds.delete(id); // could not write the hold down: do not make the call
+      return null;
+    }
+    return { id, worst };
+  }
+
+  /** The call came back: its real cost replaces the hold. A cost nobody can read counts as the hold. */
+  settle(ticket, actualMicro) {
+    if (!ticket || !this.holds.has(ticket.id)) return;
+    this.holds.delete(ticket.id);
+    let cost = Math.ceil(Number(actualMicro));
+    if (!Number.isSafeInteger(cost) || cost < 0) cost = ticket.worst;
+    this.spent += cost;
+    this.calls += 1;
+    this._save();
+  }
+
+  status() {
+    this._roll();
+    const used = this.spent + this._held();
+    return {
+      month: this.month,
+      cap_usd: this.capMicro / 1e6,
+      spent_usd: this.spent / 1e6,
+      held_usd: this._held() / 1e6,
+      remaining_usd: Math.max(0, this.capMicro - used) / 1e6,
+      calls: this.calls,
+      refused: this.refused,
+      locked: this.locked,
+    };
+  }
+}

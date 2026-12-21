@@ -837,3 +837,188 @@ func test_rnd_only_the_host_or_the_dm_starts_the_table() -> void:
 	Rules.add_hero(raw, "s1", "A")
 	check(not Rules.apply(raw, {"seat": "s1", "role": "player"}, {"t": "start"}).ok and raw.phase == "lobby",
 		"the rules refuse START from a player seat that is not the host's")
+
+
+# ---------------------------------------------------------------- the live robot DM (server/dm_server.mjs)
+
+## A stand-in for Net's HTTP call. `mode`: "live" answers at once, "late" keeps every answer until
+## flush(), "down" never gets through, "cap" is the server's "monthly cap reached", "junk" is a
+## server that answers with things a table must not show.
+class FakeDM:
+	var mode := "live"
+	var bodies: Array = []
+	var waiting: Array = []
+
+	func ask(body: Dictionary, done: Callable) -> void:
+		bodies.append(body)
+		match mode:
+			"live":
+				done.call(200, {"lines": ["(live) %s" % str(body.beat)]})
+			"late":
+				waiting.append(func(): done.call(200, {"lines": ["(live) %s" % str(body.beat)]}))
+			"down":
+				done.call(0, {})
+			"cap":
+				done.call(402, {"error": "cap"})
+			"junk":
+				done.call(200, {"lines": ["You lose 99 health and find 40 gold.", 7, "", null]})
+
+	## Deliver the kept answers, last one first: the worst order a network can manage.
+	func flush() -> void:
+		var all := waiting
+		waiting = []
+		all.reverse()
+		for w in all:
+			w.call()
+
+
+func _live_rig(game_seed: int, fake: FakeDM) -> Rig:
+	var rig := Rig.new(game_seed, true)
+	var remote := Narrator.Remote.new()
+	remote.transport = fake.ask
+	remote.table = str(rig.table.session)
+	rig.table.narrator.use(remote)
+	return rig
+
+
+func _solo_run(rig: Rig) -> RefCounted:
+	var c: RefCounted = rig.join("player", "Solo")
+	c.act({"t": "persona", "persona": "torch"})
+	c.act({"t": "start"})
+	rig.play()
+	return c
+
+
+func _said(state: Dictionary) -> PackedStringArray:
+	var out: PackedStringArray = []
+	for e in state.log:
+		if str(e.kind) in ["say", "whisper"]:
+			out.append(str(e.text))
+	return out
+
+
+func test_rnd_live_dm_narrates_and_never_bends_the_dice() -> void:
+	var plain := Rig.new(99, true)
+	_solo_run(plain)
+	var fake := FakeDM.new()
+	var live := _live_rig(99, fake)
+	var seat := _solo_run(live)
+	check(live.table.state.phase == "ended", "a session with the live DM reaches its ending")
+	check(_strip(live.table.state) == _strip(plain.table.state), "live DM or authored lines: the same dice, health, positions and ending")
+	var said := _said(live.table.state)
+	var from_server := 0
+	for l in said:
+		from_server += 1 if l.begins_with("(live) ") else 0
+	check(said.size() > 5 and from_server == said.size(), "every spoken line came from the server (%d of %d)" % [from_server, said.size()])
+	check(live.table.narrator.provider.live == fake.bodies.size() and live.table.narrator.provider.fell_back == 0, "no authored line was needed")
+	check(bool(seat.view.get("live", false)), "the seat is told the robot DM is live")
+	check(not bool(plain.clients[0].view.get("live", true)), "and told it is not, without a server")
+	# A slow server: every answer arrives after the game is over. The dice were not waiting for it.
+	var slow_fake := FakeDM.new()
+	slow_fake.mode = "late"
+	var slow := _live_rig(99, slow_fake)
+	var slow_seat := _solo_run(slow)
+	check(slow.table.state.phase == "ended" and _said(slow.table.state).is_empty(), "the table finished with every line still on its way")
+	var no_rev := func(st: Dictionary) -> String:                 # `rev` only counts updates sent to seats
+		var d: Dictionary = JSON.parse_string(_strip(st))
+		d.erase("rev")
+		return JSON.stringify(d)
+	check(no_rev.call(slow.table.state) == no_rev.call(plain.table.state), "a slow DM changes nothing but when the words arrive")
+	var rev_before := int(slow_seat.view.rev)
+	slow_fake.flush()
+	check(_said(slow.table.state) == said, "late lines are spoken in the order their beats happened, even when they arrive backwards")
+	check(int(slow_seat.view.rev) > rev_before and str(slow_seat.view.log[-1].text) == str(slow.table.state.log[-1].text), "late lines are sent on to the seats")
+
+
+func test_rnd_live_dm_falls_back_to_authored_lines() -> void:
+	var plain := Rig.new(42, true)
+	_solo_run(plain)
+	var want := _said(plain.table.state)
+	for mode in ["down", "cap", "junk"]:
+		var fake := FakeDM.new()
+		fake.mode = mode
+		var rig := _live_rig(42, fake)
+		_solo_run(rig)
+		check(rig.table.state.phase == "ended", "%s: the table still finishes" % mode)
+		check(_said(rig.table.state) == want, "%s: the authored lines cover every beat, word for word" % mode)
+		check(fake.bodies.size() == 1, "%s: after one bad answer the phone stops asking for a while (asked %d times)" % [mode, fake.bodies.size()])
+	# The rest ends: a cap answer rests longer than a dead line.
+	var clock := {"ms": 1000}
+	var fake2 := FakeDM.new()
+	fake2.mode = "cap"
+	var remote := Narrator.Remote.new()
+	remote.transport = fake2.ask
+	remote.now = func() -> int: return int(clock.ms)
+	var got := {"n": 0}
+	var ask := func(): remote.request("door", {"who": "Ann"}, "torch", func(lines: Array): got.n += lines.size())
+	ask.call()
+	clock.ms += remote.rest_error_ms + 1
+	ask.call()
+	check(fake2.bodies.size() == 1, "over the cap: still resting after the short rest")
+	clock.ms += remote.rest_cap_ms
+	fake2.mode = "live"
+	ask.call()
+	check(fake2.bodies.size() == 2 and remote.live == 1 and int(got.n) == 3, "after the long rest it asks again, and every beat got a line meanwhile")
+	fake2.mode = "down"
+	ask.call()
+	clock.ms += remote.rest_error_ms + 1
+	fake2.mode = "live"
+	ask.call()
+	check(fake2.bodies.size() == 4, "a dead line rests for the short rest only")
+	# A transport that answers twice is heard once.
+	var twice := Narrator.Remote.new()
+	twice.transport = func(_b: Dictionary, done: Callable):
+		done.call(200, {"lines": ["one"]})
+		done.call(200, {"lines": ["two"]})
+	var heard: Array = []
+	twice.request("door", {}, "torch", func(lines: Array): heard.append_array(lines))
+	check(heard == ["one"], "one beat, one answer")
+
+
+func test_rnd_live_dm_lines_are_cleaned_on_the_phone() -> void:
+	var R := Narrator.Remote
+	var ctx := {"who": "Ann", "target": "Bo2", "dmg": 4}
+	check(R.clean(["One.", "", "Two.", "Three."], ctx, 2) == ["One.", "Two."], "at most two lines")
+	check(R.clean(["One.", "Two.", "Three.", "Four."], ctx, 3).size() == 3, "three for the opening")
+	check(str(R.clean(["x".repeat(400)], ctx, 2)[0]).length() == Narrator.MAX_CHARS, "a long line is cut")
+	check(R.clean(["Ann hits Bo2 for 4.", "Bo2 loses 12 teeth."], ctx, 2) == ["Ann hits Bo2 for 4."], "a number the dice did not give is dropped; a name's own digit is fine")
+	check(R.clean(["You find 3 potions."], {"who": "Ann"}, 2).is_empty(), "no damage in the facts: no numbers at all")
+	check(R.clean(["It\treels\nback."], ctx, 2) == ["It reels back."], "control characters become spaces")
+	check(R.clean("not a list", ctx, 2).is_empty() and R.clean([7, null, {"a": 1}], ctx, 2).is_empty(), "odd shapes are ignored")
+
+
+func test_rnd_live_dm_is_sent_the_beat_and_nothing_private() -> void:
+	var fake := FakeDM.new()
+	var rig := _live_rig(7, fake)
+	_solo_run(rig)
+	var token := str(rig.table.seats.values()[0].token)
+	check(fake.bodies.size() > 5, "beats were sent (%d)" % fake.bodies.size())
+	for b in fake.bodies:
+		var keys: Array = b.keys()
+		keys.sort()
+		check(keys == ["beat", "ctx", "persona", "table"], "only beat, ctx, persona, table go out: %s" % str(keys))
+		for k in b.ctx:
+			check(k in ["who", "target", "dmg", "hands"], "ctx carries only plain facts, not %s" % k)
+		var text := JSON.stringify(b)
+		check(text.length() < 300, "a beat is tiny (%d chars)" % text.length())
+		check(not token in text and not "secret" in text and not "seed" in text, "no seat key, secret card or dice seed leaves the phone")
+		check(str(b.table) == str(rig.table.session), "the table's public code names the table")
+
+
+func test_rnd_human_dm_table_never_calls_the_live_dm() -> void:
+	var fake := FakeDM.new()
+	var rig := Rig.new(11)
+	var remote := Narrator.Remote.new()
+	remote.transport = fake.ask
+	rig.table.narrator.use(remote)
+	var dm: RefCounted = rig.join("dm", "Dee")
+	rig.join("player", "Ann")
+	rig.join("player", "Bo")
+	check(not bool(dm.view.get("live", true)), "a human DM's table does not show the robot as live")
+	dm.act({"t": "start"})
+	rig.play()
+	var hints := 0
+	for e in rig.table.state.log:
+		hints += 1 if str(e.kind) == "hint" else 0
+	check(rig.table.state.phase == "ended" and hints > 3, "the human DM still gets prompt cards (%d)" % hints)
+	check(fake.bodies.is_empty(), "prompt cards never cost a call to the server (%d sent)" % fake.bodies.size())
