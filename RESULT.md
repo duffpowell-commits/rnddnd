@@ -13,6 +13,29 @@ rules), **server tests** (node), **bot** (the autoplay run: real taps, real sock
 one build box), **browser** (a desktop browser on the build box), **device** (a real phone).
 **There is no device evidence. None.**
 
+## Z. Claude provider + $5 budget notices (Dec 21 2026, stacked PR into this branch)
+
+Duff, Dec 21 05:11 UTC: "plug the dnd game into your api for the 5 dollars a month budget", then
+"tell me if the budget is hit". Built on this branch's server, not a second one.
+
+- **Claude provider** `server/lib/providers.mjs` `claudeProvider`: official SDK (`server/package.json`,
+  pinned), model in `DM_MODEL` (default `claude-opus-5-5`; Sonnet 5.5 and Haiku 5.5 also priced),
+  per-model `max_tokens` (Opus 5.5 always thinks). Prices from the pricing page read Dec 21. Still
+  refused without `DM_SPEND_OK` and `DM_API_KEY`. Tests: `server/claude.test.mjs` (fake client).
+- **Spend report** `GET /v1/health` adds `model, percent, warn (80%), capped, resets_at`; `200`/`402`
+  narrate answers carry `budget`. Shape in `server/README.md`.
+- **On Cloudflare** `server/worker.mjs` + `server/wrangler.toml`: one Durable Object holds the
+  ledger. Run on workerd locally: `docs/proof/dm_worker_local_2026-12-21.txt`.
+- **Game**: `Narrator.Remote.on_budget` -> `Table.on_ai_budget` -> `view.ai`; lobby line
+  (`game.gd ai_budget_note`), one table line at 80% and one at the cap. The live server is only
+  reached from an exported build (`Net.url_for_build`): tests and the CI bot can't spend.
+- **Deploy** `.github/workflows/dm_server.yml`: tests + all mutations + bundle check on PRs; deploy
+  and one live encounter only by Run workflow, from main, after Duff's three repo secrets.
+- **Proof the tests bite**: `docs/proof/server_mutations_2026-12-21.txt` (42 caught),
+  `docs/proof/ai_budget_game_mutations_2026-12-21.txt` (6 caught).
+- **Not done yet**: no live call has been made (no key exists); the cost per session is an
+  estimate until the live encounter runs; `rnddnd/dm_server_url` stays empty until deploy.
+
 ## A. After the scope lock (Dec 21 2026)
 
 ### A1. The six pieces of slice 1

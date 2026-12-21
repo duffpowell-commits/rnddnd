@@ -14,6 +14,8 @@ const Bot = preload("res://scripts/rnd_bot.gd")
 const Narrator = preload("res://scripts/rnd_narrator.gd")
 const Election = preload("res://scripts/rnd_election.gd")
 const QR = preload("res://scripts/rnd_qr.gd")
+const Net = preload("res://scripts/rnd_net.gd")
+const Game = preload("res://scripts/game.gd")
 
 var n := 0
 var bad := 0
@@ -1022,3 +1024,53 @@ func test_rnd_human_dm_table_never_calls_the_live_dm() -> void:
 		hints += 1 if str(e.kind) == "hint" else 0
 	check(rig.table.state.phase == "ended" and hints > 3, "the human DM still gets prompt cards (%d)" % hints)
 	check(fake.bodies.is_empty(), "prompt cards never cost a call to the server (%d sent)" % fake.bodies.size())
+
+
+# ================================================================ Claude provider + $5 budget notices (Dec 21)
+
+func test_rnd_live_dm_only_from_an_exported_build() -> void:
+	# The editor, these tests and the CI autoplay bot run from source: they must never reach the live
+	# server (it spends Duff's $5), whatever the project setting says.
+	var live := "https://rnddnd-dm.example.workers.dev"
+	check(Net.url_for_build(live, false) == "", "from source: no live server, even with an address set")
+	check(Net.url_for_build(live + " ", true) == live, "an exported build with an https address goes live")
+	check(Net.url_for_build("http://plain.example", true) == "" and Net.url_for_build("", true) == "", "no https address: built-in lines")
+
+
+func test_rnd_server_budget_reaches_the_table() -> void:
+	var seen: Array = []
+	var remote := Narrator.Remote.new()
+	remote.on_budget = func(b: Dictionary): seen.append(b)
+	remote.transport = func(_b: Dictionary, done: Callable):
+		done.call(200, {"lines": ["Bone splinters."], "budget": {"percent": 81.0, "warn": true, "capped": false}})
+	remote.request("door", {"who": "Ann"}, "torch", func(_l: Array): pass)
+	var capped := Narrator.Remote.new()
+	capped.on_budget = func(b: Dictionary): seen.append(b)
+	capped.transport = func(_b: Dictionary, done: Callable):
+		done.call(402, {"error": "cap", "budget": {"percent": 100.0, "warn": true, "capped": true}})
+	var got := {"lines": []}
+	capped.request("door", {"who": "Ann"}, "torch", func(l: Array): got.lines = l)
+	check(seen.size() == 2 and bool(seen[0].warn) and bool(seen[1].capped), "the spend report on a line and on a cap refusal both reach the table")
+	check(not got.lines.is_empty(), "capped: the built-in line still speaks")
+
+
+func test_rnd_ai_budget_notices_are_said_once() -> void:
+	var rig := Rig.new(13, true)
+	var c: RefCounted = rig.join("player", "A")
+	var t: RefCounted = rig.table
+	var count := func(text: String) -> int:
+		var k := 0
+		for e in t.state.log:
+			if str(e.text) == text and str(e.vis) == "all":
+				k += 1
+		return k
+	t.on_ai_budget({"warn": false, "capped": false, "percent": 10.0})
+	check(int(count.call(Table.AI_WARN_LINE)) == 0 and Game.ai_budget_note(c.view.get("ai", {})) == "", "nothing said under 80%")
+	t.on_ai_budget({"warn": true, "capped": false, "percent": 81.0})
+	t.on_ai_budget({"warn": true, "capped": false, "percent": 85.0})
+	check(int(count.call(Table.AI_WARN_LINE)) == 1, "the 80% notice is said once")
+	check(Game.ai_budget_note(c.view.get("ai", {})).contains("85%"), "the seat's lobby shows the percent used")
+	t.on_ai_budget({"warn": true, "capped": true, "percent": 100.0, "resets_at": "2027-01-01T00:00:00.000Z"})
+	t.on_ai_budget({"warn": true, "capped": true, "percent": 100.0, "resets_at": "2027-01-01T00:00:00.000Z"})
+	check(int(count.call(Table.AI_CAPPED_LINE)) == 1, "the out-of-budget notice is said once")
+	check(bool(c.view.get("ai", {}).get("capped", false)) and Game.ai_budget_note(c.view.get("ai", {})).contains("2027-01-01"), "every seat learns the cap and when it resets")

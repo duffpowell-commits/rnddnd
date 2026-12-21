@@ -14,6 +14,8 @@
 // A ledger file that cannot be read or does not make sense locks the ledger: every reserve says no
 // until a person looks at it. It never quietly restarts from zero.
 // Run ONE server per ledger file. Two servers on two files would each allow the full cap.
+// On Cloudflare (server/worker.mjs) the ledger lives in ONE Durable Object's storage instead of a
+// file (`store`), and every call in the world goes through that one object.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -36,11 +38,14 @@ export class Ledger {
   /**
    * @param {object} o
    * @param {string|null} o.file  where the count is kept; null = memory only (tests, mock runs)
+   * @param {{read: () => (string|undefined), write: (text: string) => void}|null} [o.store]
+   *        keeps the count somewhere other than a file (a Durable Object); wins over `file`
    * @param {number} o.capMicro   already clamped by capFor()
    * @param {() => Date} [o.now]
    */
-  constructor({ file = null, capMicro = HARD_CAP_MICRO, now = () => new Date() } = {}) {
+  constructor({ file = null, store = null, capMicro = HARD_CAP_MICRO, now = () => new Date() } = {}) {
     this.file = file;
+    this.store = store;
     this.capMicro = Math.max(0, Math.min(HARD_CAP_MICRO, Math.floor(capMicro)));
     this.now = now;
     this.locked = "";
@@ -53,10 +58,23 @@ export class Ledger {
     this._load();
   }
 
+  _read() {
+    if (this.store) return this.store.read();
+    if (!this.file || !fs.existsSync(this.file)) return undefined;
+    return fs.readFileSync(this.file, "utf8");
+  }
+
   _load() {
-    if (!this.file || !fs.existsSync(this.file)) return;
+    let text;
     try {
-      const d = JSON.parse(fs.readFileSync(this.file, "utf8"));
+      text = this._read();
+    } catch (e) {
+      this.locked = "ledger store unreadable: " + e.message;
+      return;
+    }
+    if (text === undefined || text === null) return;
+    try {
+      const d = JSON.parse(text);
       const ok = typeof d.month === "string" && /^\d{4}-\d{2}$/.test(d.month) &&
         Number.isSafeInteger(d.spent) && d.spent >= 0 &&
         Number.isSafeInteger(d.held ?? 0) && (d.held ?? 0) >= 0;
@@ -79,11 +97,16 @@ export class Ledger {
   }
 
   _save() {
-    if (!this.file) return true;
+    if (!this.file && !this.store) return true;
     try {
+      const text = JSON.stringify({ month: this.month, spent: this.spent, held: this._held(), calls: this.calls, refused: this.refused });
+      if (this.store) {
+        this.store.write(text);
+        return true;
+      }
       const tmp = this.file + ".tmp";
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(tmp, JSON.stringify({ month: this.month, spent: this.spent, held: this._held(), calls: this.calls, refused: this.refused }));
+      fs.writeFileSync(tmp, text);
       fs.renameSync(tmp, this.file);
       return true;
     } catch (e) {

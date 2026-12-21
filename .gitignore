@@ -23,3 +23,9 @@ docs/renders/eyes/
 # The browser client the host phone serves to same-room guests: built by CI inside the Android
 # job (never committed), read at res://webclient/ by scripts/rnd_http.gd.
 webclient/
+
+# robot-DM server (server/): npm deps, wrangler output, local ledgers
+server/node_modules/
+server/dist/
+server/.wrangler/
+dm_ledger.json

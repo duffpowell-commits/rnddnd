@@ -188,6 +188,26 @@ func _speak() -> void:
 			changed.emit()
 
 
+const AI_WARN_LINE := "The AI DM has used 80% of this month's $5."
+const AI_CAPPED_LINE := "The AI DM is out of budget for the month. Built-in lines from here."
+
+## The DM server's spend report came back with a narration (Duff, Dec 21: "tell me if the budget is
+## hit"). Every screen may see it (no amounts, just how much of the month is used); each notice is
+## said to the table once. After the cap the built-in lines carry on by themselves.
+func on_ai_budget(b: Dictionary) -> void:
+	var was: Dictionary = state.get("ai", {})
+	var now := {"warn": bool(b.get("warn", false)), "capped": bool(b.get("capped", false)),
+		"percent": clampf(float(b.get("percent", 0.0)), 0.0, 100.0), "resets": str(b.get("resets_at", "")).left(10)}
+	state.ai = now
+	if now.capped and not bool(was.get("capped", false)):
+		Rules.say(state, "all", "sys", "dm", AI_CAPPED_LINE)
+	elif now.warn and not now.capped and not bool(was.get("warn", false)):
+		Rules.say(state, "all", "sys", "dm", AI_WARN_LINE)
+	if now.hash() != was.hash():
+		refresh()
+		changed.emit()
+
+
 ## True while the robot DM's lines come from the live server (shown in the lobby: it is the part
 ## of the game that costs money).
 func live_dm() -> bool:
@@ -219,6 +239,7 @@ func view_of(seat: String) -> Dictionary:
 	v["solo"] = solo
 	v["join"] = public if state.phase == "lobby" else {}
 	v["live"] = live_dm()
+	v["ai"] = state.get("ai", {}).duplicate()
 	return v
 
 

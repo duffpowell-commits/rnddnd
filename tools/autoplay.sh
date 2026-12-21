@@ -10,7 +10,7 @@ CLIP=$(mktemp -d)
 # Mock model with a PRETEND price ($0.34 a call under a $1 cap), so the bot sees two live answers
 # and then the cap. No key, no account, no money.
 command -v node >/dev/null || { echo "autoplay failed: node is needed for the robot-DM server checks"; exit 1; }
-node --test server/dm_server.test.mjs > dm_server_tests.log 2>&1 || { tail -40 dm_server_tests.log; echo "autoplay failed: robot-DM server tests"; exit 1; }
+node --test server/dm_server.test.mjs server/claude.test.mjs > dm_server_tests.log 2>&1 || { tail -40 dm_server_tests.log; echo "autoplay failed: robot-DM server tests"; exit 1; }
 echo "DM SERVER TESTS PASS ($(sed -n 's/^# pass //p' dm_server_tests.log) tests)"
 DM_PORT=$((20000 + $$ % 20000))
 DM_DIR=$(mktemp -d)

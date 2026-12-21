@@ -6,7 +6,7 @@ Last line: SERVER MUTATIONS ALL CAUGHT (N)  or  SERVER MUTATIONS NOT CAUGHT: k.
 Never run it with unsaved edits: it rewrites each file and restores it from memory."""
 import os, re, subprocess, sys
 R = os.path.dirname(os.path.abspath(__file__))
-L, P, V, S = "lib/ledger.mjs", "lib/prompt.mjs", "lib/providers.mjs", "dm_server.mjs"
+L, P, V, S, W = "lib/ledger.mjs", "lib/prompt.mjs", "lib/providers.mjs", "dm_server.mjs", "worker.mjs"
 MUTS = [
  ("the hard cap is raised in code", L, "export const HARD_CAP_MICRO = 5_000_000;", "export const HARD_CAP_MICRO = 50_000_000;"),
  ("a setting can raise the cap", L, "  return Math.min(HARD_CAP_MICRO, Math.floor(n * 1_000_000));", "  return Math.floor(n * 1_000_000);"),
@@ -35,13 +35,26 @@ MUTS = [
  ("long lines are not cut", P, "    out.push(line.slice(0, MAX_CHARS));", "    out.push(line);"),
  ("the opening gets two lines, not three", P, '  const lines = req.beat === "opening" ? 3 : MAX_LINES;', "  const lines = MAX_LINES;"),
  ("an unbuilt provider name is accepted", V, "  if (!Object.hasOwn(REGISTRY, name)) {", "  if (false) {"),
- ("the worst-case price is a guess, not a bound", V, '  const inTokens = Buffer.byteLength(system, "utf8") + Buffer.byteLength(user, "utf8") + 64;', "  const inTokens = Math.ceil((system.length + user.length) / 4);"),
+ ("the worst-case price is a guess, not a bound", V, "  const inTokens = bytes(system) + bytes(user) + 64;", "  const inTokens = Math.ceil((system.length + user.length) / 4);"),
+ # Claude provider + budget report (Dec 21)
+ ("a paid provider starts without Duff's spend OK", V, '  if (p.paid && env.DM_SPEND_OK !== "duff-approved-spend") {', "  if (false) {"),
+ ("claude starts without a key", V, '  if (key === "") throw new Error', "  if (false) throw new Error"),
+ ("Opus is charged Haiku's output price", V, "    price: { in: 4_000_000, out: 20_000_000 }", "    price: { in: 4_000_000, out: 500_000 }"),
+ ("Haiku's thinking is left on", V, '    params: { thinking: { type: "disabled" }, output_config: { effort: "low" } },', '    params: { output_config: { effort: "low" } },'),
+ ("cache reads are free", V, "Math.ceil(n(u.cache_read_input_tokens) * m.cache.read / m.price.in)", "0"),
+ ("a refusal's text is passed on", V, '      const text = r?.stop_reason === "refusal" ? "" :', "      const text = false ? \"\" :"),
+ ("the hold ignores Opus's bigger max_tokens", S, "  const maxTokens = provider.max_tokens ?? MAX_TOKENS;", "  const maxTokens = MAX_TOKENS;"),
+ ("the 80% warning never comes", S, "      warn: capMicro === 0 || usedMicro >= capMicro * WARN_AT,", "      warn: false,"),
+ ("capped only after a refusal", S, '      capped: s.locked !== "" || usedMicro + typicalMicro > capMicro,', '      capped: s.locked !== "",'),
+ ("the cap refusal does not carry the budget", S, '      return [402, { error: "cap", ...publicStatus(), budget: budget() }];', '      return [402, { error: "cap", ...publicStatus() }];'),
+ ("the Cloudflare path has no body limit", S, "  if (raw.length > MAX_BODY) return send(413, { error: \"too_big\" });", ""),
+ ("a store that can't be read starts from zero", L, '      this.locked = "ledger store unreadable: " + e.message;', ""),
  ("the pretend price is not charged to the ledger", V, "    return { ...r, input_tokens: 0, output_tokens: args.max_tokens };", "    return { ...r, input_tokens: 0, output_tokens: 0 };"),
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]
 def run():
     try:
-        out = subprocess.run(["node", "--test", os.path.join(R, "dm_server.test.mjs")], capture_output=True, text=True, timeout=120).stdout
+        out = subprocess.run(["node", "--test", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "claude.test.mjs")], capture_output=True, text=True, timeout=120).stdout
     except subprocess.TimeoutExpired:
         return ["(test run hung: counts as red)"]
     fails = [l[len("not ok "):].strip() for l in out.splitlines() if l.startswith("not ok ")]

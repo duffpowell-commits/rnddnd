@@ -1,0 +1,27 @@
+# rnddnd's robot-DM server on Cloudflare Workers (free plan). Deployed only by
+# .github/workflows/dm_server.yml (Actions -> dm-server -> Run workflow), never by hand.
+name = "rnddnd-dm"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[vars]
+DM_PROVIDER = "claude"
+# claude-opus-5-5 (default), claude-sonnet-5-5 or claude-haiku-5-5. Duff picks; see README "Which model".
+DM_MODEL = "claude-opus-5-5"
+# Can only LOWER the hard $5 in lib/ledger.mjs.
+DM_CAP_USD = "5"
+# Duff, Dec 21 2026 05:11 UTC, main chat: "plug the dnd game into your api for the 5 dollars a month budget".
+DM_SPEND_OK = "duff-approved-spend"
+
+[[durable_objects.bindings]]
+name = "DM_LEDGER"
+class_name = "DmLedger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DmLedger"]
+
+[observability]
+enabled = true

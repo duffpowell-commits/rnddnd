@@ -465,6 +465,11 @@ func _lobby(bottom: VBoxContainer) -> void:
 			var live := UI.label("LIVE NARRATION  (*)  built-in lines if it drops", 16, UI.key("info"))
 			live.name = "LiveDM"
 			box.add_child(live)
+		var note := ai_budget_note(view.get("ai", {}))
+		if note != "":
+			var n := UI.label(note, 16, UI.key("warn"))
+			n.name = "AiBudget"
+			box.add_child(n)
 	if hosting or role() == "dm" or bool(view.get("solo", false)):
 		var go := UI.lit(UI.button("START", func(): _net.client.act({"t": "start"}), 88))
 		go.name = "Start"
@@ -712,6 +717,16 @@ func _dm_tools() -> void:
 
 
 # ---------------------------------------------------------------- live text
+
+## The lobby line about the AI DM's monthly $5: "" until the month is 80% used.
+static func ai_budget_note(ai: Dictionary) -> String:
+	if bool(ai.get("capped", false)):
+		var r := str(ai.get("resets", ""))
+		return "AI DM budget used up this month%s. Built-in lines tonight." % ((" (back " + r + ")") if r != "" else "")
+	if bool(ai.get("warn", false)):
+		return "AI DM: %d%% of this month's $5 used." % int(float(ai.get("percent", 80)))
+	return ""
+
 
 func _refresh() -> void:
 	if banner == null or view.is_empty():

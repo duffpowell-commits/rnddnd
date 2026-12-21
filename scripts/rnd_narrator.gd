@@ -54,6 +54,7 @@ class Remote extends RefCounted:
 	var table := ""
 	var rest_cap_ms := 600000                  # the server said "cap reached": do not ask again for a while
 	var rest_error_ms := 30000                 # the server did not answer: stop adding a wait to every beat
+	var on_budget: Callable                    # gets the server's `budget` {percent, warn, capped, resets_at}
 	var asked := 0
 	var live := 0                              # beats the server answered
 	var fell_back := 0                         # beats the authored lines covered
@@ -110,6 +111,8 @@ class Remote extends RefCounted:
 			if once.done:
 				return
 			once.done = true
+			if answer.get("budget") is Dictionary and on_budget.is_valid():
+				on_budget.call(answer.budget)
 			var lines: Array = []
 			if code == 200:
 				lines = clean(answer.get("lines", []), ctx, 3 if beat == "opening" else MAX_LINES)

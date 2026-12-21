@@ -278,18 +278,24 @@ test("the pretend-priced mock trips the cap through the whole server, and still 
   }
 });
 
-test("only mock providers exist, and a paid one would need Duff's OK", () => {
+test("the mocks are free; claude is the one paid provider and needs Duff's OK and a key", () => {
   assert.equal(load({}).name, "mock");
   assert.equal(load({ DM_PROVIDER: "mock" }).paid, false);
   assert.equal(load({ DM_PROVIDER: "mock-metered" }).paid, false);
-  assert.throws(() => load({ DM_PROVIDER: "anthropic" }), /not picked a live provider/);
-  assert.throws(() => load({ DM_PROVIDER: "__proto__" }), /not picked a live provider/);
+  assert.throws(() => load({ DM_PROVIDER: "anthropic" }), /No "anthropic" provider is built/);
+  assert.throws(() => load({ DM_PROVIDER: "__proto__" }), /provider is built/);
+  assert.throws(() => load({ DM_PROVIDER: "claude", DM_API_KEY: "k" }), /costs money/, "no spend OK, no start, even with a key");
+  assert.throws(() => load({ DM_PROVIDER: "claude", DM_SPEND_OK: "duff-approved-spend" }), /needs DM_API_KEY/);
+  assert.throws(() => load({ DM_PROVIDER: "claude", DM_SPEND_OK: "yes", DM_API_KEY: "k" }), /costs money/);
+  const c = load({ DM_PROVIDER: "claude", DM_SPEND_OK: "duff-approved-spend", DM_API_KEY: "k" });
+  assert.equal(c.paid, true);
+  assert.equal(c.model, "claude-opus-5-5");
 });
 
 test("the server will not start on a provider that is not built", () => {
   const r = spawnSync(process.execPath, [path.join(HERE, "dm_server.mjs")], { env: { ...process.env, DM_PROVIDER: "openai", PORT: "0" }, encoding: "utf8", timeout: 10000 });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /only "mock" exists/);
+  assert.match(r.stderr, /No "openai" provider is built/);
 });
 
 test("a table that asks too fast is told to slow down before any money is held", async () => {

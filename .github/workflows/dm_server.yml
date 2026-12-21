@@ -1,0 +1,116 @@
+name: dm-server
+
+# rnddnd's robot-DM server (server/). Every PR/push that touches it: its tests and a Cloudflare
+# bundle check (no account needed). Deploying is manual only: Actions -> dm-server -> Run workflow,
+# tick "deploy". It needs three repo secrets Duff adds himself from his phone (server/README.md):
+#   ANTHROPIC_API_KEY      his Claude Console key; copied into the Worker's own secret DM_API_KEY
+#   CLOUDFLARE_API_TOKEN   "Edit Cloudflare Workers" token
+#   CLOUDFLARE_ACCOUNT_ID
+# The key goes from the GitHub secret straight into the Worker's secret: never printed, committed,
+# or put in the game.
+on:
+  pull_request:
+    paths: ["server/**", ".github/workflows/dm_server.yml"]
+  push:
+    branches: [main]
+    paths: ["server/**", ".github/workflows/dm_server.yml"]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy the robot-DM server to Cloudflare"
+        type: boolean
+        default: false
+      encounter:
+        description: "Then play one encounter against it (spends a few cents of the $5)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dm-server-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Server tests (ledger, cap, prompt, Claude provider with a fake client; no network, no money)
+        run: npm test
+      - name: Every guard bites (breaks each one on purpose; all must go red)
+        run: python3 mutation_check.py
+      - name: Cloudflare bundle check (dry run, nothing deployed)
+        run: npx wrangler deploy --dry-run --outdir dist
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: server
+      - name: Secrets present? (names only, never values)
+        env:
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          echo "ANTHROPIC_API_KEY set: $HAS_KEY"
+          echo "CLOUDFLARE_API_TOKEN set: $HAS_CF"
+          echo "CLOUDFLARE_ACCOUNT_ID set: $HAS_ACCT"
+          [ "$HAS_KEY" = true ] && [ "$HAS_CF" = true ] && [ "$HAS_ACCT" = true ] || { echo "::error::add the missing repo secret(s) first (server/README.md)"; exit 1; }
+      - name: Deploy the Worker and set its key
+        id: wrangler
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: server
+          wranglerVersion: "4.176.0"
+          secrets: |
+            DM_API_KEY
+        env:
+          DM_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      - name: Read back the spend report (no Claude call, costs nothing)
+        env:
+          URL: ${{ steps.wrangler.outputs.deployment-url }}
+        run: |
+          echo "Robot-DM server: $URL"
+          sleep 5
+          HEALTH=$(curl -fsS "$URL/v1/health")
+          echo "$HEALTH"
+          {
+            echo "### rnddnd robot-DM server deployed"
+            echo ""
+            echo "Address: \`$URL\`"
+            echo ""
+            echo "Spend report (\`/v1/health\`): \`$HEALTH\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: One live encounter (only when ticked; spends a few cents)
+        if: inputs.encounter
+        working-directory: server
+        env:
+          URL: ${{ steps.wrangler.outputs.deployment-url }}
+        run: |
+          node tools/encounter.mjs "$URL" torch | tee encounter.txt
+          { echo ""; echo "### One live encounter"; echo '```'; cat encounter.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

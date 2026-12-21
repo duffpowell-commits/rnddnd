@@ -4,25 +4,33 @@ The small server from the slice-1 scope lock (Duff, Dec 20 2026): **the AI key n
 phone, so a server holds it and enforces a hard $5-a-month cap.** AI only narrates. Rules and dice
 stay in the game (`scripts/rnd_rules.gd`).
 
-**Today it spends nothing.** No live provider is picked and no paid account exists, so the only
-providers are mocks. It is not deployed anywhere. The game ships with no server address set
-(`rnddnd/dm_server_url` is empty), so a phone never calls out and the robot DM uses its built-in
-lines. Nothing here needs Duff's OK until a real provider goes in.
+**Provider: Claude** (Duff, Dec 21 2026: "plug the dnd game into your api for the 5 dollars a
+month budget"). `DM_PROVIDER=claude` narrates through the official Anthropic SDK; the mocks stay for
+tests and local runs. It runs on Cloudflare Workers (free plan) as `worker.mjs`, deployed by
+`.github/workflows/dm_server.yml` once Duff's key is in (steps below).
+
+**Today it spends nothing.** Nothing is deployed, no key exists yet, and the game ships with no
+server address (`rnddnd/dm_server_url` is empty). Even with an address set, only an exported build
+(the APK, the web build) calls the server: the editor, the rule tests and the CI autoplay bot run
+from source and never do (`Net.url_for_build`).
 
 ## Run it
 
 ```sh
 node server/dm_server.mjs            # mock provider, port 8787, ledger in ./dm_ledger.json
-node --test server/dm_server.test.mjs   # 21 tests, no network, no money
-python3 server/mutation_check.py     # breaks each guard on purpose; every one must go red
+node --test server/dm_server.test.mjs server/claude.test.mjs   # 30 tests, no network, no money
+python3 server/mutation_check.py     # breaks each of 42 guards on purpose; every one must go red
+(cd server && npm ci && npx wrangler deploy --dry-run --outdir dist)   # Cloudflare bundle check
 ```
 
-No dependencies. Node 20 or newer.
+The mocks and the tests need no install (Node 20 or newer). The Claude provider and the Cloudflare
+copy use `server/package.json` (the official Anthropic SDK and wrangler, versions pinned).
 
 | Setting | Default | What it does |
 |---|---|---|
 | `PORT`, `HOST` | `8787`, `0.0.0.0` | where it listens |
-| `DM_PROVIDER` | `mock` | `mock` (free), or `mock-metered` (a PRETEND price, to watch the cap trip). Anything else refuses to start |
+| `DM_PROVIDER` | `mock` | `mock` (free), `mock-metered` (a PRETEND price, to watch the cap trip), or `claude` (paid). Anything else refuses to start |
+| `DM_MODEL` | `claude-opus-5-5` | for `claude`: `claude-opus-5-5`, `claude-sonnet-5-5` or `claude-haiku-5-5` (prices in `lib/providers.mjs`) |
 | `DM_CAP_USD` | `5` | monthly cap. Can only LOWER the cap; `50` still means `5` |
 | `DM_LEDGER` | `dm_ledger.json` | where the month's count is kept |
 | `DM_TABLE_PASS` | none | optional shared word the host phone must send |
@@ -43,7 +51,20 @@ No dependencies. Node 20 or newer.
   `429` slow down, `502` provider failed. On anything but 200 the phone uses its built-in line and
   stops asking for a while (30 s after a failure, 10 min after `402`).
 
-`GET /v1/health` reports provider, month, cap, spent, remaining, calls answered and refused.
+`GET /v1/health` is the read-only spend report (no key, no Claude call, safe to check daily):
+
+```json
+{"ok": true, "provider": "claude", "model": "claude-opus-5-5", "paid": true, "month": "2026-12",
+ "cap_usd": 5, "spent_usd": 0.0123, "remaining_usd": 4.9877, "percent": 0.2, "warn": false,
+ "capped": false, "resets_at": "2027-01-01T00:00:00.000Z", "calls": 14, "refused": 0, "locked": false}
+```
+
+`warn` turns true at 80% of the cap. `capped` is true when one more typical call can't fit (or the
+ledger is locked). `200` and `402` answers to `/v1/narrate` carry the same four facts as `budget`
+(`percent`, `warn`, `capped`, `resets_at`), so the host phone can tell the table: a line in the
+lobby under the robot DM's name, and one line to everyone the first time the month passes 80% and
+the first time it is capped (`scripts/rnd_table.gd` `on_ai_budget`). Without a key the Cloudflare
+copy answers health with `ok: false` and the reason, and every narrate with `503`.
 
 ## How the cap holds (`lib/ledger.mjs`)
 
@@ -68,15 +89,49 @@ Limits a reviewer should know:
   if they find the address. `DM_TABLE_PASS` and the rate limits (40 calls a minute per table, 240
   overall) slow that down. Worst case is still $5.
 
-## Adding the real provider (later, on Duff's OK)
+## Which model
 
-1. Duff picks the provider and who holds the paid account, and says spending may start.
-2. Add one entry to `REGISTRY` in `lib/providers.mjs` with `paid: true`, the real `price` per
-   million tokens, and `complete()` that calls the API with `DM_API_KEY` and returns
-   `{text, input_tokens, output_tokens}` from the provider's own usage numbers.
-3. Tests for it run against a recorded answer, never the live API.
-4. Deploy one copy, with `DM_SPEND_OK=duff-approved-spend` and the key set as a secret by Duff.
-   Then set `rnddnd/dm_server_url` in the game to its https address.
+`DM_MODEL` in `wrangler.toml`. Default `claude-opus-5-5`. Rough cost per 30-line session (an
+estimate from prompt size, not measured; the live encounter measures it):
+
+| Model | About per session | Sessions per $5 |
+|---|---|---|
+| `claude-opus-5-5` (default) | $0.10-0.20 | 25-50 |
+| `claude-sonnet-5-5` | about $0.04 | about 125 |
+| `claude-haiku-5-5` | about $0.002 | over 2,000 |
+
+Changing it is that one line and a redeploy. Each model's request settings (thinking, effort,
+`max_tokens`) are in `CLAUDE_MODELS` in `lib/providers.mjs`.
+
+## On Cloudflare
+
+`worker.mjs` wraps the same `createCore` as `dm_server.mjs`. The ledger lives in ONE Durable Object
+(SQLite-backed, its synchronous storage), so every call in the world goes through one count, one
+at a time. Checked on Cloudflare's own engine locally (`npx wrangler dev`): mock answers, the cap
+tripping at $5 with pretend prices, and the no-key answer
+(`docs/proof/dm_worker_local_2026-12-21.txt`).
+
+## Duff's phone steps (one time)
+
+Nothing here goes in a chat. The key goes from the Claude Console straight into a GitHub secret.
+
+1. **Claude Console account** (separate from claude.ai): open platform.claude.com in your phone
+   browser and sign up. If your Claude plan includes monthly API credits, claim those; otherwise
+   Billing (platform.claude.com/spending/billing) takes a $5 minimum credit purchase. That spend is
+   yours to make.
+2. **Spend limit, the second guard**: Spend limits (platform.claude.com/spending/spend-limits) ->
+   Set limit -> $5. If this server's count were ever wrong, Claude stops the spending anyway.
+3. **API key**: API keys -> Create key, name it `rnddnd-dm`, copy it. It's shown once.
+4. **Cloudflare token**: dash.cloudflare.com -> My Profile -> API Tokens -> Create Token ->
+   "Edit Cloudflare Workers" template -> your account -> Create. Copy it. Your Account ID is on
+   the Workers & Pages overview page.
+5. **GitHub secrets**: github.com/duffpowell-commits/rnddnd -> Settings -> Secrets and variables
+   -> Actions -> New repository secret, three times: `ANTHROPIC_API_KEY`, `CLOUDFLARE_API_TOKEN`,
+   `CLOUDFLARE_ACCOUNT_ID`. Paste each straight from where you copied it.
+6. Say "keys are in". Once this is on main, Actions -> dm-server -> Run workflow (tick deploy,
+   then encounter) puts the server up, plays one encounter and reports the measured cost. Then
+   `rnddnd/dm_server_url` in `project.godot` gets the server's https address and the next APK
+   narrates live.
 
 Slice 2 (remote play) needs a server too. This one is shaped for that (one small HTTP service,
 table ids, per-table limits) but does nothing for remote play yet.

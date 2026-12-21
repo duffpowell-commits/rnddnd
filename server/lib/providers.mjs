@@ -4,10 +4,10 @@
 //   price           {in, out} micro-dollars per million tokens (0 for the mock)
 //   async complete({system, user, max_tokens, timeout_ms}) -> {text, input_tokens, output_tokens}
 //
-// DECLARED PLACEHOLDER: the only providers that exist are mocks. Duff has not picked a live
-// provider or a paid account (scope lock, Dec 20 2026), so no code here can spend anything.
-// When he picks one, it is added to REGISTRY with paid: true, and load() will still refuse to
-// start it unless DM_SPEND_OK says, in his words, that spending is approved.
+// Providers: two free mocks, and "claude" (Duff, Dec 21 2026: "plug the dnd game into your api for
+// the 5 dollars a month budget"). claude is paid: load() still refuses to start it unless
+// DM_SPEND_OK says spending is approved and DM_API_KEY holds the key (a secret Duff sets; never in
+// the repo, never logged, never sent back).
 
 const MOCK_LINES = {
   enabler: "The cellar grins back at you. Go on, then.",
@@ -50,15 +50,81 @@ export function meteredMockProvider(env = {}) {
   return p;
 }
 
-const REGISTRY = { mock: mockProvider, "mock-metered": meteredMockProvider };
+// Claude models the robot DM may use. Prices are micro-dollars per million tokens, from
+// platform.claude.com/docs/en/about-claude/pricing (read Dec 21, 2026): they are what the ledger
+// charges itself, so a wrong price here is a wrong cap. Haiku 5.5's prices hold for prompts up to
+// 100,000 tokens; a narration prompt is a few hundred. `max_tokens` is per model because Opus 5.5
+// always thinks and its thinking counts toward max_tokens.
+export const CLAUDE_MODELS = {
+  "claude-opus-5-5": {
+    price: { in: 4_000_000, out: 20_000_000 }, cache: { write: 5_000_000, read: 200_000 },
+    max_tokens: 1024,
+    params: { output_config: { effort: "low" } },               // thinking can't be turned off on Opus 5.5
+  },
+  "claude-sonnet-5-5": {
+    price: { in: 2_000_000, out: 10_000_000 }, cache: { write: 2_500_000, read: 100_000 },
+    max_tokens: 120,
+    params: { thinking: { type: "between_tools" }, output_config: { effort: "low" } },   // no tools = no thinking
+  },
+  "claude-haiku-5-5": {
+    price: { in: 100_000, out: 500_000 }, cache: { write: 125_000, read: 10_000 },
+    max_tokens: 120,
+    params: { thinking: { type: "disabled" }, output_config: { effort: "low" } },
+  },
+};
+export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
 
-/** The provider named by the settings. Throws with a plain sentence when it cannot be used. */
-export function load(env = process.env) {
+/**
+ * Narration on Claude through the official SDK. `makeClient` is for tests (a fake with
+ * messages.create); the real client is only built on the first call, so the mocks and the tests
+ * need no npm install.
+ */
+export function claudeProvider(env = {}, makeClient = null) {
+  const model = String(env.DM_MODEL || DEFAULT_CLAUDE_MODEL);
+  if (!Object.hasOwn(CLAUDE_MODELS, model)) throw new Error(`DM_MODEL "${model}" is not one of: ${Object.keys(CLAUDE_MODELS).join(", ")}.`);
+  const key = String(env.DM_API_KEY ?? "");
+  if (key === "") throw new Error(`"claude" needs DM_API_KEY. Duff sets it as a secret (server/README.md).`);
+  const m = CLAUDE_MODELS[model];
+  let client = makeClient ? makeClient(key) : null;
+  return {
+    name: "claude",
+    model,
+    paid: true,
+    price: m.price,
+    max_tokens: m.max_tokens,
+    calls: 0,
+    async complete({ system, user, max_tokens, timeout_ms }) {
+      if (client === null) {
+        const { default: Anthropic } = await import("@anthropic-ai/sdk");
+        client = new Anthropic({ apiKey: key, maxRetries: 0, timeout: timeout_ms ?? 6000 });
+      }
+      this.calls += 1;
+      const r = await client.messages.create({
+        model, max_tokens, system, messages: [{ role: "user", content: user }], ...m.params,
+      });
+      const u = r?.usage ?? {};
+      // Cache tokens are not used (prompts are too small to cache); if any ever show up they are
+      // charged at the higher of their rates, folded into input tokens at the input price.
+      const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+      const input_tokens = Number.isFinite(u.input_tokens)
+        ? u.input_tokens + Math.ceil(n(u.cache_creation_input_tokens) * m.cache.write / m.price.in) + Math.ceil(n(u.cache_read_input_tokens) * m.cache.read / m.price.in)
+        : NaN;
+      const text = r?.stop_reason === "refusal" ? "" : (r?.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+      return { text, input_tokens, output_tokens: Number.isFinite(u.output_tokens) ? u.output_tokens : NaN };
+    },
+  };
+}
+
+const REGISTRY = { mock: mockProvider, "mock-metered": meteredMockProvider, claude: claudeProvider };
+
+/** The provider named by the settings. Throws with a plain sentence when it cannot be used.
+ *  `makeClient` reaches the claude provider only (tests hand it a fake Claude client). */
+export function load(env = process.env, { makeClient = null } = {}) {
   const name = String(env.DM_PROVIDER ?? "mock");
   if (!Object.hasOwn(REGISTRY, name)) {
-    throw new Error(`No "${name}" provider is built. Duff has not picked a live provider yet; only "mock" exists.`);
+    throw new Error(`No "${name}" provider is built. Choose "mock", "mock-metered" or "claude".`);
   }
-  const p = REGISTRY[name](env);
+  const p = REGISTRY[name](env, makeClient);
   if (p.paid && env.DM_SPEND_OK !== "duff-approved-spend") {
     throw new Error(`"${name}" costs money. It stays off until Duff approves spending (DM_SPEND_OK).`);
   }
@@ -70,7 +136,8 @@ export function load(env = process.env) {
  * length (plus a pad for message framing) is a true upper bound on input tokens.
  */
 export function worstCaseMicro(provider, system, user, maxTokens) {
-  const inTokens = Buffer.byteLength(system, "utf8") + Buffer.byteLength(user, "utf8") + 64;
+  const bytes = (t) => new TextEncoder().encode(t).length;
+  const inTokens = bytes(system) + bytes(user) + 64;
   return Math.ceil((inTokens * provider.price.in + maxTokens * provider.price.out) / 1_000_000);
 }
 
