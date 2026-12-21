@@ -30,7 +30,7 @@ func _ready() -> void:
 
 
 func _on_setting(key: String) -> void:
-	if key in ["text_size", "high_contrast"]:
+	if key in ["text_size", "high_contrast", "low_graphics"]:
 		_build()
 
 
@@ -40,14 +40,19 @@ func _build() -> void:
 			c.queue_free()
 	theme = UI.theme()
 	# Behind the menu: the cellar itself, torches burning, seen from where the heroes will stand.
-	if not has_node("Backdrop"):
+	# Not on LOW graphics (slow phones, software rendering): there the menu stays light and quick.
+	var low: bool = get_node("/root/Settings").get_value("low_graphics")
+	if low and has_node("Backdrop"):
+		get_node("Backdrop").queue_free()
+		get_node("Backdrop").name = "BackdropGone"
+	if not low and not has_node("Backdrop"):
 		var room: Node3D = RoomView.new()
 		room.name = "Backdrop"
 		room.mode = "show"
 		add_child(room)
 		move_child(room, 0)
 	var bg := ColorRect.new()                                      # a scrim so the menu reads over the room
-	bg.color = Color(UI.BG, 1.0 if UI.contrast() else 0.28)
+	bg.color = Color(UI.BG, 1.0 if UI.contrast() or low else 0.28)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)

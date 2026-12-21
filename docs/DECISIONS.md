@@ -181,3 +181,45 @@ Open questions for Duff are in RESULT.md, not here.
 - **Browser client goes into the APK in CI** (Duff, Dec 20 1:10 PM CT). One step + one fail-closed
   check in the Android job. Unproven until the first signed build.
 
+## 2026-12-21 slice 1 after the scope lock (Claude, builder; Duff's lock Dec 20 10:07 PM CT)
+
+Scope: Google Doc "rnddnd, Duet Interview #4" with the lock line. Built on top of the reviewed head
+`7e865b6` (PR #1), not from zero: the card said "build slice 1", the work already there was slice 1,
+and Codex had passed that head. Branch `duff/wizardly-fermat-6uzgn0`.
+
+- **The robot DM's server is a small Node service with no dependencies** (`server/`). Why Node and
+  not GDScript: it is not the game; it runs on a host, not a phone, and the studio already runs Node
+  (AI-nexus). Why no framework: the cap logic has to be read and trusted, and it is 150 lines.
+- **The phone sends a beat's name, never a prompt.** The server builds the prompt. Why: the scope
+  says AI only narrates; if the phone could send a prompt, the endpoint would be a free model for
+  anyone who found it, and a player's name could steer it.
+- **The cap is held before the call, not counted after.** Each call first reserves the most it can
+  cost; a call that could pass the cap is refused without calling the provider. Failed calls and
+  unreadable costs are charged in full; a ledger that cannot be read locks spending. Why: "hard
+  cap" has to hold when things go wrong, and those are the ways it goes wrong.
+- **$5 is a constant in code; a setting can only lower it.** Why: a typo in a setting must not be
+  able to raise Duff's cap.
+- **Only mock providers exist, and no server address is set in the game.** Why: provider and paid
+  account are not picked (not part of the lock). Nothing can spend. `mock-metered` has a pretend
+  price so the bot can watch the cap trip through the real server on every run.
+- **Late lines are spoken in beat order and change nothing.** A live line can arrive after the
+  rules have moved on. The table keeps a queue; a line is only ever text. Tested with every answer
+  arriving after the game is over, backwards.
+- **A human DM's prompt cards never call the server.** Why: "robot advice for a human DM" is a
+  maybe in QUEUE IDEAS, not in the lock, and it would spend money at a table with no robot DM.
+- **First person shows your weapon and off-hand item, not hands.** The hero's own sword/axe/knife/
+  staff mesh is lifted out of the KayKit model; the grip runs off the bottom of the view. Tried
+  first: the hero's own skinned arms as a view model. They are mitten-shaped pauldrons up close and
+  looked wrong, so they are not used. No glove model was brought over from Lethemoor: that art
+  belongs to Lethemoor and new art comes through Foxboard.
+- **The room is drawn above a solid control deck** (off-axis camera). Why: Lethemoor frames the view
+  above its controls; with the old see-through buttons the hands sat behind them. The engine's
+  `project_ray_normal` ignores the off-axis shift, so taps use `ray_through()`; the bot checks a tap
+  reads back as the tile it is drawn on (`TAP AIM PASS`).
+- **Fonts: Cinzel and IM Fell English** (OFL), the same files Lethemoor ships, renamed to the asset
+  contract. Why: the brief is "Lethemoor style". Duff has not been shown this as a font choice.
+- **Stone is matte** (`_matte`): the pack ships every material half-glossy, which reads as plastic
+  under a torch. Changed at load, in memory; the GLBs are still byte-for-byte the pack's.
+- **LOW graphics keeps the title plain and drops dust and sparks.** Why: the web build's first
+  frames run on software rendering in CI and on weak phones; the menu must come up fast there.
+

@@ -19,10 +19,13 @@ kaylousberg.com. Licence: CC0 (LICENSE.txt inside each zip). Textures stay embed
 
 | Files | Zip | Licence |
 |---|---|---|
-| `kaykit/rnddnd_dungeon_*_v1.glb` (26 pieces: floor, walls, doorway, pillars, torch, chest, stairs, props) | KayKit-Dungeon-Remastered-1.0.zip | CC0 |
+| `kaykit/rnddnd_dungeon_*_v1.glb` (33 pieces: floor, walls, doorway, pillars, torches, candle, key, chest, stairs, props) | KayKit-Dungeon-Remastered-1.0.zip | CC0 |
 | `kaykit/rnddnd_hero_{knight,mage,rogue,barbarian}_v1.glb` (model + its own clips) | KayKit-Character-Pack-Adventures-1.0.zip | CC0 |
 | `kaykit/rnddnd_monster_skeleton_{minion,warrior}_v1.glb` (model + its own clips) | KayKit-Character-Pack-Skeletons-1.0.zip | CC0 |
 
 These characters use KayKit's own rig and clips, not the shared UAL mannequin (`Character3D`):
 see docs/DECISIONS.md, Dec 20 2026.
 
+Dec 21: 7 more dungeon pieces unpacked (lit torch, key, lit candle, large rubble, shield banner,
+hanging keyring, stacked boxes). The first-person weapons are not separate files: they are meshes
+inside the hero GLBs above (`1H_Sword`, `1H_Axe`, `Knife`, `2H_Staff`, `Knife_Offhand`).

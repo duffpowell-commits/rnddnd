@@ -2,15 +2,16 @@
 Work only on NOW. New asks go under IDEAS with a date until Duff swaps them into NOW.
 
 ## NOW
-- Slice 1, first gate (Vig, Dec 20 2026): one playable room, 2 players + a human DM on real phones,
-  the same room solo offline, Android hotspot host with Android + iPhone guests joining and
-  rejoining. Build is in draft PR `claude/rnddnd-slice1`; the real-phone half is Duff's hands.
-  What is proven and what is not: RESULT.md.
+- Slice 1, scope locked by Duff Dec 20 2026 10:07 PM CT (Duet interview #4): two phones join by QR
+  and see the same room; turns pass and the off-turn phone spectates; the AI DM runs one encounter;
+  a player can be the DM; the TV shows the DM screen and map; one first-person fight, Lethemoor
+  style. Build is on `duff/wizardly-fermat-6uzgn0` (on top of PR #1's reviewed head).
+  What is proven and what is not: RESULT.md. What is left is mostly real phones and Duff's eye.
 
 ## NEXT
-- Open calls for Duff listed in RESULT.md (browser client inside the APK needs one CI step;
-  host handoff; the live narration provider and its spend).
-- Slice 2: remote play (Duff, Dec 20: not in slice 1).
+- Duff's open calls in RESULT.md section 7: the AI provider, who holds the paid account, the OK to
+  spend, and where the robot-DM server runs. Until then the robot DM speaks its built-in lines.
+- Slice 2: remote play (Duff, Dec 20: not in slice 1). The robot-DM server is shaped for it.
 
 ## DONE
 - Milestone 0: copied from godot-game-starter eb901f1 (Dec 20, 2026).

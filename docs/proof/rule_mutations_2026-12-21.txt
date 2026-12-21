@@ -1,0 +1,36 @@
+baseline: GREEN
+RED  whisper leaks to everyone -> test_rnd_each_screen_gets_only_its_truth, test_rnd_tv_rejoin_never_brings_back_a_private_seat
+RED  unseen skeletons sent to phones/TV -> test_rnd_each_screen_gets_only_its_truth, test_rnd_tv_rejoin_never_brings_back_a_private_seat
+RED  secret + bag sent to every seat -> test_rnd_each_screen_gets_only_its_truth, test_rnd_tv_rejoin_never_brings_back_a_private_seat
+RED  action ids not remembered (resend applies twice) -> test_rnd_action_ids_apply_once
+RED  TV may start / change the DM -> test_rnd_each_screen_gets_only_its_truth
+RED  a guest phone may start the table -> test_rnd_only_the_host_or_the_dm_starts_the_table
+RED  a private seat's key works for another role (TV rejoin leak) -> test_rnd_tv_rejoin_never_brings_back_a_private_seat
+RED  a screen adopts and draws a seat of another role -> test_rnd_tv_rejoin_never_brings_back_a_private_seat
+RED  anyone may act on any turn -> test_rnd_turns_pass_and_only_the_active_hero_acts
+RED  move allowance ignored -> test_rnd_turns_pass_and_only_the_active_hero_acts
+RED  personality changes a die -> test_rnd_personality_never_bends_the_dice
+RED  seat key ignored on rejoin -> test_rnd_guest_rejoins_the_same_seat, test_rnd_host_restart_keeps_the_table, test_rnd_tv_rejoin_never_brings_back_a_private_seat
+RED  seat keys from the dice seed -> test_rnd_seat_keys_are_not_guessable_from_the_dice
+RED  dice state lost on restore -> test_rnd_host_restart_keeps_the_table
+RED  second DM allowed -> test_rnd_each_screen_gets_only_its_truth
+RED  TV can win the host election -> test_rnd_strongest_phone_hosts
+RED  QR format bits wrong -> test_rnd_qr_matches_reference
+RED  a skeleton stands in sight of the start -> test_rnd_room_is_sound, test_rnd_turns_pass_and_only_the_active_hero_acts
+RED  robot line too long -> test_rnd_narration_stays_short
+RED  solo meets two skeletons -> test_rnd_room_is_sound
+RED  live DM lines skip the phone's cleaning -> test_rnd_live_dm_falls_back_to_authored_lines
+RED  a made-up number from the live DM is shown -> test_rnd_live_dm_falls_back_to_authored_lines, test_rnd_live_dm_lines_are_cleaned_on_the_phone
+RED  live DM lines are not cut to two -> test_rnd_live_dm_lines_are_cleaned_on_the_phone
+RED  the phone keeps asking a server that said no -> test_rnd_live_dm_falls_back_to_authored_lines
+RED  over the cap rests no longer than a dead line -> test_rnd_live_dm_falls_back_to_authored_lines
+RED  no authored line when the server fails -> test_rnd_live_dm_falls_back_to_authored_lines
+RED  everything in a beat is sent to the server -> test_rnd_live_dm_is_sent_the_beat_and_nothing_private
+RED  a transport that answers twice is heard twice -> test_rnd_live_dm_falls_back_to_authored_lines
+RED  late lines are never sent on to the seats -> test_rnd_live_dm_narrates_and_never_bends_the_dice
+RED  late lines are spoken in the order they arrive -> test_rnd_live_dm_narrates_and_never_bends_the_dice
+RED  a human DM's prompt cards call the paid server -> test_rnd_human_dm_table_never_calls_the_live_dm
+RED  the lobby says LIVE when it is not -> test_rnd_live_dm_narrates_and_never_bends_the_dice, test_rnd_human_dm_table_never_calls_the_live_dm
+RED  ending never reached (leave ignored) -> test_rnd_two_endings_plus_the_bad_one, test_rnd_live_dm_narrates_and_never_bends_the_dice, test_rnd_live_dm_falls_back_to_authored_lines, test_rnd_human_dm_table_never_calls_the_live_dm
+after restore: GREEN
+MUTATIONS ALL CAUGHT (33)

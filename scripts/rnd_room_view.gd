@@ -90,11 +90,14 @@ var _trauma := 0.0
 var _bob := 0.0
 var _fx: Node3D
 var _rough_done := {}
+var _low := false                       # LOW graphics: no dust, no sparks off the flames
 
 
 func _ready() -> void:
 	add_to_group("tunable")
 	add_to_group("camera_rig")              # Feel.impact shakes whatever is in this group
+	var st: Node = get_node_or_null("/root/Settings")
+	_low = st != null and bool(st.get_value("low_graphics"))
 	_build_world()
 	var dm: Node = get_node_or_null("/root/DebugMenu")
 	if dm != null and dm.has_method("apply_tune"):
@@ -325,6 +328,7 @@ func _flame(parent: Node3D, at: Vector3, size: float) -> Node3D:
 		body.position.y = (0.1 if layer == 0 else 0.02) * size
 		root.add_child(body)
 	var sparks := CPUParticles3D.new()
+	sparks.visible = not _low
 	sparks.amount = 7
 	sparks.lifetime = 1.1
 	sparks.direction = Vector3.UP
@@ -527,7 +531,7 @@ func _process(dt: float) -> void:
 		_actors[id].node.scale = Vector3.ONE * (1.7 if top else 1.0)
 	_update_camera(dt)
 	_hands(dt)
-	_dust.visible = not top
+	_dust.visible = not top and not _low
 	_dust.global_position = cam.global_position
 	hurt = maxf(0.0, hurt - dt * 1.6)
 
