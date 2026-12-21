@@ -2,7 +2,11 @@
 // crossed. All amounts are whole micro-dollars (1 USD = 1,000,000) so nothing drifts.
 //
 // The rule (Duff, Dec 20 2026): hard cap $5 a month. `HARD_CAP_MICRO` is that number in code.
-// A setting can make the cap smaller. Nothing can make it bigger without changing this file.
+// One exception, also his (Dec 21 2026, "Raise it until Dec 26", to use OpenAI promo credits that
+// end then): until PROMO_UNTIL the ceiling is PROMO_CAP_MICRO ($70, under the $74 grant). After
+// that moment it drops back to $5 by itself, with no deploy, for every month after.
+// A setting (DM_CAP_USD) can make the cap smaller than the ceiling. Nothing can make it bigger
+// without changing this file.
 //
 // How a call is paid for:
 //   1. reserve(worst case)  -> a ticket, or null when spent + held + worst case would pass the cap
@@ -21,17 +25,25 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const HARD_CAP_MICRO = 5_000_000;
+export const PROMO_CAP_MICRO = 70_000_000;
+export const PROMO_UNTIL = "2026-12-27T06:00:00.000Z";   // end of Dec 26 in Omaha (Central, UTC-6)
+
+/** The highest the cap may be at `date`: the promo ceiling until PROMO_UNTIL, then the hard $5. */
+export function ceilingAt(date) {
+  return date.getTime() < Date.parse(PROMO_UNTIL) ? PROMO_CAP_MICRO : HARD_CAP_MICRO;
+}
 
 export function monthKey(date) {
   return date.toISOString().slice(0, 7); // UTC, "2026-12"
 }
 
-/** The cap in micro-dollars for a requested dollar amount: never above the hard cap, never below 0. */
+/** The cap in micro-dollars for a requested dollar amount: never above the promo ceiling, never
+ *  below 0. The ledger also holds it under ceilingAt(now), so after the promo it is $5 at most. */
 export function capFor(requestedUsd) {
   if (requestedUsd === undefined || requestedUsd === null || requestedUsd === "") return HARD_CAP_MICRO;
   const n = Number(requestedUsd);
   if (!Number.isFinite(n) || n < 0) return 0; // a setting nobody can read means "spend nothing"
-  return Math.min(HARD_CAP_MICRO, Math.floor(n * 1_000_000));
+  return Math.min(PROMO_CAP_MICRO, Math.floor(n * 1_000_000));
 }
 
 export class Ledger {
@@ -46,7 +58,7 @@ export class Ledger {
   constructor({ file = null, store = null, capMicro = HARD_CAP_MICRO, now = () => new Date() } = {}) {
     this.file = file;
     this.store = store;
-    this.capMicro = Math.max(0, Math.min(HARD_CAP_MICRO, Math.floor(capMicro)));
+    this.requestedMicro = Math.max(0, Math.min(PROMO_CAP_MICRO, Math.floor(capMicro)));
     this.now = now;
     this.locked = "";
     this.month = monthKey(now());
@@ -90,7 +102,12 @@ export class Ledger {
     }
   }
 
-  _held() {
+  /** Today's cap: what was asked for, held under today's ceiling. */
+  get capMicro() {
+    return Math.min(this.requestedMicro, ceilingAt(this.now()));
+  }
+
+    _held() {
     let h = 0;
     for (const v of this.holds.values()) h += v;
     return h;

@@ -9,8 +9,11 @@ R = os.path.dirname(os.path.abspath(__file__))
 L, P, V, S, W = "lib/ledger.mjs", "lib/prompt.mjs", "lib/providers.mjs", "dm_server.mjs", "worker.mjs"
 MUTS = [
  ("the hard cap is raised in code", L, "export const HARD_CAP_MICRO = 5_000_000;", "export const HARD_CAP_MICRO = 50_000_000;"),
- ("a setting can raise the cap", L, "  return Math.min(HARD_CAP_MICRO, Math.floor(n * 1_000_000));", "  return Math.floor(n * 1_000_000);"),
- ("a ledger can be built above the cap", L, "    this.capMicro = Math.max(0, Math.min(HARD_CAP_MICRO, Math.floor(capMicro)));", "    this.capMicro = Math.floor(capMicro);"),
+ ("a setting can raise the cap", L, "  return Math.min(PROMO_CAP_MICRO, Math.floor(n * 1_000_000));", "  return Math.floor(n * 1_000_000);"),
+ ("a ledger can be built above the cap", L, "    this.requestedMicro = Math.max(0, Math.min(PROMO_CAP_MICRO, Math.floor(capMicro)));", "    this.requestedMicro = Math.floor(capMicro);"),
+ ("the promo never ends", L, "    return Math.min(this.requestedMicro, ceilingAt(this.now()));", "    return this.requestedMicro;"),
+ ("the promo ceiling is raised", L, "export const PROMO_CAP_MICRO = 70_000_000;", "export const PROMO_CAP_MICRO = 700_000_000;"),
+ ("the promo runs a day longer", L, 'export const PROMO_UNTIL = "2026-12-27T06:00:00.000Z";', 'export const PROMO_UNTIL = "2026-12-28T06:00:00.000Z";'),
  ("an unreadable cap setting means no cap change", L, "  if (!Number.isFinite(n) || n < 0) return 0;", "  if (!Number.isFinite(n) || n < 0) return HARD_CAP_MICRO;"),
  ("the cap is never checked", L, "worst < 0 || this.spent + this._held() + worst > this.capMicro) {", "worst < 0) {"),
  ("calls in flight are not counted against the cap", L, "worst < 0 || this.spent + this._held() + worst > this.capMicro) {", "worst < 0 || this.spent + worst > this.capMicro) {"),

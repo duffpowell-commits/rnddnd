@@ -83,6 +83,12 @@ copy answers health with `ok: false` and the reason, and every narrate with `503
 
 ## How the cap holds (`lib/ledger.mjs`)
 
+**Until the end of Dec 26, 2026 (Central): up to $70** (Duff, Dec 21: "Raise it until Dec 26", to use
+OpenAI promo credits that end then). `PROMO_CAP_MICRO` / `PROMO_UNTIL` in `lib/ledger.mjs`; at
+12:00 AM Dec 27 Central the ceiling drops back to $5 on its own. December's spend still counts, so
+after Dec 26 the AI rests until Jan 1 if more than $5 was spent; January is a normal $5 month.
+For this to reach $70, the OpenAI-side monthly budget has to allow it too.
+
 1. Before a call, the server **holds the most that call can cost** (prompt bytes are an upper bound
    on input tokens, plus every output token allowed). If spent + held + this call would pass the
    cap, it answers `402` and the provider is never called.

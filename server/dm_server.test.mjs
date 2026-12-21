@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { Ledger, capFor, HARD_CAP_MICRO } from "./lib/ledger.mjs";
+import { Ledger, capFor, HARD_CAP_MICRO, PROMO_CAP_MICRO, PROMO_UNTIL } from "./lib/ledger.mjs";
 import { readRequest, buildPrompt, cleanLines, BEATS, MAX_CHARS } from "./lib/prompt.mjs";
 import { load, mockProvider, meteredMockProvider, worstCaseMicro } from "./lib/providers.mjs";
 import { createApp, Limiter, MAX_BODY } from "./dm_server.mjs";
@@ -51,15 +51,38 @@ const freeLimits = () => ({ tableLimit: new Limiter(1e9, 1e9), globalLimit: new 
 // ---------------------------------------------------------------- the cap
 
 test("the hard cap is five dollars and a setting can only lower it", () => {
+  const after = () => new Date(Date.UTC(2026, 11, 27, 6, 0, 0));       // the promo has ended
   assert.equal(HARD_CAP_MICRO, 5_000_000);
   assert.equal(capFor(undefined), 5_000_000);
-  assert.equal(capFor("50"), 5_000_000);
-  assert.equal(capFor("1e9"), 5_000_000);
   assert.equal(capFor("2.5"), 2_500_000);
   assert.equal(capFor("0"), 0);
   assert.equal(capFor("-3"), 0);
   assert.equal(capFor("lots"), 0);
-  assert.equal(new Ledger({ capMicro: 99_000_000 }).capMicro, 5_000_000);
+  assert.equal(new Ledger({ capMicro: 99_000_000, now: after }).capMicro, 5_000_000);
+  assert.equal(new Ledger({ capMicro: capFor("70"), now: after }).capMicro, 5_000_000, "after Dec 26 a $70 setting means $5");
+  assert.equal(new Ledger({ capMicro: capFor("2.5"), now: after }).capMicro, 2_500_000);
+});
+
+test("the Dec 26 promo: up to $70 until the end of Dec 26 Central, then $5 by itself", () => {
+  let t = new Date(Date.UTC(2026, 11, 21, 15));
+  const l = new Ledger({ capMicro: capFor("70"), now: () => t });
+  assert.equal(capFor("1e9"), PROMO_CAP_MICRO, "no setting goes past the promo ceiling");
+  assert.equal(PROMO_CAP_MICRO, 70_000_000);
+  assert.equal(PROMO_UNTIL, "2026-12-27T06:00:00.000Z");
+  assert.equal(l.capMicro, 70_000_000);
+  const tk = l.reserve(20_000_000);
+  l.settle(tk, 20_000_000);
+  assert.equal(l.status().remaining_usd, 50, "$20 spent of $70");
+  t = new Date(Date.UTC(2026, 11, 27, 5, 59, 59));
+  assert.equal(l.capMicro, 70_000_000, "still the promo at 11:59:59 PM Dec 26 Central");
+  t = new Date(Date.UTC(2026, 11, 27, 6, 0, 0));
+  assert.equal(l.capMicro, 5_000_000);
+  assert.equal(l.reserve(1), null, "December's $20 is already past the $5 cap: no more AI this month");
+  assert.equal(l.status().remaining_usd, 0);
+  t = new Date(Date.UTC(2027, 0, 1, 0, 0, 1));
+  assert.equal(l.status().spent_usd, 0);
+  assert.equal(l.capMicro, 5_000_000, "January is a normal $5 month");
+  assert.notEqual(l.reserve(1_000_000), null);
 });
 
 test("calls stop at the cap and the provider is not called again", async () => {

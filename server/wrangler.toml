@@ -13,8 +13,9 @@ DM_PROVIDER = "openai"
 # Duff, Dec 21 2026: "Let's go [Astra] 6.3 for right now, just to burn through those credits."
 # One model at a time; README "Which model" has the others.
 DM_MODEL = "gpt-6.3-astra"
-# Can only LOWER the hard $5 in lib/ledger.mjs.
-DM_CAP_USD = "5"
+# Can only LOWER the ceiling in lib/ledger.mjs: $70 until the end of Dec 26 2026 Central (Duff:
+# "Raise it until Dec 26"), then $5 by itself. 70 here means $5 from Dec 27 on with no redeploy.
+DM_CAP_USD = "70"
 # Duff, Dec 21 2026 05:11 UTC, main chat: "plug the dnd game into your api for the 5 dollars a month budget".
 DM_SPEND_OK = "duff-approved-spend"
 
