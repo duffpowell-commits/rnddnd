@@ -1381,6 +1381,19 @@ func _table_checks() -> void:
 	await _frames(15)
 	_check(prompt_text != "" and prompt_text in JSON.stringify(cy.client.view.log),
 		"PROMPT CARD PASS (the robot's line came to the human DM as a card; one tap said it to the table)")
+	# Slice 2 fix (Dec 22): the DM phone in a fight. The turn order used to wrap in the narrow banner
+	# and hide behind the story card.
+	net.client.act({"t": "start_fight"})
+	await _until(func(): return bool(game.view.get("fight", false)), 6.0)
+	await _frames(15)
+	var talk: Control = game.say_label.get_parent().get_parent()  # the story card (a rebuilt one can't take the name "Talk" yet)
+	var order: Control = game.get("order_label")
+	var bf: Font = game.banner.get_theme_font("font")
+	var banner_h: float = bf.get_multiline_string_size(game.banner.text, HORIZONTAL_ALIGNMENT_CENTER, game.banner.size.x, game.banner.get_theme_font_size("font_size")).y
+	_check(_words_fit(game.banner) and game.banner.get_global_rect().position.y + banner_h <= talk.get_global_rect().position.y + 1
+		and order != null and order.visible and _inside(order) and order.get_global_rect().end.y <= talk.get_global_rect().position.y + 1,
+		"DM FIGHT LAYOUT PASS (the DM phone's banner and turn order fit above the story card, no word cut)")
+	await _shot("dm_fight")
 	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
 	await _frames(5)
 	await _click("QUIT TO TITLE")
@@ -1446,6 +1459,7 @@ func _remote_checks() -> void:
 	net.dm_url = url
 	net.claim_after = 2.0
 	# ---- 1. This phone hosts; a friend far away joins through the server.
+	NetScript.HostNetwork.save_card("Cellar Door", "torch-and-rope")     # all three join codes on show
 	await _click("PLAY WITH FRIENDS")
 	await _frames(5)
 	await _click("I'M A PLAYER")
@@ -1453,18 +1467,34 @@ func _remote_checks() -> void:
 	var game := get_tree().current_scene
 	var up: bool = await _until(func(): return net.relay != null and net.relay.online(), 10.0)
 	await _frames(10)
+	if net.host != null:
+		net.lan_ip_override = "192.168.43.1"                        # a stand-in hotspot address: all three codes show
+		net.host.http.root = "user://webclient_stub"                # the browser-client stand-in from the table checks
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://webclient_stub"))
+		var stub := FileAccess.open("user://webclient_stub/index.html", FileAccess.WRITE)
+		stub.store_string("<html><body>stand-in</body></html>")
+		stub.close()
+		net.publish()
+		await _frames(10)
 	var code: String = str(net.relay.code) if net.relay != null else ""
-	_check(up and code.length() == 6 and game.find_child("RemoteCode", true, false) != null and _find("INVITE FROM ANYWHERE: ON") != null,
+	_check(up and code.length() == 6 and game.find_child("RemoteCode", true, false) != null and _find("TURN OFF") != null,
 		"REMOTE INVITE PASS (the host opened a table room on the server; the lobby shows the from-anywhere code %s)" % code.to_upper())
 	_shot("remote_lobby")
+	var codes_n := 0
+	for n in ["WifiCode", "TableCode", "RemoteCode"]:
+		if game.find_child(n, true, false) != null:
+			codes_n += 1
+	net.lan_ip_override = ""
+	_check(codes_n == 3 and _inside(game.find_child("RemoteCode", true, false).get_parent().get_parent()),
+		"LOBBY FIT PASS (the host lobby with %d join codes stays on the phone screen)" % codes_n)
 	var far: Node = _remote_guest(url, code, "player", "Far")
 	var sat: bool = await _until(func(): return far.client.seat != "" and game.view.get("seats", []).size() == 2, 10.0)
 	_check(sat and net.relay.remote_seats() == 1, "REMOTE JOIN PASS (a phone with no Wi-Fi to the host sat down through the server)")
-	await _click("INVITE FROM ANYWHERE")
+	await _click("TURN OFF")
 	await _frames(5)
 	var late: Node = _remote_guest(url, code, "player", "Late")
 	var shut: bool = await _until(func(): return late.status == "refused", 8.0)
-	_check(shut and not net.invites and game.find_child("RemoteCode", true, false) == null and _find("INVITE FROM ANYWHERE: OFF") != null,
+	_check(shut and not net.invites and game.find_child("RemoteCode", true, false) == null and _find("INVITE FROM ANYWHERE") != null,
 		"INVITES OFF PASS (one tap closed remote invites: a new friend is refused, the code leaves the lobby)")
 	late.stop()
 	late.queue_free()
@@ -1535,11 +1565,18 @@ func _remote_checks() -> void:
 	var bags_was := JSON.stringify([first.table.state.actors[me_hero].inv, first.table.state.actors[far_hero].inv])
 	await _until(func(): return rel.saves_sent >= 3, 5.0)
 	# The host phone dies: no goodbye to the room, the Wi-Fi table is gone.
+	var pat_hero: String = Rules.actor_of_seat(first.table.state, str(pat.client.seat))
+	var pat_turn: bool = Rules.active(first.table.state) == pat_hero
+	net.away_pass = 8.0                                            # the real wait is 60 s (TUNE away_pass)
 	var t_dead := Time.get_ticks_msec()
 	pat.queue_free()
 	rel.stop()
 	first.close()
 	first.queue_free()
+	await _until(func(): return net.status == "reconnecting", 5.0)
+	await _frames(4)
+	_check(net.status != "reconnecting" or (game.banner.text.contains("RECONNECTING") and _words_fit(game.banner)),
+		"RECONNECT BANNER PASS (\"%s\" fits the banner without a word split)" % game.banner.text.replace("\n", " "))
 	var moved: bool = await _until(func(): return net.mode == "host" and net.took_over == 1 and net.table != null, 30.0)
 	var took_s := (Time.get_ticks_msec() - t_dead) / 1000.0
 	var far_back := false
@@ -1558,6 +1595,21 @@ func _remote_checks() -> void:
 		"HANDOFF PASS (host phone died; %.1f s later this phone took the table over from the server's checkpoint: same session, heroes, bags and turn; the far phone followed; the table heard \"%s\")" % [took_s, said])
 	await _frames(10)
 	_shot("handoff")
+	# Dec 22 fix: the dead host's hero held the whole table. Now the table waits, then passes that turn.
+	var t_wait := Time.get_ticks_msec()
+	var passed := false
+	if moved and pat_turn:
+		passed = await _until(func(): return Rules.active(net.table.state) != pat_hero, 20.0)
+	var waited_s := (Time.get_ticks_msec() - t_wait) / 1000.0
+	var away_said := false
+	if moved:
+		for e in net.table.state.log:
+			if str(e.text) == Table.AWAY_LINE % "Pat":
+				away_said = true
+	_check(passed and away_said,
+		"AWAY TURN PASS (the dead host's hero was up; the table waited for that phone, then passed the turn after about %.0f s more, and said why)" % waited_s)
+	await _shot("away_turn")
+	net.away_pass = 60.0
 	# The dead host's phone comes back: its old key no longer opens the host's door.
 	var stale: Node = Relay.new()
 	var stale_host: Node = Host.new()
@@ -1590,3 +1642,29 @@ func _remote_checks() -> void:
 	save.clear()
 	get_tree().reload_current_scene()
 	await _frames(10)
+
+
+## Every word of a label fits its width (a word wider than the box is cut mid-word).
+func _words_fit(l: Label) -> bool:
+	if l == null:
+		return false
+	var f: Font = l.get_theme_font("font")
+	var fs: int = l.get_theme_font_size("font_size")
+	for w in l.text.replace("\n", " ").split(" ", false):
+		if f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > l.size.x + 1.0:
+			return false
+	return true
+
+
+## A control and everything visible inside it are on the screen, left to right.
+func _inside(c: Control) -> bool:
+	if c == null:
+		return false
+	var w := get_viewport().get_visible_rect().size.x
+	var r := c.get_global_rect()
+	if r.position.x < -1.0 or r.end.x > w + 1.0:
+		return false
+	for k in c.get_children():
+		if k is Control and k.visible and not _inside(k):
+			return false
+	return true

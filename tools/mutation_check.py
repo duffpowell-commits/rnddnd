@@ -8,6 +8,12 @@ it rewrites each file and restores it from memory."""
 import subprocess, sys, os, tempfile
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MUTS = [
+ # Slice 2 fix: a phone gone on its own turn (Dec 22 2026)
+ ("a gone phone's turn never passes", "scripts/rnd_table.gd", "	if _away_wait < away_pass:\n		return", "	if true:\n		return"),
+ ("the turn passes the moment a phone drops", "scripts/rnd_table.gd", "	if _away_wait < away_pass:\n		return", "	if false:\n		return"),
+ ("a human DM's table passes turns by itself", "scripts/rnd_table.gd", '	if not solo and str(state.dm) == "robot":', "	if not solo:"),
+ ("the wait doesn't start over when the phone comes back", "scripts/rnd_table.gd", "	if who != _away_for:\n		_away_for = who\n		_away_wait = 0.0", "	if who != _away_for and who != \"\":\n		_away_for = who"),
+ ("a phone gone in the opening holds the table", "scripts/rnd_table.gd", '		elif state.phase == "opening":', '		elif false:'),
  # Slice 2: remote play + host handoff (Dec 21 2026)
  ("a friend far away may sit down mid-game", "scripts/rnd_relay.gd", '	return invites and str(table.state.phase) == "lobby"', '	return invites'),
  ("invites off still lets strangers in", "scripts/rnd_relay.gd", '	return invites and str(table.state.phase) == "lobby"', '	return str(table.state.phase) == "lobby"'),

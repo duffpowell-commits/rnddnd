@@ -48,6 +48,7 @@ var rv: Node3D
 var field: Control
 var hud: Control
 var banner: Label
+var order_label: Label                    # phones: the turn order on its own line under the top bar
 var say_label: Label
 var whisper_label: Label
 var dice_box: PanelContainer
@@ -209,6 +210,7 @@ func _layout(sig: String) -> void:
 		c.queue_free()
 	_tags.clear()
 	banner = null
+	order_label = null
 	say_label = null
 	whisper_label = null
 	act_btn = null
@@ -232,6 +234,23 @@ func _layout(sig: String) -> void:
 	banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(banner)
+	if not wide:
+		# Dec 22 fix: the turn order used to wrap inside the banner and hide behind the story card.
+		# On a phone it gets its own line in the gap above that card, cut with "..." if it is long.
+		order_label = UI.label("", 16, UI.DIM)
+		order_label.name = "Order"
+		order_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		order_label.clip_text = true
+		order_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		order_label.anchor_right = 1.0
+		order_label.offset_left = 24
+		order_label.offset_right = -24
+		order_label.offset_top = 30 + UI.MIN_TOUCH + 8
+		order_label.offset_bottom = 30 + UI.MIN_TOUCH + 44
+		order_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		order_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		order_label.visible = false
+		hud.add_child(order_label)
 	toast = UI.label("", 20, UI.key("warn"))
 	toast.anchor_right = 1.0
 	toast.offset_top = 30 + UI.MIN_TOUCH + 8
@@ -420,6 +439,38 @@ func _card(parent: Node) -> VBoxContainer:
 	return box
 
 
+## Shrink a heading until its longest word fits its box (a word never splits mid-word) and all
+## its lines fit the box's height.
+func _fit_words(l: Label, base: int) -> void:
+	var f: Font = l.get_theme_font("font")
+	var width := l.size.x if l.size.x > 0.0 else size.x - 380.0
+	var fs := UI.font_size(base)
+	var low := UI.font_size(12)
+	var height := l.size.y if l.size.y > 0.0 else float(UI.MIN_TOUCH)
+	while fs > low:
+		var ok := f.get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_CENTER, width, fs).y <= height + 1.0
+		for w in l.text.replace("\n", " ").split(" ", false):
+			if f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width:
+				ok = false
+				break
+		if ok:
+			break
+		fs -= 1
+	l.add_theme_font_size_override("font_size", fs)
+
+
+## One join code: the QR and its words, never wider than the code itself.
+func _code_col(node_name: String, text: String, words: String, px: int, font: int) -> VBoxContainer:
+	var col := VBoxContainer.new()
+	col.name = node_name
+	col.custom_minimum_size.x = px
+	col.add_child(_qr(text, px))
+	var l := UI.label(words, font)
+	l.custom_minimum_size.x = px
+	col.add_child(l)
+	return col
+
+
 func _qr(text: String, px: int) -> TextureRect:
 	var t := TextureRect.new()
 	t.texture = QR.texture(text, 4)
@@ -448,36 +499,29 @@ func _lobby(bottom: VBoxContainer) -> void:
 		var remote := str(join.get("remote", ""))
 		var n_codes := int(wifi != "") + int(url != "") + int(remote != "")
 		var code_px := 250 if size.x > size.y else 200             # bigger on the TV: it is read from the sofa
-		if n_codes > 1:                                            # side by side: all of them fit the width
-			code_px = mini(code_px, int((size.x * 0.82 - 16.0 * (n_codes - 1)) / n_codes))
+		var tiny := 17 if n_codes < 3 else 15
+		if n_codes > 1:
+			# Side by side, and every column fits inside the card on a phone (Dec 22 fix: with three
+			# codes the third ran off the right edge). 110 = the card's own margins and padding.
+			code_px = mini(code_px, int((size.x - 110.0 - UI.GAP * (n_codes - 1)) / n_codes))
 		if remote != "" and size.x <= size.y:
 			code_px = mini(code_px, 160)                           # the invite toggle needs the room on a phone
 		if wifi != "":
-			var w := VBoxContainer.new()
-			w.name = "WifiCode"
-			w.add_child(_qr(wifi, code_px))
-			w.add_child(UI.label("1  JOIN THE WI-FI\n%s" % str(join.get("ssid", "")), 17))
-			codes.add_child(w)
+			codes.add_child(_code_col("WifiCode", wifi, "1  JOIN THE WI-FI\n%s" % str(join.get("ssid", "")), code_px, tiny))
 		if url != "":
-			var u := VBoxContainer.new()
-			u.name = "TableCode"
-			u.add_child(_qr(url, code_px))
-			u.add_child(UI.label("%s  OPEN THE TABLE\n(phone camera)" % ("2" if wifi != "" else "SCAN:"), 17))
-			codes.add_child(u)
+			codes.add_child(_code_col("TableCode", url, "%s  OPEN THE TABLE\n(phone camera)" % ("2" if wifi != "" else "SCAN:"), code_px, tiny))
 		if remote != "":                                           # slice 2: friends who are not in the room
-			var r := VBoxContainer.new()
-			r.name = "RemoteCode"
-			r.add_child(_qr(remote, code_px))
-			r.add_child(UI.label(("%d  " % n_codes if n_codes > 1 else "") + "FROM ANYWHERE\ncode %s" % str(join.get("code", "")).to_upper(), 16))
+			var r := _code_col("RemoteCode", remote, ("%d  " % n_codes if n_codes > 1 else "") + "FROM ANYWHERE\ncode %s" % str(join.get("code", "")).to_upper(), code_px, tiny)
 			codes.add_child(r)
 			if hosting:
 				# One tap off (Duff's lock). Seats already at the table keep their seats.
-				var off := UI.button("INVITE FROM ANYWHERE: ON", func(): _net.set_invites(false))
+				var off := UI.button("TURN OFF", func(): _net.set_invites(false))
 				off.name = "Invites"
+				off.clip_text = true
 				off.add_theme_font_size_override("font_size", UI.font_size(15))
 				r.add_child(off)
 		elif hosting and _net.relay != null and _net.relay.online():
-			var on := UI.button("INVITE FROM ANYWHERE: OFF", func(): _net.set_invites(true))
+			var on := UI.button("INVITE FROM ANYWHERE", func(): _net.set_invites(true))
 			on.name = "Invites"
 			on.add_theme_font_size_override("font_size", UI.font_size(15))
 			box.add_child(on)
@@ -796,8 +840,9 @@ func _refresh() -> void:
 	var name_of := func(id: String) -> String:
 		return str(view.actors[id].name) if view.actors.has(id) else "A skeleton"
 	var text := ""
+	var order_text := ""
 	if _net.status == "reconnecting":
-		text = "LOST THE TABLE. RECONNECTING..."
+		text = "LOST THE TABLE\nRECONNECTING..."
 	elif _net.status == "refused":
 		text = _net.refusal
 	elif phase == "lobby":
@@ -811,13 +856,21 @@ func _refresh() -> void:
 	elif role() == "player":
 		text = "WATCHING\n%s" % str(name_of.call(active)).to_upper()
 	else:
-		text = "%s%s'S TURN" % ["FIGHT  |  " if bool(view.fight) else "", str(name_of.call(active)).to_upper()]
+		text = "%s%s'S TURN" % ["FIGHT\n" if bool(view.fight) else "", str(name_of.call(active)).to_upper()]
 		var names: PackedStringArray = []
 		for id in view.order:
 			if view.actors.has(id) and bool(view.actors[id].alive):
 				names.append(("> " if id == active else "") + str(view.actors[id].name))
-		text += "\n" + "   ".join(names)                           # turn order, active marked with an arrow
+		order_text = "   ".join(names)                             # turn order, active marked with an arrow
+		if order_label == null:
+			text += "\n" + order_text                              # the TV has room for it in the banner
+		else:
+			text = "FIGHT" if bool(view.fight) else "EXPLORING"     # phone: whose turn is the arrow on the order line
 	banner.text = text
+	_fit_words(banner, 21)
+	if order_label != null:
+		order_label.text = order_text
+		order_label.visible = order_text != ""
 	if act_btn != null:
 		var c := Rules.context_action(view)
 		var label := "TAP A LIT TILE" if my_turn() and int(view.get("moves", 0)) > 0 else ("NOTHING IN REACH" if my_turn() else "WAIT FOR YOUR TURN")

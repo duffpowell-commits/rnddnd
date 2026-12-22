@@ -1221,3 +1221,92 @@ func test_rnd_remote_link_opens_the_right_table() -> void:
 	check(Relay.seat_url("https://a.example.dev/", "abc234") == "wss://a.example.dev/v1/table/abc234?as=seat"
 		and Relay.play_url("https://a.example.dev", "abc234") == "https://a.example.dev/play/?t=abc234",
 		"the seat line and the friend's link point at the same table room")
+
+
+# ---------------------------------------------------------------- slice 2 fixes: a phone gone on its own turn
+
+## Walk a 2-player robot-DM table to B's turn (A = peer 0, B = peer 1).
+func _to_bs_turn(rig: RefCounted, a: RefCounted, b: RefCounted) -> void:
+	a.act({"t": "start"})
+	a.act({"t": "hand", "item": "torch"})
+	b.act({"t": "hand", "item": "blade"})
+	a.act({"t": "listen"})
+	a.act({"t": "end"})
+
+
+func test_rnd_a_gone_phone_passes_its_turn_at_a_robot_table() -> void:
+	var rig := Rig.new(2201)
+	var a: RefCounted = rig.join("player", "A")
+	var b: RefCounted = rig.join("player", "B")
+	_to_bs_turn(rig, a, b)
+	var bh: String = str(b.view.you)
+	check(Rules.active(rig.table.state) == bh, "setup: it is B's turn")
+	rig.cut(b)                                                 # B's phone dies on B's own turn
+	rig.table.away_pass = 60.0
+	for i in 59:
+		rig.table.tick(1.0)
+	check(Rules.active(rig.table.state) == bh, "the table waits for B's phone for a while first")
+	rig.table.tick(1.5)
+	check(Rules.active(rig.table.state) != bh, "after %d s the gone phone's turn passes" % int(rig.table.away_pass))
+	var said := false
+	for e in rig.table.state.log:
+		if str(e.text) == Table.AWAY_LINE % "B":
+			said = true
+	check(said, "the table hears why the turn moved on")
+	check(a.view.has("active") and str(a.view.active) != bh, "every screen sees the turn move on")
+	# B comes back: same seat, same hero; their next turn is theirs again.
+	var b2: RefCounted = rig.join("player", "B", b.token)
+	check(b2.seat == b.seat and str(b2.view.you) == bh, "the phone that came back keeps its seat and hero")
+
+
+func test_rnd_a_phone_back_in_time_keeps_its_turn() -> void:
+	var rig := Rig.new(2202)
+	var a: RefCounted = rig.join("player", "A")
+	var b: RefCounted = rig.join("player", "B")
+	_to_bs_turn(rig, a, b)
+	var bh: String = str(b.view.you)
+	rig.table.away_pass = 60.0
+	rig.cut(b)
+	for i in 50:
+		rig.table.tick(1.0)
+	var b2: RefCounted = rig.join("player", "B", b.token)     # a locked phone woke up in time
+	for i in 30:
+		rig.table.tick(1.0)
+	check(Rules.active(rig.table.state) == bh and b2.seat == b.seat, "a phone that comes back in time keeps its turn")
+	rig.cut(b2)
+	for i in 50:
+		rig.table.tick(1.0)
+	check(Rules.active(rig.table.state) == bh, "the wait starts over each time the phone goes away")
+
+
+func test_rnd_a_human_dm_table_never_passes_a_turn_by_itself() -> void:
+	var rig := Rig.new(2203)
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var a: RefCounted = rig.join("player", "A")
+	var b: RefCounted = rig.join("player", "B")
+	dm.act({"t": "start"})
+	a.act({"t": "hand", "item": "torch"})
+	b.act({"t": "hand", "item": "blade"})
+	a.act({"t": "listen"})
+	a.act({"t": "end"})
+	var bh: String = str(b.view.you)
+	rig.table.away_pass = 60.0
+	rig.cut(b)
+	for i in 200:
+		rig.table.tick(1.0)
+	check(Rules.active(rig.table.state) == bh, "at a human DM's table the DM decides (SKIP), the table doesn't")
+
+
+func test_rnd_a_phone_gone_before_choosing_hands_gets_empty_hands() -> void:
+	var rig := Rig.new(2204)
+	var a: RefCounted = rig.join("player", "A")
+	var b: RefCounted = rig.join("player", "B")
+	a.act({"t": "start"})
+	a.act({"t": "hand", "item": "torch"})
+	rig.cut(b)
+	rig.table.away_pass = 60.0
+	for i in 61:
+		rig.table.tick(1.0)
+	var bh: String = Rules.actor_of_seat(rig.table.state, b.seat)
+	check(str(rig.table.state.phase) == "explore" and str(rig.table.state.actors[bh].hand) == "empty",
+		"a phone gone in the opening doesn't hold the table: its hero goes down with empty hands")

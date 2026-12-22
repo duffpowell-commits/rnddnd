@@ -30,6 +30,10 @@ var public: Dictionary = {}                     # what the room may read off the
 ## never a browser tab (it cannot host).
 var remote: Dictionary = {}
 var mob_delay := 1.1                            # seconds a skeleton "thinks", so phones can follow
+const AWAY_LINE := "%s's phone is away, so their turn passes."
+var away_pass := 60.0                           # seconds a robot-DM table waits for a gone phone on its turn (TUNE)
+var _away_for := ""                             # the hero whose phone the table is waiting on
+var _away_wait := 0.0
 var _mob_wait := 0.0
 var _next_seat := 1
 var _slots: Array = []                          # narration asked for, kept in the order the beats happened
@@ -133,6 +137,7 @@ func seat_of(peer: int) -> String:
 
 ## Call every frame on the host. Skeleton turns are taken here, one at a time, with a short pause.
 func tick(dt: float) -> void:
+	_away_tick(dt)
 	if Rules.mob_turn_due(state):
 		_mob_wait += dt
 		if _mob_wait >= mob_delay:
@@ -141,6 +146,48 @@ func tick(dt: float) -> void:
 			_after_change()
 	else:
 		_mob_wait = 0.0
+
+
+## A hero whose phone is gone holds the whole table at a robot-DM table: nobody can skip for them
+## (Duff, Dec 21: fix the stuck turn). After `away_pass` seconds of that phone being gone, the
+## table passes the turn for it (or, in the opening, gives that hero empty hands). The wait starts
+## over each time the phone goes away; a phone back in time keeps its turn. At a human DM's table
+## the DM has SKIP and decides.
+func _away_tick(dt: float) -> void:
+	var who := ""
+	if not solo and str(state.dm) == "robot":
+		if state.phase in ["explore", "fight"]:
+			var act := Rules.active(state)
+			if act != "" and str(state.actors[act].kind) == "pc" and not _seat_on(str(state.actors[act].seat)):
+				who = act
+		elif state.phase == "opening":
+			for id in Rules.heroes(state):
+				if str(state.actors[id].hand) == "" and not _seat_on(str(state.actors[id].seat)):
+					who = id
+					break
+	if who != _away_for:
+		_away_for = who
+		_away_wait = 0.0
+	if who == "":
+		return
+	_away_wait += dt
+	if _away_wait < away_pass:
+		return
+	_away_wait = 0.0
+	_away_for = ""
+	var hero: Dictionary = state.actors[who]
+	var res: Dictionary
+	if state.phase == "opening":
+		res = Rules.apply(state, {"seat": str(hero.seat), "role": "player", "host": false}, {"t": "hand", "item": "empty", "id": "away-" + _word(8)})
+	else:
+		res = Rules.apply(state, {"seat": "", "role": "dm", "host": true}, {"t": "skip", "id": "away-" + _word(8)})
+	if res.ok:
+		Rules.say(state, "all", "sys", "dm", AWAY_LINE % str(hero.name))
+		_after_change()
+
+
+func _seat_on(seat: String) -> bool:
+	return seats.has(seat) and int(seats[seat].peer) >= 0
 
 
 func _after_change() -> void:

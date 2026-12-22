@@ -13,6 +13,13 @@ scope contract (Google Doc "rnddnd — Slice 2 Scope Contract", locked 10:36 AM 
   and `?t=` link in `title.gd`.
 - Proof: rule tests (4 new), `tools/mutation_check.py` (7 new + 4 stale patterns fixed),
   server tests (20) + mutations, autoplay `REMOTE ... / HANDOFF / OLD HOST / REMOTE SESSION` lines.
+- Dec 22 fixes (Duff's yes to "fix the stuck turn and the screens that get cut off"): at a robot-DM
+  table a hero whose phone is gone on its own turn holds the table for `away_pass` s (TUNE, default
+  60), then the table passes that turn (`Table._away_tick`; in the opening that hero gets empty
+  hands); a human DM's table never does (the DM has SKIP). Lobby join codes are sized to the card
+  (`_code_col`, toggle reads TURN OFF). Phone banner: turn order on its own line (`order_label`),
+  `_fit_words` shrinks a heading so no word splits. Autoplay: DM FIGHT LAYOUT, LOBBY FIT (3 codes via
+  `Net.lan_ip_override`, a bot-only stand-in address), RECONNECT BANNER, AWAY TURN.
 - Not done / not checked: real phones; deploy (and then `rnddnd/dm_server_url` in project.godot,
   which also turns on the live DM); an Android link that opens the app (the link opens the browser
   build; app users type the code); rooms don't hibernate yet; a modified client could claim to be

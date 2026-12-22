@@ -29,7 +29,7 @@ const DM_PASS_SETTING := "rnddnd/dm_table_pass"
 ## Gameplay numbers with live sliders (DEV MENU -> TUNE). Copied into a table when it opens.
 const TUNE := {"move_tiles": [2.0, 8.0], "sight": [4.0, 14.0], "pc_hp": [4.0, 30.0], "pc_hit": [0.0, 10.0],
 	"minion_hp": [2.0, 30.0], "warrior_hp": [2.0, 40.0], "chest_dc": [2.0, 20.0], "mob_delay": [0.2, 3.0],
-	"dm_wait": [1.0, 8.0], "claim_after": [2.0, 30.0]}
+	"dm_wait": [1.0, 8.0], "claim_after": [2.0, 30.0], "away_pass": [10.0, 180.0]}
 ## Said to the table when another phone took it over (slice 2: the host phone died).
 const MOVED_LINE := "The table moved to %s's phone."
 const MOVED_LINE_NONAME := "The table moved to another phone."
@@ -46,6 +46,7 @@ var warrior_hp := 12.0
 var chest_dc := 12.0
 var mob_delay := 1.1
 var dm_wait := 3.5                        # seconds the table waits for a live line before the authored one is used
+var away_pass := 60.0                     # seconds a robot-DM table waits for a gone phone on its turn
 var claim_after := 8.0                    # seconds without the host before an app phone asks to take over
 var dm_url := ""                          # robot-DM server address; "" = authored lines only
 var dm_pass := ""
@@ -63,6 +64,7 @@ var relay: Node                           # rnd_relay.gd while this phone hosts 
 var invites := true                       # remote invites (Duff's lock: on in the lobby, one tap off)
 var remote_code := ""                     # this seat came in through the server, at this table code
 var remote_base := ""
+var lan_ip_override := ""                 # autoplay only: pretend this is the phone's Wi-Fi address
 var took_over := 0                        # times this phone took a table over (tests, bug reports)
 var _claim_ws: WebSocketPeer
 var _claim_open := false
@@ -442,6 +444,7 @@ func _dm_ask(body: Dictionary, done: Callable) -> void:
 func _process(dt: float) -> void:
 	if table != null:
 		table.mob_delay = mob_delay
+		table.away_pass = away_pass
 		if mode == "solo":
 			table.tick(dt)                                         # a hosted table is ticked by its host node
 	if _udp_in != null:
@@ -462,6 +465,9 @@ func _process(dt: float) -> void:
 ## Addresses guests can use to reach this phone, best guess first (hotspot and Wi-Fi ranges).
 func my_addresses() -> Array[String]:
 	var out: Array[String] = []
+	if lan_ip_override != "":                                  # the bot's stand-in for a box with no Wi-Fi
+		out.append(lan_ip_override)
+		return out
 	for a in IP.get_local_addresses():
 		if a.begins_with("192.168.") or a.begins_with("10.") or (a.begins_with("172.") and int(a.get_slice(".", 1)) in range(16, 32)):
 			out.append(a)
