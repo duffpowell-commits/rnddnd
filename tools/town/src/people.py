@@ -2,6 +2,7 @@
 Same head units and drawn eye and lip outlines as mk.Face, so masks, hats and brows still fit. Each hero gets their own numbers.
 python3 people.py knight|rogue <res> bakes a head on its own for a close look."""
 from bard import *
+import bard
 from hair import strands
 def bl(x,a,b): return np.exp(-(x/a)**2-(b)**2)
 class Head(Face):
@@ -144,5 +145,59 @@ def rogue_head(hc):
     P.append(lk(f,i,[onhead(f,176,46,.02),onhead(f,180,84,.07),onhead(f,178,112,.08),onhead(f,182,134,.10)+A([0,.0,-.10]),onhead(f,180,146,.16)+A([0,.05,-.22])],.25,col,.1,flat=.4)); i+=1
     for p,w in(([(.12,-.70,.98),(.24,-.93,.90),(.40,-.97,.62),(.50,-.90,.34),(.515,-.84,.16)],.060),([(.14,-.70,.99),(.30,-.90,.92),(.50,-.88,.64),(.63,-.72,.36),(.66,-.62,.10)],.050)): P.append(lk(f,i,p,w,col,.1,flat=.5,sub=4,seg=5)); i+=1
     return f,P
-HEADS=dict(knight=knight_head,rogue=rogue_head)
-if __name__=='__main__': w=sys.argv[1]; hz=float(os.environ.get('HZ',0)); f,P=HEADS[w](A([0,-.036-.009,hz])); P=P[:1] if os.environ.get('ONLY') else P; bake2(os.environ.get('NM','hd_')+w,P,int(sys.argv[2]),ao=.12,rays=int(os.environ.get('RAYS',16)))
+# ---------------------------------------------------------------- the other three: same people as before, better bones
+from types import SimpleNamespace
+def smaller(f,k,up=.0): c=f.c+f.R@(A([0,.0,up])*f.S); S=f.S*k; return SimpleNamespace(c=c,S=S,R=f.R,w=lambda v: c+f.R@(A(v,float)*S))      # a hat made for the old skull, sized to this one
+def onto(f,old,dz=-.045,low=-.98):
+    """moves whiskers drawn for the old face onto this one: same place, same height over the skin"""
+    ys=np.linspace(-1.35,-.05,260)
+    def surf(x,z): x=np.clip(x,-.56,.56); z=max(z,low); v=f.base(np.stack([np.full(260,x),ys,np.full(260,z)],1)); return ys[np.argmax(v<0)] if (v<0).any() else -.45
+    def surf0(x,z): x=np.clip(x,-.56,.56); z=max(z,low+.03); v=old.base(np.stack([np.full(260,x),ys,np.full(260,z)],1)); return ys[np.argmax(v<0)] if (v<0).any() else -.45
+    def w(v): x,y,z=A(v,float); return f.w((x,y-surf0(x,z)+surf(x,z+dz),z+dz))
+    return SimpleNamespace(c=f.c,S=f.S,R=f.R,w=w)
+def swept(f,hl,col,rows,back,seed,grey=.05,start=0,greyat=None,o_=(.10,.02),ln_=(134,146,.18)):
+    """broad locks from the hairline back over the ears, then a curtain down the back. rows: (az0,th0,width,az1,th1,lift)"""
+    rg=np.random.default_rng(seed); e_=lambda k: rg.uniform(-k,k); P=[]; i=start
+    for m in(-1,1):
+        for r_,(az0,th0,w,az1,th1,o) in enumerate(rows):
+            s=e_(4); q0=lambda t,d: onhead(f,m*(az0+(az1-az0)*t)+s,th0+(th1-th0)*t**1.25,d); g=greyat[r_] if greyat else grey+.3*(i%4==2); P.append(lk(f,i,[onhead(f,m*az0,th0+4,.0),q0(.10,o_[0]+o*.45),q0(.36,o+o_[1]),q0(.66,o),q0(.90,o+.01),q0(1.03,o+.08)+A([0,.03,-.12])],w*rg.uniform(.94,1.1),col,g,flat=.36,sub=4)); i+=1
+        for k in range(3): az=126+22*k; s=e_(5); P.append(lk(f,i,[onhead(f,m*az,52,.02),onhead(f,m*az+s,84,.065),onhead(f,m*az-s,112,.07),onhead(f,m*az+s,ln_[0],.10)+A([0,.0,-.08-back*.5]),onhead(f,m*az+s*2,ln_[1],ln_[2])+A([0,.05,-.18-back])],.25*rg.uniform(.95,1.1),col,grey+.12*(k%2),flat=.40)); i+=1
+    P.append(lk(f,i,[onhead(f,176,46,.02),onhead(f,180,84,.07),onhead(f,178,112,.08),onhead(f,182,ln_[0],.10)+A([0,.0,-.10-back*.5]),onhead(f,180,ln_[1],ln_[2])+A([0,.05,-.22-back])],.26,col,grey,flat=.4)); return P,i+1
+def bard_head(hc,neat=True):
+    """the same man: forty-odd, a player of late rooms. a nose broken once, bags under green eyes, a crooked half smile, gray at the temples and in the beard"""
+    hl=hairline(.80,.02,.64,-.20,-.66,70.); col=('4a3a30','1c1412','a89e96')
+    k=dict(skin='c08a66',skin2='7c4636',blush='a4483a',lip='8a4c44',lipd='33181a',iris='6f8f78',iris2='20342a',brow='2c211d',lash='1c1210',
+        ew=.296,hu=(.054,.060),hl=(.046,.046),tilt=(-.014,-.008),look=(-.012,-.004),brow_y=.026,brow_z=.004,brow_r=(.052,.070,.060,.040),browp=[(.090,.124),(.26,.186),(.46,.196),(.61,.128)],browa=(-.02,.05),browlift=(-.020,.026),
+        jx=.545,jz=-.700,jr=.112,chinw=.080,chiny=-.750,chinz=-1.000,chinh=.105,cheek_x=.012,cheek_r=1.0,cheek_z=.018,hollow=.035,full=.010,temple=.055,br=.066,hump=.040,bend=.030,tipy=-1.100,tipz=-.405,tipr=.078,ala=.124,mx=(-.205,.225),mz=(-.708,-.712,-.704,-.694,-.664),lu=.030,ll=.050,nlf=.85,stub=.85,stubc='463c38',ruddy=.40,
+        creases=[([(.500,.000),(.60,.035),(.69,.050)],.011,.008),([(.505,-.028),(.61,-.038),(.70,-.050)],.011,.009),([(.500,-.055),(.59,-.095),(.66,-.135)],.010,.006),([(.0,.40),(.22,.425),(.44,.395)],.016,.008),([(.0,.52),(.20,.54),(.40,.51)],.016,.007),([(.0,.64),(.16,.655),(.30,.63)],.015,.004),([(.040,.09),(.054,.19)],.010,.010),([(.19,-.118),(.31,-.155),(.45,-.118)],.015,.014),([(.24,-.170),(.33,-.195),(.43,-.170)],.013,.006)],hl_=hl,scalpc='2e2420')
+    f=Head(hc,.114,np.eye(3),**k); P=[f.part(),f.balls(),brows2(f,(.018,.040,.032,.010),h=.024)]; old=bard.face(hc,np.eye(3)); w=onto(f,old); P+=whiskers(w,neat)
+    comb=lambda q: np.arctan2(q[:,2]-.05,np.abs(q[:,0]-.08)+.14)*1.5*np.where(q[:,0]>.08,1,-1)+.07*np.sin(q[:,1]*7+1)
+    P.append(hairmass(f,hl,lambda q: .060+.030*sst(.2,.9,q[:,2]),comb,col)); R_,i=swept(f,hl,col,((30,56,.20,120,134,.10),(44,62,.21,112,142,.10),(58,72,.19,106,146,.09),(72,84,.15,104,144,.08)),.06,12,.12,greyat=(.80,.85,.65,.45)); P+=R_
+    return f,P,smaller(f,.925,.040)
+def mage_head(hc):
+    """a woman near seventy who reads tides: broad nose, deep smile folds, heavy lids over amber eyes, silver hair"""
+    hl=hairline(.80,.0,.62,-.10,-.62,70.); col=('8e867e','4a423e','d8d2c8')
+    k=dict(skin='875640',skin2='4a2a22',blush='8a4030',lip='743c36',lipd='2a1214',iris='a8803e',iris2='3a2410',brow='a8a098',lash='1a0e0c',white='d6c8b8',lashw=.015,wing=.008,
+        ew=.300,hu=(.060,.056),hl=(.044,.044),tilt=(-.016,-.012),look=(-.004,-.004),brow_y=-.006,brow_z=-.004,brow_r=(.036,.050,.044,.032),browp=[(.105,.130),(.26,.186),(.45,.196),(.61,.108)],browa=(-.03,.02),browlift=(.004,.012),
+        jx=.480,jz=-.675,jr=.100,chinw=.052,chiny=-.750,chinz=-.985,chinh=.096,cheek_x=.024,cheek_r=1.06,cheek_z=.030,hollow=.050,full=.0,temple=.060,br=.066,hump=.014,bend=.0,tipy=-1.060,tipz=-.390,tipr=.080,ala=.138,alar=1.12,mx=(-.210,.215),mz=(-.698,-.706,-.700,-.698,-.682),lu=.036,ll=.056,nlf=1.25,ruddy=.42,
+        creases=[([(.500,.004),(.60,.042),(.70,.060)],.012,.010),([(.505,-.024),(.61,-.032),(.71,-.040)],.012,.011),([(.500,-.052),(.60,-.092),(.69,-.130)],.011,.009),([(.490,-.080),(.56,-.140),(.62,-.200)],.011,.006),([(.0,.36),(.22,.385),(.44,.355)],.016,.010),([(.0,.47),(.22,.49),(.44,.46)],.016,.010),([(.0,.58),(.20,.60),(.40,.57)],.016,.008),([(.034,.09),(.046,.20)],.011,.010),([(.19,-.112),(.31,-.150),(.45,-.112)],.015,.015),([(.23,-.165),(.33,-.196),(.45,-.165)],.014,.010),([(.330,-.60),(.365,-.74),(.345,-.85)],.024,.009),([(.45,-.52),(.475,-.63),(.460,-.72)],.026,.005),([(.055,-.640),(.060,-.600)],.007,.004),([(.115,-.640),(.125,-.600)],.007,.004)],hl_=hl,scalpc='6a625c')
+    jowl=lambda s,q,m,d: d-.018*np.exp(-(((m-A([.37,-.52,-.90]))/A([.12,.20,.12]))**2).sum(1))
+    f=Head(hc,.114,np.eye(3),sdf=jowl,**k); P=[f.part(6800),f.balls(),brows2(f,(.010,.024,.018,.008))]
+    comb=lambda q: np.arctan2(q[:,2]-.05,np.abs(q[:,0])+.14)*1.5*np.where(q[:,0]>0,1,-1)+.05*np.sin(q[:,1]*6+1)
+    P.append(hairmass(f,hl,lambda q: .060+.030*sst(.2,.9,q[:,2]),comb,col)); R_,i=swept(f,hl,col,((14,48,.21,128,122,.09),(28,52,.21,120,130,.09),(42,60,.19,112,138,.085),(58,72,.17,106,142,.08)),.0,14,.30); P+=R_
+    return f,P,smaller(f,.93,.045)
+def barbarian_head(hc):
+    """a big man around forty who cuts peat: a slab of a brow, a wide nose flattened by somebody's elbow, small pale eyes, a full beard, hair tied up off his face"""
+    hl=hairline(.80,.03,.62,-.24,-.68,70.); col=('6a4226','2a140c','a8744a')
+    k=dict(skin='bd8560',skin2='7a4430',blush='aa4834',lip='8a4c42',lipd='30161a',iris='6a8494',iris2='1e2e3a',brow='4a2814',lash='1e120c',skull=(.830,.98,.82),
+        ew=.290,hu=(.052,.050),hl=(.042,.042),tilt=(.004,.008),look=(.006,-.004),brow_y=.040,brow_z=-.010,brow_r=(.060,.080,.068,.046),browp=[(.085,.118),(.27,.170),(.47,.176),(.63,.110)],browa=(-.04,-.01),browlift=(-.012,-.004),
+        jx=.625,jz=-.710,jr=.130,chinw=.110,chiny=-.770,chinz=-1.030,chinh=.115,cheek_x=.030,cheek_r=1.10,cheek_z=.010,hollow=.015,full=.020,temple=.045,br=.080,hump=.020,bend=-.030,tipy=-1.075,tipz=-.385,tipr=.092,ala=.148,alar=1.15,mx=(-.215,.215),mz=(-.708,-.710,-.704,-.704,-.698),lu=.030,ll=.050,nlf=.70,ruddy=.42,stub=.95,stubc='4a2c1a',grime=.30,freckle=.25,
+        scars=[([(.30,.34),(.36,.20),(.40,.08)],[.002,.006,.002],.8)],
+        creases=[([(.500,.004),(.60,.036),(.69,.050)],.011,.008),([(.505,-.026),(.61,-.036),(.70,-.046)],.011,.008),([(.0,.42),(.22,.445),(.44,.415)],.017,.008),([(.0,.54),(.20,.56),(.40,.53)],.016,.006),([(.045,.08),(.060,.19)],.012,.013),([(.19,-.115),(.31,-.148),(.45,-.115)],.015,.011)],hl_=hl,scalpc='3a2014')
+    f=Head(hc,.120,np.eye(3),**k); P=[f.part(),f.balls(),brows2(f,(.022,.046,.036,.010),h=.028)]
+    comb=lambda q: np.arctan2(q[:,2]-.05,np.abs(q[:,0])+.14)*1.5*np.where(q[:,0]>0,1,-1)+.05*np.sin(q[:,1]*6+1)
+    P.append(hairmass(f,hl,lambda q: .070+.055*sst(.2,.9,q[:,2]),comb,col)); R_,i=swept(f,hl,col,((8,38,.23,150,106,.11),(20,42,.23,138,118,.11),(33,50,.22,126,130,.105),(46,60,.21,116,142,.10),(60,73,.17,108,146,.09)),.34,17,.06,ln_=(138,150,.16)); P+=R_
+    for p,w in(([(.62,-.36,.74),(.78,-.46,.42),(.84,-.42,.06),(.82,-.34,-.34),(.78,-.36,-.74)],.075),([(-.62,-.32,.74),(-.80,-.40,.40),(-.86,-.34,.02),(-.83,-.28,-.42),(-.80,-.32,-.90)],.080)): P.append(lk(f,i,p,w,col,.1,flat=.5,sub=4,seg=5)); i+=1
+    old=Face(hc,.118,np.eye(3),jaw=.600,jawz=-.60,cheek=.710,chin=(0,-.70,-.970),chinr=(.20,.16,.14),nl=.195,nw=.086,nup=.0,ew=.330,hu=(.100,.104),mx=(-.20,.20),mz=(-.665,-.668,-.664,-.664,-.655)); w=onto(f,old); return f,P,w
+HEADS=dict(knight=knight_head,rogue=rogue_head,bard=bard_head,mage=mage_head,barbarian=barbarian_head)
+if __name__=='__main__': w=sys.argv[1]; hz=float(os.environ.get('HZ',0)); f,P=HEADS[w](A([0,-.036-.009,hz]))[:2]; P=P[:1] if os.environ.get('ONLY') else P; bake2(os.environ.get('NM','hd_')+w,P,int(sys.argv[2]),ao=.12,rays=int(os.environ.get('RAYS',16)))

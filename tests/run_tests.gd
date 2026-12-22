@@ -1561,6 +1561,19 @@ func test_town_pose_puts_the_carried_thing_where_the_pose_wants_it() -> void:
 		b.free()
 
 
+## The lobby's hero buttons show who you are picking.
+func test_town_every_hero_has_a_picture_for_the_pick_screen() -> void:
+	var seen := {}
+	for h in Rules.HEROES:
+		var f: String = Town.portrait(h.cls)
+		check(ResourceLoader.exists(f), "no picture of the " + str(h.cls))
+		if ResourceLoader.exists(f):
+			var t: Texture2D = load(f)
+			check(t.get_size() == Vector2(264, 300), "%s's picture is %s" % [h.cls, t.get_size()])
+			check(not seen.has(t.get_image().get_data().hex_encode().md5_text()), "%s has their own picture" % h.cls)
+			seen[t.get_image().get_data().hex_encode().md5_text()] = true
+
+
 func test_town_no_kaykit_left_in_the_room() -> void:
 	var src := FileAccess.get_file_as_string("res://scripts/rnd_room_view.gd")
 	check(not src.contains("kaykit/") and not src.contains("\"dungeon_") and not src.contains("monster_skeleton"), "the room, its heroes and its monsters are all ours")

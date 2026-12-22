@@ -13,4 +13,4 @@ def trace(f,ang,el=0.,W=300,H_=360,sp=2.75):
     n=nz(n+1e-12); L=lambda v,c: np.clip(n@nz(A([v]))[0],0,1)[:,None]*A(c); Rl=lambda v: R@A(v,float)
     c=L(Rl((-.6,-.7,.65)),(.95,.85,.72))*.85+L(Rl((.9,-.3,.2)),(.35,.42,.62))*.55+.10+.10*n[:,2:3]; c[~hit]=[.16,.2,.25]; return (np.clip(c,0,1)**.8*255).astype('u1').reshape(H_,W,3)
 for w in sys.argv[1:]:
-    f,P=HEADS[w](A([0,0,0.])); S_=f.S; bl_=P[1].f; g=lambda p: np.minimum(f.sdf_(p),bl_(p)); I_.fromarray(np.hstack([trace(g,a) for a in(0,-.75,-1.5)])).save(OUT+'clay_%s.jpg'%w,quality=88)
+    f,P=HEADS[w](A([0,0,0.]))[:2]; S_=f.S; bl_=P[1].f; g=lambda p: np.minimum(f.sdf_(p),bl_(p)); I_.fromarray(np.hstack([trace(g,a) for a in(0,-.75,-1.5)])).save(OUT+'clay_%s.jpg'%w,quality=88)

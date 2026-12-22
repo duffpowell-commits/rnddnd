@@ -1155,6 +1155,12 @@ func _table_checks() -> void:
 	var bo_btn: Button = game.find_child("Hero_" + bo_cls, true, false)
 	_check(pick != null and pick.get_child_count() == 5 and bo_btn != null and bo_btn.disabled and bo_btn.text.contains("Bo"),
 		"HERO PICK PASS (five heroes in the lobby; Bo's %s shows his name and can't be taken)" % bo_cls)
+	var faces := {}
+	if pick != null:
+		for b in pick.get_children():
+			if (b as Button).icon != null and (b as Button).size.y >= 150.0 and (b as Button).size.x >= 100.0:
+				faces[(b as Button).icon.resource_path] = true
+	_check(faces.size() == 5, "HERO PICTURE PASS (each hero button shows its own hero: %d of 5)" % faces.size())
 	await _click_node(game.find_child("Hero_bard", true, false))
 	await _until(func(): return str(net.table.state.actors[game.me()].cls) == "bard", 5.0)
 	await _frames(10)

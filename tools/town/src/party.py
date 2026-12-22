@@ -2,7 +2,7 @@
 python3 party.py knight|mage|rogue|barbarian <res>, then skin.py <name>"""
 from bard import *
 import bard
-from people import knight_head, rogue_head
+from people import knight_head, rogue_head, mage_head, barbarian_head
 WET_='4d5a34'
 TR=dict(knight=dict(),mage=dict(),rogue=dict(sh=.148,hipw=.080),barbarian=dict(sh=.205,hipw=.098,arm=(.250,.238),neck=.060,tor=.452))
 def trig_(n):
@@ -69,10 +69,9 @@ def knight():
     hands(F,sk,'3a261e',P,.052); return P
 def mage():
     J=trig_('mage'); F=Fig(J); n,pl=F.n,F.pl; P=[]; S1,S2='8a5a40','4e2c24'; sk=Sk(S1,S2); hc=J['head']+A([0,-.036,.125])
-    f=face2(hc,S1,S2,'8a3c30',lines=.75,fold=.6,jaw=.480,cheek=.665,chin=(0,-.68,-.970),chinr=(.145,.13,.12),nl=.205,nw=.078,nup=.0,ew=.355,hu=(.102,.106),iris='b0803a',iris2='4a2a12',lip='7a3a34',lu=.048,ll=.066,mx=(-.20,.215),mz=(-.650,-.665,-.655,-.642,-.618),lashw=.026,wing=.05,brow='8a8078',browp=[(.10,.150),(.28,.215),(.48,.215),(.66,.130)],scalp='4a4240')
-    P+=[f.part(5000),f.balls(),f.brows((.022,.036,.028,.006),h=.040)]+hair(f,True,0.,12,base='8e867e',root='4a423e',tip='d8d2c8')
+    f,Q,cap=mage_head(hc); P+=Q
     # a wide hat woven from reeds, dented, tipped back so the face stays in the light
-    T=ry(-.07)@rx(-.20); o=f.w((0,.12,.80)); S=f.S
+    T=ry(-.07)@rx(-.20); o=cap.w((0,.12,.80)); S=cap.S
     def rf(s,t): a=2*np.pi*s; r=np.interp(t,[0,.12,.26,.36,1],[.04,.55,.86,1.02,2.75])*S; z=np.interp(t,[0,.12,.26,.36,1],[.92,.86,.52,.16,-.34])*S; w=sst(.36,1.,t); z=z+w*S*(.16*np.sin(a*2+.6)+.07*np.sin(a*5)-.10*(np.cos(a)>9)); return o+np.stack([r*np.sin(a),-r*np.cos(a),z],1)@T.T
     def rc(c,col): a,t=c.S[:,0],c.S[:,1]; w1=.5+.5*np.sin(a*2*np.pi*64); w2=.5+.5*np.sin(t*150+np.pi*(np.floor(a*64)%2)); b=mix(H('8a7a46'),H('b09a5c'),w2)*(.62+.48*w1)[:,None]; b=mix(b,H('4e5a34'),sst(.52,.70,fbm(c.P,9,3,5))*.55); b=mix(b,H('57304a'),((t>.27)&(t<.35))*.95); return mix(b,b*.55,(c.S[:,2]<0)*.6)
     h_=SP('hat',rf,40,16,cloth('9a8a52','5a5030',seed=2,weave=0,extra=rc),thick=.009); q,N=h_.PN(A([.3]),A([.8]),1.); h_.flip=1 if N[0,2]>0 else -1; P.append(h_)
@@ -119,15 +118,14 @@ def ren(P,to):
     return P
 def barbarian():
     J=trig_('barbarian'); F=Fig(J); n,pl=F.n,F.pl; P=[]; S1,S2='c28a66','8a5040'; sk=Sk(S1,S2); hc=J['head']+A([0,-.036,.128]); HC=('6a4226','2a140c','b4824e')
-    f=face2(hc,S1,S2,'b04838',S=.118,lines=.55,fold=.4,grime=.45,jaw=.600,jawz=-.60,cheek=.710,chin=(0,-.70,-.970),chinr=(.20,.16,.14),nl=.195,nw=.086,nup=.0,ew=.330,hu=(.100,.104),iris='5a7a9a',iris2='1e3040',lip='94504a',mx=(-.20,.20),mz=(-.665,-.668,-.664,-.664,-.655),brow='4a2814',browp=[(.09,.115),(.26,.175),(.48,.190),(.68,.120)],browa=(-.05,-.05),scalp='3a2014')
-    P+=[f.part(4800),f.balls(),f.brows((.036,.060,.048,.010),h=.052)]+hair(f,False,.5,41,base=HC[0],root=HC[1],tip=HC[2],px=.02)
+    f,Q,w=barbarian_head(hc); P+=Q
     # beard: a full one, two braids
     rg=np.random.default_rng(4); from hair import strands
     for k in range(17):
-        a=(k-8)/8*1.45; x=np.sin(a)*.60; y=-.46-.46*np.cos(a); z=-.66-.12*np.cos(a); L=.52*(1-.30*abs(a)/1.45)*rg.uniform(.9,1.1); P.append(lock('hbd%d'%k,[f.w(p) for p in((x,y+.06,z+.14),(x*1.06,y-.10,z-.04),(x*.98,y-.14,z-.04-L*.55),(x*.72,y-.08,z-.04-L))],.150*f.S,strands(*HC,k+3),.55,up=(np.sin(a),-np.cos(a),0),seg=6,sub=4,prof=((0,.4),(.2,1),(.6,.85),(1,.06))))
+        a=(k-8)/8*1.45; x=np.sin(a)*.60; y=-.46-.46*np.cos(a); z=-.66-.12*np.cos(a); L=.52*(1-.30*abs(a)/1.45)*rg.uniform(.9,1.1); P.append(lock('hbd%d'%k,[w.w(p) for p in((x,y+.06,z+.14),(x*1.06,y-.10,z-.04),(x*.98,y-.14,z-.04-L*.55),(x*.72,y-.08,z-.04-L))],.150*f.S,strands(*HC,k+3),.55,up=(np.sin(a),-np.cos(a),0),seg=6,sub=4,prof=((0,.4),(.2,1),(.6,.85),(1,.06))))
     for m in(-1,1):
-        for k in range(3): x0=.02+.05*k; P.append(lock('hbdm%d%d'%(m,k),[f.w(p) for p in((m*x0,-1.03+.04*k,-.53),(m*(x0+.14),-1.0+.05*k,-.60),(m*(x0+.26),-.88+.05*k,-.72),(m*(x0+.32),-.80+.04*k,-.90))],.085*f.S,strands(*HC,k),.5,up=(0,-1,.2),seg=6,sub=3))
-        P.append(tubeP('hbdb%d'%m,[f.w((m*.20,-.96,-1.10)),f.w((m*.21,-1.00,-1.34)),f.w((m*.19,-.98,-1.56))],[.022,.019,.010],strands(*HC,9),7,4)); P.append(ringP('hbdr%d'%m,f.w((m*.205,-.99,-1.40)),(0,0,1),.018,.020,.005,BRASS(2),seg=9))
+        for k in range(3): x0=.02+.05*k; P.append(lock('hbdm%d%d'%(m,k),[w.w(p) for p in((m*x0,-1.03+.04*k,-.53),(m*(x0+.14),-1.0+.05*k,-.60),(m*(x0+.26),-.88+.05*k,-.72),(m*(x0+.32),-.80+.04*k,-.90))],.085*f.S,strands(*HC,k),.5,up=(0,-1,.2),seg=6,sub=3))
+        P.append(tubeP('hbdb%d'%m,[w.w((m*.20,-.96,-1.10)),w.w((m*.21,-1.00,-1.34)),w.w((m*.19,-.98,-1.56))],[.022,.019,.010],strands(*HC,9),7,4)); P.append(ringP('hbdr%d'%m,w.w((m*.205,-.99,-1.40)),(0,0,1),.018,.020,.005,BRASS(2),seg=9))
     bod=F.torso((.182,.132),(.150,.120),(.146,.118),sl=.064,zc=.70); neck(F,.064,sk.p)
     F.add('chest',lambda p: np.maximum(bod(p)-.002,np.maximum((p-n)[:,2]-.02,-(p-pl)[:,2]+.01)),pl-A([.28,.22,.02]),n+A([.28,.20,.04]),.0056,paint(S1,S2,.62,extra=lambda c,col: (lambda k: mix(col,H('5a3422'),sst(.62,.80,fbm(k*A([90,90,26]),1.,2,3))*sst(.12,.02,np.abs(k[:,0]))*sst(.20,.30,k[:,2])*(k[:,1]<0)*.5))(c.P-pl),ao=.95),1300)
     F.add('vest',lambda p: (lambda k: np.maximum(np.maximum(np.abs(bod(p)-.014)-.008,np.maximum(-k[:,2]-.02,(p-n)[:,2]+.02)),np.where(k[:,1]<0,(.075+.10*sst(.10,.36,k[:,2])-np.abs(k[:,0]))*.8,-1)))(p-pl),pl-A([.28,.24,.04]),n+A([.28,.22,.02]),.0056,leath('5a4030',seed=6),1200); P+=F.P; F.P=[]

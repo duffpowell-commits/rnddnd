@@ -142,3 +142,8 @@ static func pose_prop(body_name: String) -> Array:
 			var face := (Vector3(0.05, 0.16, 1.0) - neck * neck.dot(Vector3(0.05, 0.16, 1.0))).normalized()
 			return ["prop_lute", Transform3D(Basis(neck.cross(face), neck, face), Vector3(0.0, 1.045, 0.250))]
 	return []
+
+
+## A hero's small picture, for buttons (tools/town/pick_pictures.gd). The same for phones and browsers.
+static func portrait(cls: String) -> String:
+	return "res://assets/ui/rnddnd_ui_hero_%s_v1.webp" % cls

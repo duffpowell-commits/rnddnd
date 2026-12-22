@@ -1,9 +1,9 @@
 # Handoff: rnddnd (newest first)
 
 **Dec 22 2026, grown-up faces and pick-screen poses, branch `claude/rnddnd-hero-faces` on top of the heroes:**
-the knight and the rogue have new heads built on bone (`tools/town/src/people.py`), all five heroes have their own standing
-pose (`Town.pose()`, clip `Pose`), the barbarian's empty stomach is filled in. Art only: no rule, number or screen changed. The
-pick screen still shows names; putting the posed heroes on it is the next step for whoever owns that screen.
+all five heroes have new heads built on bone (`tools/town/src/people.py`) and their own standing pose (`Town.pose()`, clip
+`Pose`); the barbarian's empty stomach is filled in. The lobby's hero buttons show the hero (`Town.portrait()`,
+`game.gd` `_hero_pick`), three to a row with the last two in the middle. No rule or number changed.
 
 **Dec 22 2026, the town kit (Duff: "Lock in rnddnd's look"), branch `claude/rnddnd-art` on top of the bard:**
 the cellar, the first-person hands, both skeletons and the bard are now our own handmade art. Rules, map and

@@ -45,7 +45,7 @@ def hands(F,sk,gl,P,cut):
     for k in 'RL': F.open(k,(0,0,1.),sk,gl,cut=cut,r=.0112,L=1.00,curl=(.05,.06,.06),spread=.07,thumb=(.62,.42),side=(-1 if k=='R' else 1),tris=1300)
     P+=F.P; F.P=[]
 def bard():
-    J=trig(); F=Fig(J); n,pl=F.n,F.pl; P=[]; sk=Sk(BSK['skin'],BSK['skin2']); hc=J['head']+A([0,-.036,.125]); f=face(hc,np.eye(3)); P+=[f.part(5200),f.balls(),f.brows((.034,.056,.044,.008),h=.052)]+whiskers(f)+hair(f,True)+beret(f); hp=f.w((.86,-.02,-.36)); P.append(Part('hoop',lambda p: tor(p-hp,(0,0,-.010),.012,.0022,0),hp-A([.01,.02,.03]),hp+A([.01,.02,.01]),.0016,BRASS(5),160))
+    J=trig(); F=Fig(J); n,pl=F.n,F.pl; P=[]; sk=Sk(BSK['skin'],BSK['skin2']); hc=J['head']+A([0,-.036,.125]); from people import bard_head; f,Q,cap=bard_head(hc); P+=Q+beret(cap); hp=f.w((.86,-.02,-.36)); P.append(Part('hoop',lambda p: tor(p-hp,(0,0,-.010),.012,.0022,0),hp-A([.01,.02,.03]),hp+A([.01,.02,.01]),.0016,BRASS(5),160))
     bod=F.torso((.132,.098),(.110,.090),(.114,.096),sl=.044,zc=.70); neck(F,.050,sk.p)
     def wc(c,col): k=c.P-pl; x=bod.x(k); z=k[:,2]; q=np.maximum(np.abs(((x+z)/.040)%1-.5),np.abs(((x-z)/.040)%1-.5)); col=mix(col,col*.55,sst(.44,.5,q)); return mix(col,H('3a1420'),(np.abs(x)<.0035)*(c.N[:,1]<-.2)*.9)
     F.add('vest',lambda p: np.maximum(bod(p)-.010,np.maximum((p-n)[:,2]+.012,-(p-pl)[:,2]-.030+.35*np.abs((p-pl)[:,0]))),pl-A([.2,.18,.12]),n+A([.2,.16,.03]),.0044,paint(*WINE,.72,extra=wc,ao=.9),1300,lambda p: -.0022*sst(.40,.5,np.maximum(np.abs(((bod.x(p-pl)+(p-pl)[:,2])/.040)%1-.5),np.abs(((bod.x(p-pl)-(p-pl)[:,2])/.040)%1-.5))))
