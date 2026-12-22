@@ -1645,10 +1645,13 @@ func test_town_every_hero_has_a_picture_for_the_pick_screen() -> void:
 ## Codex on b635acf: the things in your hands stayed on the room's render layer, so they missed their own soft light
 ## and the lamp beside them whited them out. Looks at the real meshes, every hero, every item, both sets.
 func test_town_what_you_hold_draws_on_the_hands_layer() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
 	for light in [false, true]:
-		Town.light = light
+		st.values["low_graphics"] = light                        # the room picks its set from Settings as it is built
 		var rv: Node3D = RoomView.new()
 		root.add_child(rv)
+		check(Town.light == light, "LOW graphics picks the light set, everything else the full one (%s)" % light)
 		rv.mode = "fp"
 		rv.watch = "me"
 		for cls in RoomView.WEAPON:
@@ -1662,13 +1665,16 @@ func test_town_what_you_hold_draws_on_the_hands_layer() -> void:
 					var bloom := Town.is_glow(mi)
 					held += 0 if bloom else 1
 					blooms += 1 if bloom else 0
+					if not bloom:
+						check(mi.mesh.resource_path.begins_with("res://assets/models/town_lo/" if light else "res://assets/models/town/"), "%s comes from the right set (light %s)" % [mi.mesh.resource_path, light])
 					check(mi.layers == (1 if bloom else RoomView.HANDS_LAYER), "%s with %s: %s draws on layer %d (light %s)" % [cls, item, "the lamp's bloom" if bloom else mi.mesh.resource_path.get_file(), mi.layers, light])
 				check(held >= 2, "%s holds something in both hands (%s)" % [cls, item])
 				check(blooms == (1 if item == "torch" else 0), "only the lamp has a bloom (%s)" % item)
 				var fills: Array = rv._vm.find_children("*", "OmniLight3D", true, false)
 				check(fills.size() == 1 and (fills[0] as OmniLight3D).light_cull_mask == RoomView.HANDS_LAYER, "one soft light, for the hands only")
-		check(rv._hand_light.light_cull_mask & RoomView.HANDS_LAYER == 0, "your own lamp lights the room, not the hand beside it")
+		check(rv._hand_light.light_cull_mask == 1, "your own lamp lights the room, and not the hand beside it (mask %d)" % rv._hand_light.light_cull_mask)
 		rv.free()
+	st.values["low_graphics"] = was
 	Town.light = false
 
 
@@ -1755,7 +1761,7 @@ func test_hero_tiles_say_who_has_whom() -> void:
 				row.size = Vector2(w * 5.0 + 60.0, 900.0)
 				root.add_child(row)
 				for h in Rules.HEROES:
-					var b: Button = HeroTile.make(h, {"mage": long, "rogue": "WWWWWWWWWWWWWW"}.get(h.cls, ""), h.cls == "bard", func(): pass)
+					var b: Button = HeroTile.make(h, {"mage": long, "rogue": "WWWWWWWWWWWWWW", "knight": "YOU", "barbarian": "FREE"}.get(h.cls, "") if hc or ts != 1 else {"mage": long, "rogue": "WWWWWWWWWWWWWW"}.get(h.cls, ""), h.cls == "bard", func(): pass)
 					b.custom_minimum_size.x = w
 					HeroTile.fit(b, w)
 					row.add_child(b)
@@ -1764,7 +1770,12 @@ func test_hero_tiles_say_who_has_whom() -> void:
 				for b: Button in row.get_children():
 					for f in HeroTile.faults(b):
 						check(false, "%s (text size %d, high contrast %s, %d wide)" % [f, ts, hc, w])
+					if str(b.get_meta("holder")) == long and w >= 146.0:
+						check((b.get_node("Col/Holder") as Label).get_line_count() == 1, "a 14-letter name isn't split on a phone's tile (text size %d, %d wide)" % [ts, w])
 				check(row.get_child_count() == 5 and row.get_children().filter(func(b): return b.get_node("Col/Who").text == "YOU").size() == 1, "five heroes, one of them yours")
+				if row.get_node("Hero_knight").disabled:              # two players who named themselves YOU and FREE
+					check(row.get_node("Hero_knight/Col/Who").text == "TAKEN" and row.get_node("Hero_knight/Col/Holder").text == "YOU"
+						and row.get_node("Hero_barbarian/Col/Who").text == "TAKEN" and row.get_node("Hero_barbarian/Col/Holder").text == "FREE", "a player's name never passes for the tile's own word")
 				row.free()
 	st.values = was
 
@@ -1773,6 +1784,22 @@ func test_hero_tiles_say_who_has_whom() -> void:
 func test_town_every_hero_carries_one_weapon_everywhere() -> void:
 	var want := {"knight": "sword", "barbarian": "axe", "rogue": "knife", "mage": "staff", "bard": "rapier"}
 	check(want.size() == Rules.HEROES.size(), "every hero in the rules is on this list")
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:                                      # first person: the piece really built, from the right set
+		st.values["low_graphics"] = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		for h in Rules.HEROES:
+			rv._build_hands(h.cls, "torch")
+			var got: PackedStringArray = []
+			for n in rv._vm_right.find_children("*", "MeshInstance3D", true, false):
+				got.append((n as MeshInstance3D).mesh.resource_path)
+			var dir := "res://assets/models/town_lo/" if light else "res://assets/models/town/"
+			check(got.size() == 2 and got[0].begins_with(dir) and got[1].begins_with(dir) and got[0].contains("_prop_%s_" % want[h.cls]) and got[1].contains("_fist_%s_" % h.cls),
+				"%s sees %s in the right hand (light %s)" % [h.cls, got, light])
+		rv.free()
+	st.values["low_graphics"] = was
 	for h in Rules.HEROES:
 		var held := str(Town.HOLDS.get(RoomView.BODY.get(h.cls, ""), "")).get_slice("_", 1)
 		var seen := str(RoomView.WEAPON.get(h.cls, "")).get_slice("_", 1)
@@ -1853,14 +1880,25 @@ func test_rnd_two_phones_tap_the_bard_at_once() -> void:
 	rig.table.outbox.connect(func(p: int, m: Dictionary):
 		if str(m.get("t", "")) == "ack":
 			acks.append([p, bool(m.ok)]))
-	# Both taps reach the host before either phone hears back.
+	# Both taps reach the host before either phone hears back: nothing is delivered to the phones
+	# until both have been handled (the acks are only collected here).
+	rig.online[0] = false
+	rig.online[1] = false
 	rig.table.handle(1, {"t": "act", "a": {"t": "pick", "cls": "bard", "id": "b-1"}})
 	rig.table.handle(0, {"t": "act", "a": {"t": "pick", "cls": "bard", "id": "a-1"}})
+	rig.online[0] = true
+	rig.online[1] = true
 	var bards := 0
 	for id in Rules.heroes(rig.table.state):
 		bards += 1 if str(rig.table.state.actors[id].cls) == "bard" else 0
 	check(bards == 1 and str(rig.table.state.actors[str(b.view.you)].cls) == "bard", "the first tap to reach the host wins; there is one bard")
-	check(acks == [[1, true], [0, false]], "the second phone is told no (%s)" % [acks])
+	var wins := 0
+	var nos := 0
+	for k in acks:
+		wins += 1 if bool(k[1]) else 0
+		nos += 0 if bool(k[1]) else 1
+	check(acks.size() == 2 and wins == 1 and nos == 1 and acks[0] == [1, true] and acks[1] == [0, false],
+		"one winner, one refusal, in the order the taps arrived (%s)" % [acks])
 
 
 func test_rnd_a_missed_swing_still_uses_up_the_song() -> void:
@@ -1880,11 +1918,20 @@ func test_rnd_a_missed_swing_still_uses_up_the_song() -> void:
 	s.turn = 0
 	s.acted = false
 	t.k.act({"t": "attack", "target": "mob_minion"})
-	var label := ""
+	var swings: Array = []
 	for e in s.log:
-		if e.get("roll", {}) is Dictionary and str(e.get("who", "")) == kh:
-			label = str(e.roll.get("label", ""))
-	check(label != "" and int(ka.get("inspired", -1)) == 0, "the song's bonus is spent by the swing, hit or miss (%s)" % label)
+		if e.get("roll", {}) is Dictionary and str(e.get("who", "")) == kh and str(e.roll.get("label", "")) != "LISTEN":
+			swings.append(e.roll)
+	check(swings.size() == 1 and str(swings[0].label) == "MISS" and int(swings[0].mod) == int(ka.hit) + int(s.cfg.song_hit_bonus),
+		"the inspired swing misses with the song's bonus in its roll (%s)" % [swings])
+	check(int(ka.get("inspired", -1)) == 0, "the song's bonus is spent by the miss")
+	s.acted = false                                               # the next swing (a later turn) has no bonus
+	t.k.act({"t": "attack", "target": "mob_minion"})
+	var later: Array = []
+	for e in s.log:
+		if e.get("roll", {}) is Dictionary and str(e.get("who", "")) == kh and str(e.roll.get("label", "")) != "LISTEN":
+			later.append(e.roll)
+	check(later.size() == 2 and int(later[1].mod) == int(ka.hit), "the next attack rolls without it (%s)" % [later])
 
 
 func test_rnd_a_hero_who_changes_class_changes_body() -> void:

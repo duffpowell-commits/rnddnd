@@ -1,6 +1,7 @@
 extends RefCounted
 ## One hero on the lobby's pick screen: picture, name, and whose it is. Three things say a hero is picked or taken,
-## and none of them is only a colour: a YOU tag, a thicker frame, and the player's name in full under a taken hero.
+## and none of them is only a colour: a word (FREE, TAKEN or a filled YOU tag), a thicker frame on yours, and the player's name
+## in full on a line of its own, so a player called YOU or FREE can't pass for either.
 ## Why a tile and not a plain button (Codex on 12d1e0d): a disabled button dims its words with its picture (3.4:1),
 ## high contrast showed no pick at all, and big text ran out of the button.
 
@@ -46,7 +47,7 @@ static func make(h: Dictionary, holder: String, mine: bool, on_press: Callable) 
 	title.add_theme_font_override("font", UI.head())
 	if mine and not UI.contrast():
 		title.add_theme_color_override("font_color", UI.ACCENT)
-	var who := UI.label("YOU" if mine else (holder if taken else "FREE"), 15)
+	var who := UI.label("YOU" if mine else ("TAKEN" if taken else "FREE"), 15 if not taken else 13)
 	who.name = "Who"
 	if mine:                                                         # a filled tag: dark on gold, or black on white
 		who.add_theme_font_override("font", UI.head())
@@ -54,27 +55,32 @@ static func make(h: Dictionary, holder: String, mine: bool, on_press: Callable) 
 		who.add_theme_stylebox_override("normal", UI.box(Color.WHITE if UI.contrast() else UI.ACCENT, Color.TRANSPARENT, 0, 5))
 	elif not taken and not UI.contrast():
 		who.add_theme_color_override("font_color", UI.DIM)
-	for l: Label in [title, who]:
+	var lines: Array[Label] = [title, who]
+	if taken:
+		var holding := UI.label(holder, 15)
+		holding.name = "Holder"
+		lines.append(holding)
+	for l in lines:
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		col.add_child(l)
 	return b
 
 
-## Lay a tile out for a width: the hero's name shrinks to one line, a player's name wraps and is never cut, and the
-## tile grows as tall as its words need.
+## Lay a tile out for a width: names shrink to stay on one line; a player's name too wide even then wraps and is
+## never cut, and the tile grows as tall as its words need.
 static func fit(b: Button, w: float) -> void:
 	var col := b.get_node_or_null("Col") as VBoxContainer
 	if col == null or w < 40.0:
 		return
 	var inner := w - PAD * 2.0
 	var title := col.get_node("HeroName") as Label
-	var font := title.get_theme_font("font")
-	var px := UI.font_size(16) + 2
-	while px > 11 and font.get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > inner - 2.0:
-		px -= 1
-	title.add_theme_font_size_override("font_size", px)
-	var need := PICTURE + float(col.get_theme_constant("separation")) * 2.0
-	for l: Label in [title, col.get_node("Who")]:
+	_one_line(title, UI.font_size(16) + 2, 11, inner - 2.0)
+	var taken := col.has_node("Holder")
+	_one_line(col.get_node("Who"), UI.font_size(13 if taken else 15) + (0 if bool(b.get_meta("mine")) else 2), 11, inner - 2.0)
+	if taken:
+		_one_line(col.get_node("Holder"), UI.font_size(15) + 2, 13, inner - 2.0)
+	var need := PICTURE + float(col.get_theme_constant("separation")) * float(col.get_child_count() - 1)
+	for l in _words(b):
 		var f := l.get_theme_font("font")
 		var s := l.get_theme_font_size("font_size")
 		var by_letter := f.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x > inner and not l.text.contains(" ")
@@ -87,6 +93,22 @@ static func fit(b: Button, w: float) -> void:
 	b.custom_minimum_size.y = maxf(150.0, need + PAD * 2.0)
 
 
+static func _words(b: Button) -> Array[Label]:
+	var out: Array[Label] = []
+	for n in ["HeroName", "Who", "Holder"]:
+		if b.has_node("Col/" + n):
+			out.append(b.get_node("Col/" + n))
+	return out
+
+
+## The biggest size, up to `most`, that keeps a label on one line; `least` when nothing does (then it wraps).
+static func _one_line(l: Label, most: int, least: int, w: float) -> void:
+	var px := most
+	while px > least and l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > w:
+		px -= 1
+	l.add_theme_font_size_override("font_size", px)
+
+
 ## What's wrong with a tile on screen, for the rule test and the bot. Empty = fine.
 static func faults(b: Button) -> PackedStringArray:
 	var out: PackedStringArray = []
@@ -96,7 +118,7 @@ static func faults(b: Button) -> PackedStringArray:
 		out.append("%s shows the wrong picture or none" % cls)
 	var back := (b.get_theme_stylebox("disabled" if b.disabled else "normal") as StyleBoxFlat)
 	var box := b.get_global_rect().grow(1.0)
-	for l: Label in [b.get_node("Col/HeroName"), b.get_node("Col/Who")]:
+	for l in _words(b):
 		if not box.encloses(l.get_global_rect()) or l.get_visible_line_count() < l.get_line_count():
 			out.append("%s: '%s' runs out of its tile" % [cls, l.text])
 		var tag := l.get_theme_stylebox("normal") as StyleBoxFlat
@@ -104,12 +126,15 @@ static func faults(b: Button) -> PackedStringArray:
 		if c < 4.5:
 			out.append("%s: '%s' is only %.1f:1 against its tile" % [cls, l.text, c])
 	var who := (b.get_node("Col/Who") as Label).text
-	if bool(b.get_meta("mine")) != (who == "YOU"):
-		out.append("%s: the YOU tag is %s" % [cls, "missing" if b.get_meta("mine") else "on the wrong hero"])
-	if bool(b.get_meta("mine")) != (back.get_border_width(SIDE_LEFT) >= 5):
+	var mine := bool(b.get_meta("mine"))
+	var holder := str(b.get_meta("holder"))
+	var badge := (b.get_node("Col/Who") as Label).has_theme_stylebox_override("normal")      # the filled tag, whatever the words say
+	if who != ("YOU" if mine else ("TAKEN" if holder != "" else "FREE")) or badge != mine:
+		out.append("%s says %s%s" % [cls, who, " in a tag" if badge else ""])
+	if mine != (back.get_border_width(SIDE_LEFT) >= 5):
 		out.append("%s: the thick frame is on the wrong tile" % cls)
-	if str(b.get_meta("holder")) != "" and (who != str(b.get_meta("holder")) or not b.disabled):
-		out.append("%s doesn't say %s has it" % [cls, b.get_meta("holder")])
+	if b.has_node("Col/Holder") != (holder != "") or (holder != "" and ((b.get_node("Col/Holder") as Label).text != holder or not b.disabled)):
+		out.append("%s doesn't say %s has it" % [cls, holder])
 	return out
 
 
