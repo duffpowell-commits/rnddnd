@@ -1492,10 +1492,13 @@ func _town_bodies(light: bool, limit: int) -> void:
 ## Codex on b635acf: the things in your hands stayed on the room's render layer, so they missed their own soft light
 ## and the lamp beside them whited them out. Looks at the real meshes, every hero, every item, both sets.
 func test_town_what_you_hold_draws_on_the_hands_layer() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
 	for light in [false, true]:
-		Town.light = light
+		st.values["low_graphics"] = light                        # the room picks its set from Settings as it is built
 		var rv: Node3D = RoomView.new()
 		root.add_child(rv)
+		check(Town.light == light, "LOW graphics picks the light set, everything else the full one (%s)" % light)
 		rv.mode = "fp"
 		rv.watch = "me"
 		for cls in RoomView.WEAPON:
@@ -1509,13 +1512,16 @@ func test_town_what_you_hold_draws_on_the_hands_layer() -> void:
 					var bloom := Town.is_glow(mi)
 					held += 0 if bloom else 1
 					blooms += 1 if bloom else 0
+					if not bloom:
+						check(mi.mesh.resource_path.begins_with("res://assets/models/town_lo/" if light else "res://assets/models/town/"), "%s comes from the right set (light %s)" % [mi.mesh.resource_path, light])
 					check(mi.layers == (1 if bloom else RoomView.HANDS_LAYER), "%s with %s: %s draws on layer %d (light %s)" % [cls, item, "the lamp's bloom" if bloom else mi.mesh.resource_path.get_file(), mi.layers, light])
 				check(held >= 2, "%s holds something in both hands (%s)" % [cls, item])
 				check(blooms == (1 if item == "torch" else 0), "only the lamp has a bloom (%s)" % item)
 				var fills: Array = rv._vm.find_children("*", "OmniLight3D", true, false)
 				check(fills.size() == 1 and (fills[0] as OmniLight3D).light_cull_mask == RoomView.HANDS_LAYER, "one soft light, for the hands only")
-		check(rv._hand_light.light_cull_mask & RoomView.HANDS_LAYER == 0, "your own lamp lights the room, not the hand beside it")
+		check(rv._hand_light.light_cull_mask == 1, "your own lamp lights the room, and not the hand beside it (mask %d)" % rv._hand_light.light_cull_mask)
 		rv.free()
+	st.values["low_graphics"] = was
 	Town.light = false
 
 
