@@ -24,8 +24,8 @@ docs/renders/eyes/
 # job (never committed), read at res://webclient/ by scripts/rnd_http.gd.
 webclient/
 
-# robot-DM server (server/): npm deps, wrangler output, local ledgers
+# robot-DM server (server/): npm deps, wrangler output, local ledgers with their locks
 server/node_modules/
 server/dist/
 server/.wrangler/
-dm_ledger.json
+dm_ledger.json*

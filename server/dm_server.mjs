@@ -23,6 +23,8 @@
 //   DM_CAP_USD      monthly cap; can only LOWER the ceiling in lib/ledger.mjs: $5 (OpenAI alone: $70
 //                   until the end of Dec 26 2026 Central)
 //   DM_LEDGER       file that keeps the month's count; default ./dm_ledger.json
+//                   A missing file stops a server whose calls cost money (it would forget the month)
+//   DM_LEDGER_NEW   "yes" on the very first start only: makes the ledger file. Refused if one exists
 //   DM_TABLE_PASS   optional shared word the host phone must send (header x-table-pass)
 //   DM_API_KEY      a live provider's key. Read only by that provider. Never logged or returned.
 // The mocks need no install: `node server/dm_server.mjs`. Tests: `node --test server/`. The claude
@@ -31,7 +33,8 @@
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { Ledger, capFor } from "./lib/ledger.mjs";
+import fs from "node:fs";
+import { Ledger, capFor, claimLedger } from "./lib/ledger.mjs";
 import { readRequest, buildPrompt, cleanLines } from "./lib/prompt.mjs";
 import { load, worstCaseMicro, actualMicro } from "./lib/providers.mjs";
 
@@ -216,13 +219,36 @@ function withTimeout(promise, ms) {
   ]).finally(() => clearTimeout(timer));
 }
 
+/** The month's ledger file, for this server alone. Throws a plain sentence instead of counting from
+ *  zero: a blank path, a file that has gone missing, or another server already on it. */
+function openLedger(env, provider) {
+  const asked = env.DM_LEDGER ?? "dm_ledger.json";
+  if (String(asked).trim() === "") throw new Error("DM_LEDGER is blank. Give the ledger a file: without one the month's count would be lost at every restart.");
+  const wantNew = String(env.DM_LEDGER_NEW ?? "") === "yes";
+  const claim = claimLedger(asked);
+  try {
+    const found = fs.existsSync(claim.file);
+    const costs = provider.paid || provider.price.in > 0 || provider.price.out > 0;
+    if (found && wantNew) throw new Error(`There is already a ledger at ${claim.file}. Take DM_LEDGER_NEW away: it only makes the first one.`);
+    if (!found && costs && !wantNew) throw new Error(`No ledger at ${claim.file}. If this is the very first start, use DM_LEDGER_NEW=yes once. If it isn't, this month's count is lost: put the file back.`);
+    const ledger = new Ledger({ file: claim.file, capMicro: capFor(env.DM_CAP_USD), provider: provider.name, mine: claim.mine });
+    if (!found && !ledger.create()) throw new Error(`The ledger cannot be written: ${ledger.locked}`);
+    return { ledger, release: claim.release };
+  } catch (e) {
+    claim.release();
+    throw e;
+  }
+}
+
 /** Start from settings. Returns the http.Server (tests close it). */
 export function start(env = process.env) {
   const provider = load(env);
-  const ledger = new Ledger({ file: env.DM_LEDGER ?? "dm_ledger.json", capMicro: capFor(env.DM_CAP_USD), provider: provider.name });
+  const { ledger, release } = openLedger(env, provider);
   const log = (what, extra = {}) => console.log(JSON.stringify({ at: new Date().toISOString(), what, ...extra }));
   const server = http.createServer(createApp({ provider, ledger, tablePass: String(env.DM_TABLE_PASS ?? ""), log }));
   server.requestTimeout = 10000;
+  server.on("close", release);
+  process.once("exit", release);
   server.listen(Number(env.PORT ?? 8787), env.HOST ?? "0.0.0.0", () => {
     const s = ledger.status();
     log("listening", { port: server.address().port, provider: provider.name, paid: provider.paid, cap_usd: s.cap_usd, spent_usd: s.spent_usd, month: s.month, locked: s.locked !== "" });

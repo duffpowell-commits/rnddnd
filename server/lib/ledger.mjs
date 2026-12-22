@@ -20,12 +20,18 @@
 // never too low.
 // A ledger file that cannot be read or does not make sense locks the ledger: every reserve says no
 // until a person looks at it. It never quietly restarts from zero.
-// Run ONE server per ledger file. Two servers on two files would each allow the full cap.
+// One server per ledger file, enforced: claimLedger() takes `<file>.lock` before the file is read, and
+// a second server on the same file refuses to start. Two servers on two FILES would each allow the
+// full cap: nothing here can see that, so give them one path.
+// A missing file is not a fresh start. Only DM_LEDGER_NEW=yes makes a new ledger, and only where
+// there is none (dm_server.mjs start).
 // On Cloudflare (server/worker.mjs) the ledger lives in ONE Durable Object's storage instead of a
 // file (`store`), and every call in the world goes through that one object.
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 
 export const HARD_CAP_MICRO = 5_000_000;
 export const PROMO_CAP_MICRO = 70_000_000;
@@ -51,6 +57,81 @@ export function capFor(requestedUsd) {
   return Math.min(PROMO_CAP_MICRO, Math.floor(n * 1_000_000));
 }
 
+/** One path per file, however it was written (relative, through a link). */
+function realFile(file) {
+  if (fs.existsSync(file)) return fs.realpathSync(file);
+  const dir = path.dirname(path.resolve(file));
+  fs.mkdirSync(dir, { recursive: true });
+  return path.join(fs.realpathSync(dir), path.basename(file));
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code !== "ESRCH";           // no permission to signal it = it exists
+  }
+}
+
+/** Write `text` so that `to` either appears whole or not at all, and never replaces what is there. */
+function linkNew(to, text) {
+  const tmp = `${to}.${process.pid}.${randomUUID()}`;
+  fs.writeFileSync(tmp, text);
+  try {
+    fs.linkSync(tmp, to);
+    return true;
+  } catch (e) {
+    if (e.code === "EEXIST") return false;
+    throw e;
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+/**
+ * Take a ledger file for this process alone. Returns {file, mine(), release()}; throws a plain
+ * sentence when another server has it. A lock left by a server that died on this machine is taken
+ * over; anything unclear (another machine, a lock nobody can read) is refused, because guessing
+ * wrong would let two servers each spend the cap.
+ */
+export function claimLedger(file) {
+  const real = realFile(file);
+  const lock = real + ".lock";
+  const me = JSON.stringify({ pid: process.pid, host: os.hostname(), id: randomUUID() });
+  const read = () => { try { return fs.readFileSync(lock, "utf8"); } catch { return null; } };
+  const busy = (why) => new Error(`Another server is already using this ledger (${why}). One server per ledger: two would each spend the full cap. If you are sure none is running, delete ${lock} (and ${lock}.clearing if it is there).`);
+  const dead = (text) => {
+    let d;
+    try { d = JSON.parse(text); } catch { throw busy("its lock cannot be read"); }
+    if (d?.host !== os.hostname() || !Number.isSafeInteger(d?.pid)) throw busy(`on ${String(d?.host).slice(0, 40)}`);
+    if (d.pid !== process.pid && alive(d.pid)) throw busy(`process ${d.pid}`);
+    if (d.pid === process.pid && claimed.has(lock)) throw busy("this very process");
+  };
+  if (!linkNew(lock, me)) {
+    const old = read();
+    if (old !== null) dead(old);
+    // The holder is gone. Only one server may clear its lock, and it looks again once it is alone:
+    // another may have taken over in between, and its fresh lock must not be the one that is removed.
+    const clearing = lock + ".clearing";
+    if (!linkNew(clearing, me)) throw busy("another server is taking it over");
+    try {
+      const now = read();
+      if (now !== null) {
+        dead(now);
+        fs.rmSync(lock);
+      }
+      if (!linkNew(lock, me)) throw busy("another server was faster");
+    } finally {
+      fs.rmSync(clearing, { force: true });
+    }
+  }
+  claimed.add(lock);
+  const mine = () => read() === me;
+  return { file: real, mine, release: () => { if (mine()) fs.rmSync(lock, { force: true }); claimed.delete(lock); } };
+}
+const claimed = new Set();
+
 export class Ledger {
   /**
    * @param {object} o
@@ -60,13 +141,15 @@ export class Ledger {
    * @param {number} o.capMicro   already clamped by capFor()
    * @param {string} [o.provider] who is being paid (DM_PROVIDER); left out = no promo, $5 at most
    * @param {() => Date} [o.now]
+   * @param {() => boolean} [o.mine]  still the only server on this file? (claimLedger); asked before every write
    */
-  constructor({ file = null, store = null, capMicro = HARD_CAP_MICRO, provider = "", now = () => new Date() } = {}) {
+  constructor({ file = null, store = null, capMicro = HARD_CAP_MICRO, provider = "", now = () => new Date(), mine = () => true } = {}) {
     this.file = file;
     this.store = store;
     this.requestedMicro = Math.max(0, Math.floor(capMicro));      // held under ceilingAt(now, provider) on every read
     this.provider = String(provider ?? "");
     this.now = now;
+    this.mine = mine;
     this.locked = "";
     this.month = monthKey(now());
     this.spent = 0;
@@ -95,15 +178,14 @@ export class Ledger {
     try {
       const d = JSON.parse(text);
       const ok = typeof d.month === "string" && /^\d{4}-\d{2}$/.test(d.month) &&
-        Number.isSafeInteger(d.spent) && d.spent >= 0 &&
-        Number.isSafeInteger(d.held ?? 0) && (d.held ?? 0) >= 0;
+        ["spent", "held", "calls", "refused"].every((k) => Number.isSafeInteger(d[k]) && d[k] >= 0);
       if (!ok) throw new Error("ledger fields are not what this server writes");
       this.month = d.month;
       // Holds left open by a crash may have been billed: count them.
-      this.spent = d.spent + (d.held ?? 0);
-      this.calls = Number.isSafeInteger(d.calls) ? d.calls : 0;
-      this.refused = Number.isSafeInteger(d.refused) ? d.refused : 0;
-      if ((d.held ?? 0) > 0) this._save();
+      this.spent = d.spent + d.held;
+      this.calls = d.calls;
+      this.refused = d.refused;
+      if (d.held > 0) this._save();
     } catch (e) {
       this.locked = "ledger unreadable: " + e.message;
     }
@@ -122,6 +204,10 @@ export class Ledger {
 
   _save() {
     if (!this.file && !this.store) return true;
+    if (!this.mine()) {
+      this.locked = "another server took this ledger over";
+      return false;
+    }
     try {
       const text = JSON.stringify({ month: this.month, spent: this.spent, held: this._held(), calls: this.calls, refused: this.refused });
       if (this.store) {
@@ -130,8 +216,18 @@ export class Ledger {
       }
       const tmp = this.file + ".tmp";
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      fs.writeFileSync(tmp, text);
+      // On the disk before the rename, and the rename on the disk before the call: a power cut leaves
+      // the old count or the new one, never an empty file and never a call nobody counted.
+      const fd = fs.openSync(tmp, "w");
+      try {
+        fs.writeSync(fd, text);
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
       fs.renameSync(tmp, this.file);
+      const at = fs.openSync(path.dirname(this.file), "r");
+      try { fs.fsyncSync(at); } finally { fs.closeSync(at); }
       return true;
     } catch (e) {
       this.locked = "ledger cannot be written: " + e.message;
@@ -179,6 +275,11 @@ export class Ledger {
     this.spent += cost;
     this.calls += 1;
     this._save();
+  }
+
+  /** Put a brand-new ledger on the disk before anything is spent. Returns false when it can't. */
+  create() {
+    return this._save();
   }
 
   status() {

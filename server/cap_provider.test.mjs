@@ -104,7 +104,7 @@ test("Node server: same rule through start()", async () => {
   try {
     for (const [name, want] of [["openai", 70], ["claude", 5]]) {
       mock.timers.enable({ apis: ["Date"], now: DURING });
-      const s = start({ ...FOR[name], PORT: "0", HOST: "127.0.0.1", DM_LEDGER: path.join(dir, name + ".json") });
+      const s = start({ ...FOR[name], PORT: "0", HOST: "127.0.0.1", DM_LEDGER: path.join(dir, name + ".json"), DM_LEDGER_NEW: "yes" });
       try {
         if (!s.listening) await new Promise((r) => s.once("listening", r));
         const h = await (await fetch(`http://127.0.0.1:${s.address().port}/v1/health`)).json();

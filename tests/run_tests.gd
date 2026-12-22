@@ -858,6 +858,8 @@ class FakeDM:
 				done.call(200, {"lines": ["(live) %s" % str(body.beat)]})
 			"late":
 				waiting.append(func(): done.call(200, {"lines": ["(live) %s" % str(body.beat)]}))
+			"hang":                                                 # no answer until the phone's own timeout
+				waiting.append(func(): done.call(0, {}))
 			"down":
 				done.call(0, {})
 			"cap":
@@ -975,6 +977,100 @@ func test_rnd_live_dm_falls_back_to_authored_lines() -> void:
 	var heard: Array = []
 	twice.request("door", {}, "torch", func(lines: Array): heard.append_array(lines))
 	check(heard == ["one"], "one beat, one answer")
+
+
+func _play_until(rig: Rig, stop_when: Callable) -> void:
+	var guard := 0
+	while not stop_when.call() and guard < 300:
+		guard += 1
+		rig.play(1)
+
+
+func test_rnd_live_dm_dies_in_the_middle_of_a_fight() -> void:
+	var plain := Rig.new(42, true)
+	_solo_run(plain)
+	var fake := FakeDM.new()
+	var rig := _live_rig(42, fake)
+	var c: RefCounted = rig.join("player", "Solo")
+	c.act({"t": "persona", "persona": "torch"})
+	c.act({"t": "start"})
+	_play_until(rig, func(): return bool(rig.table.state.flags.fight))
+	var before := _said(rig.table.state).size()
+	fake.mode = "hang"                                          # the server is killed: questions go out, nothing comes back
+	var dice := int(rig.table.state.rng)
+	_play_until(rig, func(): return fake.waiting.size() >= 3)
+	check(fake.waiting.size() >= 3 and int(rig.table.state.rng) != dice, "dice are rolled and the fight goes on while %d lines hang" % fake.waiting.size())
+	check(_said(rig.table.state).size() == before, "nothing is said out of turn meanwhile")
+	fake.flush()
+	fake.mode = "down"
+	check(rig.table.narrator.provider.fell_back >= 3 and _said(rig.table.state).size() >= before + 3, "each hung beat gets its built-in line when the wait runs out")
+	rig.play()
+	check(rig.table.state.phase == "ended", "the session plays to its end")
+	var no_rev := func(st: Dictionary) -> String:                 # `rev` only counts updates sent to seats
+		var d: Dictionary = JSON.parse_string(_strip(st))
+		d.erase("rev")
+		return JSON.stringify(d)
+	check(no_rev.call(rig.table.state) == no_rev.call(plain.table.state), "same dice, health and ending as with no server at all")
+	var remote: RefCounted = rig.table.narrator.provider
+	check(_said(rig.table.state).size() == remote.live + remote.fell_back, "every beat was spoken once: %d from the server, %d built in, %d said" % [remote.live, remote.fell_back, _said(rig.table.state).size()])
+
+
+func test_rnd_host_restart_keeps_lines_still_on_their_way() -> void:
+	# Vig's review of 7d5ea58: a line asked for and not yet spoken was lost when the host app restarted.
+	for turns in [1, 6, 14]:
+		var plain := Rig.new(42, true)
+		var fake := FakeDM.new()
+		fake.mode = "late"
+		var rig := _live_rig(42, fake)
+		for r in [plain, rig]:
+			var c: RefCounted = r.join("player", "Solo")
+			c.act({"t": "persona", "persona": "torch"})
+			c.act({"t": "start"})
+			r.play(turns)
+		check(_said(rig.table.state).is_empty() and fake.waiting.size() >= 1, "%d turns in, every line is still on its way (%d)" % [turns, fake.waiting.size()])
+		var saved := JSON.stringify(JSON.from_native(rig.table.snapshot()))
+		var back: RefCounted = Table.restore(JSON.to_native(JSON.parse_string(saved)))
+		check(_said(back.state) == _said(plain.table.state), "%d turns in: after a restart each one is said once, in order, in the built-in words" % turns)
+		var said := _said(back.state)
+		fake.flush()
+		check(_said(back.state) == said, "the old answers never reach the restarted table")
+	# An answer that had arrived but was waiting its turn keeps its own words.
+	var fake2 := FakeDM.new()
+	fake2.mode = "late"
+	var rig2 := _live_rig(42, fake2)
+	var c2: RefCounted = rig2.join("player", "Solo")
+	c2.act({"t": "start"})
+	rig2.play(6)
+	var last: Callable = fake2.waiting.pop_back()
+	last.call()
+	var back2: RefCounted = Table.restore(JSON.to_native(JSON.parse_string(JSON.stringify(JSON.from_native(rig2.table.snapshot())))))
+	var words := _said(back2.state)
+	check(words.size() >= 2 and words[-1].begins_with("(live) ") and not words[0].begins_with("(live) "), "a line that had already come back is kept as it was: %s" % str(words))
+
+
+func test_rnd_a_late_line_never_reaches_the_next_session() -> void:
+	# Quit while a line is on its way, open another table: the old answer must land on nothing.
+	var net: Node = load("res://scripts/rnd_net.gd").new()
+	root.add_child(net)
+	var fake := FakeDM.new()
+	fake.mode = "late"
+	net.next_seed = 42
+	net.start_solo("torch", "Solo")
+	var remote := Narrator.Remote.new()
+	remote.transport = fake.ask
+	net.table.narrator.use(remote)
+	net.client.act({"t": "start"})
+	net.client.act({"t": "hand", "item": "blade"})
+	check(fake.waiting.size() >= 1, "a line is on its way")
+	var old: RefCounted = net.table
+	net.start_solo("host", "Next")
+	var now := str(net.table.session)
+	check(old != net.table and str(net.client.view.session) == now, "another session is open")
+	fake.flush()
+	check(str(net.client.view.session) == now and str(net.client.view.phase) == "lobby", "the old table's answer did not take the screen over")
+	check(_said(old.state).is_empty(), "and it was not spoken anywhere")
+	net.stop()
+	net.queue_free()
 
 
 func test_rnd_live_dm_lines_are_cleaned_on_the_phone() -> void:

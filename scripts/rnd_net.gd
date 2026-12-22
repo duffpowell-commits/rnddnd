@@ -103,6 +103,8 @@ func stop() -> void:
 	mode = ""
 	status = ""
 	refusal = ""
+	if table != null:
+		table.close()                                              # late lines from the DM server stay with the old table
 	table = null
 	if host != null:
 		host.close()
