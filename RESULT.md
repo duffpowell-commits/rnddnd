@@ -23,9 +23,11 @@ one build box), **browser** (a desktop browser on the build box), **device** (a 
 - **A name never hides a word.** Tone and made-up-thing checks read the whole line. A name excuses
   only its own digits, as a whole name. One list of cases for server and phone:
   `server/line_cases.json`.
-- **Proof**: `docs/proof/review_fixes_2026-12-22.txt` (the new tests red on `c9634a9`; 68 server and
-  40 game guards broken on purpose, all caught).
-- **Known gaps**: a hero called Wolf or Gold gets the built-in line whenever the AI says that name,
+- **Numbers in any script** (Vig's second look, on `c5c9544`): full-width, Arabic-Indic, circled and
+  other digits count as numbers now, and only the damage in plain digits is allowed. Same on the phone.
+- **Proof**: `docs/proof/review_fixes_2026-12-22.txt` (each round's new tests red on the head it
+  reviewed; 71 server and 42 game guards broken on purpose, all caught).
+- **Known gaps**: a number spelled as a word ("twelve") still gets through; a hero called Wolf or Gold gets the built-in line whenever the AI says that name,
   and that call is still paid for. Approvals can only be proven to be Duff's GitHub login: studio
   agents post under the same account, so "agents never press Approve" is a rule, not a lock. No live
   call has been made.

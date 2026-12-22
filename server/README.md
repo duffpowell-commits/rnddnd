@@ -46,7 +46,8 @@ copy use `server/package.json` (the official Anthropic SDK and wrangler, version
   send a prompt. The prompt is built here, so this is not a free chat endpoint.
 - Names are cut to 20 plain characters on one line. Damage is a whole number.
 - The answer is at most 2 short lines (3 for the opening). A line with a number the rules did not
-  give is dropped: the model made it up.
+  give is dropped: the model made it up. Digits of any script count (９, ٩, ⑫, ½), and only the damage
+  written in plain digits is allowed.
 - `200 {lines}` or an error: `400` bad request, `401` wrong pass, `402` cap reached, `413` too big,
   `429` slow down, `502` provider failed. On anything but 200 the phone uses its built-in line and
   stops asking for a while (30 s after a failure, 10 min after `402`).

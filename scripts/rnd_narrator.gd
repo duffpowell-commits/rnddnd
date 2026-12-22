@@ -99,7 +99,7 @@ class Remote extends RefCounted:
 		if not lines is Array:
 			return out
 		var digits := RegEx.new()
-		digits.compile("\\d+")
+		digits.compile("\\p{N}+")                  # any script's digits: ９, ٩, ⑫, ½
 		var off_room := RegEx.new()
 		off_room.compile(NOT_IN_ROOM)
 		var banned := RegEx.new()
@@ -116,7 +116,7 @@ class Remote extends RefCounted:
 				continue
 			var made_up := false
 			for m in digits.search_all(without_names(line, [str(ctx.get("who", "")), str(ctx.get("target", ""))])):
-				if dmg == 0 or int(m.get_string()) != dmg:
+				if dmg == 0 or m.get_string() != str(dmg):      # only the damage, in plain digits
 					made_up = true
 			if made_up:
 				continue

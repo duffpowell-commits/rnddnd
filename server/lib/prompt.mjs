@@ -134,8 +134,9 @@ export function cleanLines(text, facts, maxLines = MAX_LINES, tone = DEFAULT_TON
   for (const raw of String(text ?? "").split(/\r?\n/)) {
     const line = raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
     if (line === "") continue;
-    const numbers = withoutNames(line, [facts.who, facts.target]).match(/\d+/g) ?? [];
-    if (numbers.some((n) => Number(n) !== facts.dmg || facts.dmg === 0)) continue;
+    const numbers = withoutNames(line, [facts.who, facts.target]).match(/\p{N}+/gu) ?? [];
+    // Any script's digits count as a number (９, ٩, ⑫, ½), and only the damage in plain digits is allowed.
+    if (numbers.some((n) => n !== String(facts.dmg) || facts.dmg === 0)) continue;
     if (NOT_IN_ROOM.test(line) || banned.test(line)) continue;     // a made-up thing, or a word the table's tone rules out
     out.push(line.slice(0, MAX_CHARS));
     if (out.length >= maxLines) break;

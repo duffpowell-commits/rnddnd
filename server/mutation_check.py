@@ -33,7 +33,7 @@ MUTS = [
  ("any beat name is accepted", P, '  if (!BEATS.has(beat)) return { ok: false, why: "unknown beat" };', ""),
  ("a table id is not required", P, '  if (table === "") return { ok: false, why: "table is required" };', ""),
  ("names go into the prompt uncut", P, '  const s = String(v ?? "").replace(/[^\\p{L}\\p{N} \'\\-]/gu, "").replace(/\\s+/g, " ").trim().slice(0, NAME_CHARS);', '  const s = String(v ?? "");'),
- ("made-up numbers are kept", P, "    if (numbers.some((n) => Number(n) !== facts.dmg || facts.dmg === 0)) continue;", ""),
+ ("made-up numbers are kept", P, "    if (numbers.some((n) => n !== String(facts.dmg) || facts.dmg === 0)) continue;", ""),
  ("answers are not cut to two lines", P, "    if (out.length >= maxLines) break;", ""),
  ("long lines are not cut", P, "    out.push(line.slice(0, MAX_CHARS));", "    out.push(line);"),
  ("the opening gets two lines, not three", P, '  const lines = req.beat === "opening" ? 3 : MAX_LINES;', "  const lines = MAX_LINES;"),
@@ -77,6 +77,10 @@ MUTS = [
  ("part of a word counts as a name (after)", P, ')(?![\\\\p{L}\\\\p{M}\\\\p{N}_])`, "gu")', ')`, "gu")'),
  ("a name of digits excuses any number", P, "names.filter((n) => /\\p{L}/u.test(n))", "names.filter((n) => n)"),
  ("a short name breaks up a longer one", P, ".sort((a, b) => b.length - a.length)", ".sort((a, b) => a.length - b.length)"),
+ # Vig's review of c5c9544 (Dec 22): numbers in other scripts
+ ("only plain digits count as numbers", P, "match(/\\p{N}+/gu)", "match(/\\d+/g)"),
+ ("only decimal digits count as numbers", P, "match(/\\p{N}+/gu)", "match(/\\p{Nd}+/gu)"),
+ ("a number is compared after rounding", P, "n !== String(facts.dmg)", "Number(n) !== facts.dmg && Number(n) < 1e6"),
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]
 def run():

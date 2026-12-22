@@ -127,3 +127,30 @@ test("a ledger counting for OpenAI can't be handed to Claude", () => {
   assert.throws(() => createCore({ provider: load(FOR.claude), ledger }), /counts for "openai", not "claude"/);
   createCore({ provider: load(FOR.openai), ledger });
 });
+
+test("Node server: OpenAI's $6 counts when the same ledger file is started again on Claude", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dmcap-"));
+  const file = path.join(dir, "ledger.json");
+  fs.writeFileSync(file, JSON.stringify({ month: "2026-12", spent: 6_000_000, held: 0, calls: 40, refused: 0 }));
+  const quiet = mock.method(console, "log", () => {});
+  const seen = [];
+  try {
+    for (const name of ["openai", "claude", "openai"]) {
+      mock.timers.enable({ apis: ["Date"], now: DURING });
+      const s = start({ ...FOR[name], PORT: "0", HOST: "127.0.0.1", DM_LEDGER: file });
+      try {
+        if (!s.listening) await new Promise((r) => s.once("listening", r));
+        const h = await (await fetch(`http://127.0.0.1:${s.address().port}/v1/health`)).json();
+        seen.push([name, h.cap_usd, h.spent_usd, h.remaining_usd, h.capped]);
+      } finally {
+        mock.timers.reset();
+        s.closeAllConnections?.();
+        await new Promise((r) => s.close(r));
+      }
+    }
+  } finally {
+    quiet.mock.restore();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.deepEqual(seen, [["openai", 70, 6, 64, false], ["claude", 5, 6, 0, true], ["openai", 70, 6, 64, false]]);
+});

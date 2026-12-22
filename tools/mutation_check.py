@@ -37,6 +37,8 @@ MUTS = [
  ("a name of digits excuses any number on the phone", "scripts/rnd_narrator.gd", 'return letter.search(n) != null)', 'return n != "")'),
  ("a short name breaks up a longer one on the phone", "scripts/rnd_narrator.gd", 'return a.length() > b.length())', 'return a.length() < b.length())'),
  ("signs in a name are read as a pattern", "scripts/rnd_narrator.gd", 'text += "\\\\" + ch if ch in', 'text += ch if ch in'),
+ ("only plain digits count as numbers on the phone", "scripts/rnd_narrator.gd", 'digits.compile("\\\\p{N}+")', 'digits.compile("[0-9]+")'),
+ ("only decimal digits count as numbers on the phone", "scripts/rnd_narrator.gd", 'digits.compile("\\\\p{N}+")', 'digits.compile("\\\\p{Nd}+")'),
  ("live DM lines are not cut to two", "scripts/rnd_narrator.gd", '			if out.size() >= most:\n				break', '			if false:\n				break'),
  ("the phone keeps asking a server that said no", "scripts/rnd_narrator.gd", '				_rest_until = int(now.call()) + (rest_cap_ms if code == 402 else rest_error_ms)', '				pass'),
  ("over the cap rests no longer than a dead line", "scripts/rnd_narrator.gd", '(rest_cap_ms if code == 402 else rest_error_ms)', '(rest_error_ms)'),
