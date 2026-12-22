@@ -2196,6 +2196,28 @@ func test_wide_the_game_is_told_to_stay_sideways() -> void:
 	check(w == 960 and h == 540, "the base canvas is wide (%dx%d)" % [w, h])
 
 
+class FakeActivity:
+	var asked: Array = []
+	func setRequestedOrientation(how: int) -> void:
+		asked.append(how)
+
+
+class FakeRuntime:
+	var app: FakeActivity = null
+	func getActivity() -> FakeActivity:
+		return app
+
+
+## With auto-rotate off, Godot's own landscape won't turn end for end; the game asks Android for the one that does, first thing.
+func test_wide_the_phone_is_asked_for_both_ways_up() -> void:
+	var Sideways = preload("res://scripts/sideways.gd")
+	var phone := FakeRuntime.new()
+	check(not Sideways.ask(null) and not Sideways.ask(phone), "nothing to ask off a phone, or before there is an app")
+	phone.app = FakeActivity.new()
+	check(Sideways.ask(phone) and phone.app.asked == [6], "sensorLandscape: %s" % str(phone.app.asked))
+	check(FileAccess.get_file_as_string("res://scripts/boot.gd").contains("sideways.gd\").ask(Engine.get_singleton(\"AndroidRuntime\")"), "the boot screen asks")
+
+
 ## An iPhone's browser can't be told to turn, so the page turns the game. The preset must carry the script unchanged.
 func test_wide_an_upright_browser_gets_the_game_turned() -> void:
 	var cfg := ConfigFile.new()
