@@ -2,8 +2,9 @@
 
 **Dec 22 2026, the town kit (Duff: "Lock in rnddnd's look"), branch `claude/rnddnd-art` on top of the bard:**
 the cellar, the first-person hands, both skeletons and the bard are now our own handmade art. Rules, map and
-numbers are untouched. Read `docs/TOWN_KIT.md`. Knight, mage, rogue and barbarian still wear KayKit bodies,
-so this is not ready to ship. Never seen on a real phone yet; every picture is from a computer.
+numbers are untouched. Read `docs/TOWN_KIT.md`. Branch `claude/rnddnd-heroes` on top of it adds the knight, mage,
+rogue and barbarian, so no KayKit model is drawn any more. Never seen on a real phone yet; every picture is
+from a computer.
 
 **Dec 22 2026, the bard (Duff: "Add a fifth"), branch `claude/rnddnd-bard` on top of slice 2:**
 five heroes (`Rules.HEROES`, each with a one-line `line`), four seats, no two alike. Lobby pick

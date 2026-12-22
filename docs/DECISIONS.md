@@ -7,7 +7,9 @@ Builder's calls inside that, open to his eye:
   face at eye height and not the top of a skull.
 - The torch item looks like a lantern on a hooked rod. The item, its name and its rules are the same.
 - The footman swings a candlestick. His numbers are the old warrior's.
-- The KayKit dungeon and skeleton files stay in the repo but out of both exports.
+- Who the four are is the builder's pick: the knight is a red-haired guard with a scar, the mage an old tide reader in a
+  reed hat, the rogue a mask thief, the barbarian a peat cutter in a moss cape. Names and rules are unchanged.
+- The KayKit files stay in the repo but out of both exports.
 
 ## 2026-12-18: duff-ok label retired
 Duff retired the `duff-ok` label on Dec 17, 2026 and confirmed it to Claude in chat on Dec 18

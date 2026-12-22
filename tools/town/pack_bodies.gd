@@ -5,8 +5,8 @@ extends SceneTree
 const KEEP := ["Idle", "Walk", "Sword_Idle", "Sword_Regular_A", "Sword_Regular_B", "Sword_Attack", "Punch_Cross", "Spell_Simple_Shoot",
 	"Hit_Chest", "Hit_Head", "Death01", "Zombie_Idle", "Zombie_Scratch", "Zombie_Walk_Fwd", "Idle_Talking"]
 const LOOPS := ["Idle", "Walk", "Sword_Idle", "Zombie_Idle", "Zombie_Walk_Fwd", "Idle_Talking"]
-## The shamble looks at its own feet. Lift neck and head so a player at eye height meets the face.
-const CHIN_UP := {"Zombie_Idle": 26.0, "Zombie_Walk_Fwd": 22.0}
+## These look at the floor. Lift neck and head (each by this much) so a player at eye height meets the face.
+const CHIN_UP := {"Zombie_Idle": 26.0, "Zombie_Walk_Fwd": 22.0, "Sword_Idle": 13.0}
 var raw := ""
 
 

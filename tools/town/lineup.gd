@@ -1,0 +1,57 @@
+extends SceneTree
+## The five heroes side by side in the cellar, for a picture. Never shipped.
+## xvfb-run godot --path . --rendering-driver opengl3 --script tools/town/lineup.gd -- out.png [w h]
+const Town = preload("res://scripts/rnd_town.gd")
+const Rules = preload("res://scripts/rnd_rules.gd")
+const WHO := [["knight", "Sword_Idle", 0.4, 18.0], ["mage", "Idle_Talking", 1.1, 10.0], ["bard", "Sword_Idle", 0.2, 0.0], ["rogue", "Sword_Idle", 0.7, -14.0], ["barbarian", "Idle", 0.6, -14.0]]
+
+
+func _initialize() -> void:
+	go.call_deferred()
+
+
+func go() -> void:
+	var a := OS.get_cmdline_user_args()
+	root.size = Vector2i(int(a[1]), int(a[2])) if a.size() > 2 else Vector2i(1600, 1000)
+	DisplayServer.window_set_size(root.size)
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	root.msaa_3d = Viewport.MSAA_4X
+	var view = load("res://scripts/rnd_room_view.gd").new()
+	root.add_child(view)
+	view.mode = "show"
+	await process_frame
+	view.set_process(false)
+	var mid := Rules.cell_center(4, 1) + Vector3(2.2, 0, 1.9)
+	for i in WHO.size():
+		var b := Town.body(WHO[i][0])
+		root.add_child(b)
+		b.position = mid + Vector3((i - 2) * 1.55, 0, 0.35 * absf(i - 2.0) * -1.0 + 0.4)
+		b.rotation_degrees.y = WHO[i][3]
+		var ap: AnimationPlayer = b.find_child("AnimationPlayer", true, false)
+		ap.play(WHO[i][1])
+		ap.seek(WHO[i][2], true)
+		ap.pause()
+	var key := SpotLight3D.new()
+	key.light_color = Color("ffd6a4")
+	key.light_energy = 3.0
+	key.spot_range = 14.0
+	key.spot_angle = 48.0
+	key.spot_attenuation = 0.6
+	key.shadow_enabled = true
+	key.shadow_bias = 0.16
+	key.shadow_normal_bias = 6.0
+	key.shadow_blur = 2.0
+	root.add_child(key)
+	key.look_at_from_position(mid + Vector3(-2.2, 3.4, 5.6), mid + Vector3(0, 0.9, 0))
+	var cam: Camera3D = view.cam
+	cam.set_perspective(25.0, 0.1, 200.0)
+	cam.look_at_from_position(mid + Vector3(0, 1.75, 8.2), mid + Vector3(0, 1.05, 0))
+	view._hand_light.position = mid + Vector3(1.5, 2.6, 4.5)
+	view._hand_light.light_energy = 1.2
+	Town.set_fill(0.42)
+	for k in 4:
+		await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(a[0])
+	print("OK")
+	quit()

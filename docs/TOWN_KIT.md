@@ -10,7 +10,8 @@ Everything here is made in code by `tools/town/src`. No bought, downloaded or ge
 | First-person hands | `hand_*`: sword, rapier, staff, axe, knife, lantern, key | in the game |
 | Drowned guest (red scarf) and drowned footman | `body_guest`, `body_footman` | in the game |
 | Bard | `body_bard` + lute and rapier | in the game |
-| Knight, mage, rogue, barbarian | still KayKit bodies | to do, and they must not ship beside these |
+| Knight, mage, rogue, barbarian | `body_*` + sword, staff, knife, axe (`tools/town/src/party.py`) | in the game |
+| A standing pose per hero for the pick screen | | to do |
 
 ## How it loads
 `scripts/rnd_town.gd` hands out pieces (`Town.piece`), bodies (`Town.body`) and glows. One material per piece.
@@ -28,7 +29,7 @@ pip: numpy scipy scikit-image numba trimesh embreex fast-simplification xatlas p
 2. `python3 tools/town/pack_paint.py $TOWN_OUT assets/models/town c_ 1024 wall0` (prefix `c_` room, `h_` hands, `bd_` bodies)
 3. `godot --headless --path . --script tools/town/pack_meshes.gd -- $TOWN_OUT res://assets/models/town c_ wall0`,
    or `pack_bodies.gd` for a body.
-4. Look at it: `tools/town/room_shots.gd` (first person from any tile, or the map).
+4. Look at it: `tools/town/room_shots.gd` (first person from any tile, or the map), or `lineup.gd` (the five heroes).
 The light set: `tools/town/src/lowtown.sh`.
 
 ## Limits the tests hold

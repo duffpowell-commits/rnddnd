@@ -1490,4 +1490,6 @@ func _town_bodies(light: bool, limit: int) -> void:
 
 func test_town_no_kaykit_left_in_the_room() -> void:
 	var src := FileAccess.get_file_as_string("res://scripts/rnd_room_view.gd")
-	check(not src.contains("\"dungeon_") and not src.contains("monster_skeleton"), "the room and its monsters are all ours")
+	check(not src.contains("kaykit/") and not src.contains("\"dungeon_") and not src.contains("monster_skeleton"), "the room, its heroes and its monsters are all ours")
+	for h in Rules.HEROES:
+		check(RoomView.BODY.has(h.cls) and RoomView.WEAPON.has(h.cls), "%s has a body and a weapon" % h.cls)
