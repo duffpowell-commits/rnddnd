@@ -1,8 +1,10 @@
 extends SceneTree
 ## The five heroes side by side in the cellar, for a picture. Never shipped.
-## xvfb-run godot --path . --rendering-driver opengl3 --script tools/town/lineup.gd -- out.png [w h]
+## xvfb-run godot --path . --rendering-driver opengl3 --script tools/town/lineup.gd -- out.png [w h] [pose|live]
+## pose = the pick-screen poses; live = the same, solved fresh from poses.gd without packing the bodies again
 const Town = preload("res://scripts/rnd_town.gd")
 const Rules = preload("res://scripts/rnd_rules.gd")
+const Poses = preload("res://tools/town/poses.gd")
 const WHO := [["knight", "Sword_Idle", 0.4, 18.0], ["mage", "Idle_Talking", 1.1, 10.0], ["bard", "Sword_Idle", 0.2, 0.0], ["rogue", "Sword_Idle", 0.7, -14.0], ["barbarian", "Idle", 0.6, -14.0]]
 
 
@@ -23,13 +25,22 @@ func go() -> void:
 	view.set_process(false)
 	var mid := Rules.cell_center(4, 1) + Vector3(2.2, 0, 1.9)
 	for i in WHO.size():
-		var b := Town.body(WHO[i][0])
+		var how := a[3] if a.size() > 3 else ""
+		var b := Town.pose(WHO[i][0]) if how != "" else Town.body(WHO[i][0])
 		root.add_child(b)
-		b.position = mid + Vector3((i - 2) * 1.55, 0, 0.35 * absf(i - 2.0) * -1.0 + 0.4)
+		b.position = mid + Vector3((i - 2) * (1.55 if how == "" else 1.62), 0, 0.35 * absf(i - 2.0) * -1.0 + 0.4)
 		b.rotation_degrees.y = WHO[i][3]
 		var ap: AnimationPlayer = b.find_child("AnimationPlayer", true, false)
-		ap.play(WHO[i][1])
+		if how == "live":
+			var lib := AnimationLibrary.new()
+			var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+			sk.reset_bone_poses()
+			Poses.add(WHO[i][0], sk, lib)
+			ap.add_animation_library("live", lib)
+		ap.play("live/Pose" if how == "live" else "Pose" if how == "pose" else str(WHO[i][1]))
 		ap.seek(WHO[i][2], true)
+		if how != "":
+			b.rotation_degrees.y *= 0.4
 		ap.pause()
 	var key := SpotLight3D.new()
 	key.light_color = Color("ffd6a4")
@@ -44,7 +55,7 @@ func go() -> void:
 	root.add_child(key)
 	key.look_at_from_position(mid + Vector3(-2.2, 3.4, 5.6), mid + Vector3(0, 0.9, 0))
 	var cam: Camera3D = view.cam
-	cam.set_perspective(25.0, 0.1, 200.0)
+	cam.set_perspective(25.0 if a.size() < 4 else 29.5, 0.1, 200.0)
 	cam.look_at_from_position(mid + Vector3(0, 1.75, 8.2), mid + Vector3(0, 1.05, 0))
 	view._hand_light.position = mid + Vector3(1.5, 2.6, 4.5)
 	view._hand_light.light_energy = 1.2

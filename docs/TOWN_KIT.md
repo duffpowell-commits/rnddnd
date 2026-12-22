@@ -11,7 +11,7 @@ Everything here is made in code by `tools/town/src`. No bought, downloaded or ge
 | Drowned guest (red scarf) and drowned footman | `body_guest`, `body_footman` | in the game |
 | Bard | `body_bard` + lute and rapier | in the game |
 | Knight, mage, rogue, barbarian | `body_*` + sword, staff, knife, axe (`tools/town/src/party.py`) | in the game |
-| A standing pose per hero for the pick screen | | to do |
+| A standing pose per hero for the pick screen | clip `Pose` in each `body_*`, `Town.pose()` | ready; the pick screen itself still shows names only |
 
 ## How it loads
 `scripts/rnd_town.gd` hands out pieces (`Town.piece`), bodies (`Town.body`) and glows. One material per piece.
@@ -28,13 +28,23 @@ A browser, or LOW graphics, gets `assets/models/town_lo/`: the same pieces, ligh
 - Browser size, Dec 22 2026: 28 MB of game files plus the 32 MB engine, 29 MB if the host squeezes them (it doesn't
   yet). With KayKit the game files were 16 MB.
 
+## Faces and poses (Dec 22 2026)
+- `tools/town/src/people.py` builds a head on bone: brow ridge, cheek arch, jaw corner, a wedge nose, lids round a real
+  eyeball. The knight and the rogue use it. The bard, mage and barbarian still wear the older face (`mk.Face`).
+  Shape first, paint later: `python3 clay.py knight` draws it in grey in about 20 seconds.
+- `Town.pose("knight")` hands back a hero standing their own way and breathing, with sword, staff, axe or lute where the
+  pose wants it. Turn them to the camera; nothing else to set.
+- A pose is a few lines in `tools/town/poses.gd` (where hips, feet and hands go; the limbs are solved to reach). Look with
+  `pose_shots.gd -- out.png live knight`, then `add_poses.gd` writes it into both sets.
+
 ## Rebuild a piece
 pip: numpy scipy scikit-image numba trimesh embreex fast-simplification xatlas pillow. `export TOWN_OUT=/some/folder/`
 1. `cd tools/town/src && python3 cellar.py wall0 1024` (also `held.py`, `drown.py`, `bard.py`; bodies then need `skin.py`).
 2. `python3 tools/town/pack_paint.py $TOWN_OUT assets/models/town c_ 1024 wall0` (prefix `c_` room, `h_` hands, `bd_` bodies)
 3. `godot --headless --path . --script tools/town/pack_meshes.gd -- $TOWN_OUT res://assets/models/town c_ wall0`,
    or `pack_bodies.gd` for a body.
-4. Look at it: `tools/town/room_shots.gd` (first person from any tile, or the map), or `lineup.gd` (the five heroes).
+4. Look at it: `tools/town/room_shots.gd` (first person from any tile, or the map), `lineup.gd` (the five heroes; add `pose`), or
+   `heads.gd` (faces up close).
 The light set: `tools/town/src/lowtown.sh`.
 
 ## Limits the tests hold

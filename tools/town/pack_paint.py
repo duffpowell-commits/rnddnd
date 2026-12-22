@@ -41,7 +41,7 @@ for a in sys.argv[5:]:
     for k in ('col', 'orm', 'nrm'):
         i = Image.open(os.path.join(src, pre + n + '_' + k + '.png')); w = s // 2 if k == 'orm' or (k == 'nrm' and light and n.startswith('body_')) else s
         i = i.convert('RGBA' if k == 'col' and not (light and n.startswith('body_') and n not in ('body_guest', 'body_footman')) and i.convert('RGBA').getchannel('A').getextrema()[1] > 12 else 'RGB')      # alpha = glow; without any, the paint costs half on the phone. Living eyes lose their glow in the light set
-        if i.width != w: i = i.resize((w, w), Image.LANCZOS)
+        if i.width != w: i = Image.merge(i.mode, [b.resize((w, w), Image.LANCZOS) for b in i.split()])      # band by band: a resize of RGBA would black out paint that doesn't glow
         p = os.path.join(out, 'rnddnd_town_%s_%s_v1.webp' % (n, k)); i.save(p, quality=90 if k != 'nrm' else 93, method=6, exact=True); total += os.path.getsize(p)
         if not os.path.exists(p + '.import'): open(p + '.import', 'w').write(IMP % p)
 print(len(sys.argv) - 5, 'pieces,', total // 1024, 'KB of paint')

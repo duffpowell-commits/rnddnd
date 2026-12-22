@@ -100,7 +100,7 @@ def halfmask(c,R,s,name='mask',white='ece4da'):
     c=A(c,float); eo=[(.30+.27*np.cos(a)*1.0,.02+.12*np.sin(a)+.055*np.cos(a)) for a in np.linspace(0,2*np.pi,20,endpoint=False)]; oute=[(0,.40),(.28,.50),(.62,.58),(.98,.62),(.92,.22),(.74,-.16),(.46,-.34),(.22,-.30),(.10,-.42),(0,-.52)]
     def f(p): q=(p-c)@R/s; x=np.abs(q[:,0]); z=q[:,2]; y=q[:,1]+.42-.52*q[:,0]**2-.10*z*z+.34*np.exp(-(x/.13)**2-((z+.30)/.26)**2); d2=np.maximum(poly2(x,z,oute),-poly2(x,z,eo)); return (np.maximum(np.abs(y)-.030,d2)-.012)*s*.7
     def col(cc,cl): q=(cc.P-c)@R/s; x=np.abs(q[:,0]); z=q[:,2]; e=poly2(x,z,eo); cl=mix(cl,H('7c2230'),sst(.075,.055,e)*.95); cl=mix(cl,H('a07c44'),sst(.035,.015,np.abs(poly2(x,z,oute)+.045))); cl=mix(cl,H('5b2a4e'),sst(.030,.012,seg2(x,z,[(.52,.40),(.72,.34),(.86,.46)]))); return mix(cl,H('2a1c24'),(q[:,1]>-.05+.52*q[:,0]**2-.40)*(cc.N@R)[:,1].clip(0,1)*.8)
-    P=[Part(name,f,c-s*1.25,c+s*1.25,.0026,paint(white,'c2b2ae',.42,extra=col,ao=.6),1100,dens=1.5)]
+    P=[Part(name,f,c-s*1.25,c+s*1.25,.0018,paint(white,'c2b2ae',.42,extra=col,ao=.6),1500,dens=1.5)]
     for i,(x,z,L,a) in enumerate(((.86,.50,1.0,.50),(.74,.54,1.25,.28),(.60,.54,1.05,.08))): w=lambda X,Z,Y=-.05: c+R@(A([X,Y,Z])*s); P.append(leafP(name+'pl%d'%i,[w(x,z),w(x+np.sin(a)*L*.5,z+np.cos(a)*L*.5,-.02),w(x+np.sin(a+.25)*L,z+np.cos(a+.25)*L,.10)],.015,cloth(('7c2230','5b2a4e','8a8a48')[i],None,i,extra=lambda cc,cl: mix(cl,cl*.55,(np.abs(cc.S[:,0]-.5)<.06)*1.)),up=R@A([0,-1.,0]),nt=6))
     return P
 def reedcape(n,J,m,rows=((.088,.130,18,.0),(.100,.145,21,.055),(.112,.160,24,.115)),seed=3,name='reed',span=(-4.25,.42)):

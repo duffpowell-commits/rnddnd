@@ -1488,6 +1488,79 @@ func _town_bodies(light: bool, limit: int) -> void:
 		b.free()
 
 
+## Where a clip puts every bone at time t, in the body's own space (no scene tree needed).
+func _town_posed(b: Node3D, clip: String, t: float) -> Dictionary:
+	var a: Animation = (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).get_animation(clip)
+	var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+	var g: Array[Transform3D] = []
+	var out := {}
+	for i in sk.get_bone_count():
+		var l := sk.get_bone_rest(i)
+		var path := NodePath("Skeleton3D:" + sk.get_bone_name(i))
+		var r := a.find_track(path, Animation.TYPE_ROTATION_3D)
+		var o := a.find_track(path, Animation.TYPE_POSITION_3D)
+		l = Transform3D(Basis(a.rotation_track_interpolate(r, t)) if r >= 0 else l.basis, a.position_track_interpolate(o, t) if o >= 0 else l.origin)
+		g.append(l if sk.get_bone_parent(i) < 0 else g[sk.get_bone_parent(i)] * l)
+		out[sk.get_bone_name(i)] = g[i]
+	return out
+
+
+## The pick screen (Duff's pick: five heroes): each stands their own way, on the floor, holding what they carry.
+func test_town_every_hero_stands_their_own_way() -> void:
+	for light in [false, true]:
+		Town.light = light
+		var stands := {}
+		for h in Rules.HEROES:
+			var b := Town.body(h.cls)
+			if not (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).has_animation("Pose"):
+				check(false, "%s has no pose (light %s)" % [h.cls, light])
+				b.free()
+				continue
+			var now := _town_posed(b, "Pose", 0.0)
+			var later := _town_posed(b, "Pose", 1.8)
+			for f in ["foot_r", "foot_l"]:
+				check(absf(now[f].origin.y - 0.082) < 0.015, "%s's %s is on the floor (%.3f)" % [h.cls, f, now[f].origin.y])
+				check(now[f].origin.distance_to(later[f].origin) < 0.004, "%s's %s stays put" % [h.cls, f])
+			check(now.Head.origin.distance_to(later.Head.origin) > 0.0005, "%s breathes" % h.cls)
+			var prop := Town.pose_prop(h.cls)
+			if not prop.is_empty():
+				check(Town.has(str(prop[0])), "%s's %s exists" % [h.cls, prop[0]])
+				var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+				for s in ["r", "l"]:
+					if h.cls == "mage" and s == "l":
+						continue                                     # her other hand is open
+					var hand: Transform3D = now["hand_" + s]
+					var palm := hand * (sk.get_bone_global_rest(sk.find_bone("hand_" + s)).basis.inverse() * Vector3(-0.078 if s == "r" else 0.078, -0.030, 0))
+					var off := 9.0
+					for q in [palm, hand.origin]:                    # held in the palm, or hung over at the wrist
+						var at: Vector3 = (prop[1] as Transform3D).affine_inverse() * q
+						off = minf(off, Vector2(at.x, at.z).length())
+					check(off < 0.075, "%s's %s hand is on the %s (%.3f off)" % [h.cls, s, prop[0], off])
+			stands[h.cls] = [now.hand_r.origin, now.hand_l.origin, now.Head.origin, now.pelvis.origin, now.foot_r.origin, now.foot_l.origin]
+			b.free()
+		var names := stands.keys()
+		for i in names.size():
+			for j in range(i + 1, names.size()):
+				var far := 0.0
+				for k in 6:
+					far += (stands[names[i]][k] as Vector3).distance_to(stands[names[j]][k])
+				check(far > 0.45, "%s and %s stand differently (%.2f)" % [names[i], names[j], far])
+	Town.light = false
+
+
+func test_town_pose_puts_the_carried_thing_where_the_pose_wants_it() -> void:
+	for h in Rules.HEROES:
+		var b := Town.pose(h.cls)
+		var own := not Town.pose_prop(h.cls).is_empty()
+		check((b.find_child("PoseProp", true, false) != null) == own, "%s's own prop" % h.cls)
+		var shown := 0
+		for at in ["At_hand_r", "At_spine_03"]:
+			for c in b.find_child(at, true, false).get_children():
+				shown += 1 if c.visible else 0
+		check(shown == (0 if own else 1), "%s doesn't carry it twice (%d)" % [h.cls, shown])
+		b.free()
+
+
 func test_town_no_kaykit_left_in_the_room() -> void:
 	var src := FileAccess.get_file_as_string("res://scripts/rnd_room_view.gd")
 	check(not src.contains("kaykit/") and not src.contains("\"dungeon_") and not src.contains("monster_skeleton"), "the room, its heroes and its monsters are all ours")
