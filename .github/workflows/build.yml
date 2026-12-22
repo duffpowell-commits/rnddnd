@@ -139,6 +139,7 @@ jobs:
           godot --headless --path . --export-release "Web" build/web/index.html 2>&1 | tee export.log
           grep -A8 "configuration errors" export.log || true
           test -f build/web/index.html && test -f build/web/index.wasm && test -f build/web/index.pck
+          python3 tools/town/check_packs.py --self-test
           python3 tools/town/check_packs.py build/web/index.pck      # rnddnd: which art really shipped
           (cd build/web && zip -q -r "../../$WEBZIP" .)
           ls -la build/web "$WEBZIP"

@@ -1537,6 +1537,21 @@ func test_town_no_kaykit_left_in_the_room() -> void:
 func test_town_every_hero_carries_one_weapon_everywhere() -> void:
 	var want := {"knight": "sword", "barbarian": "axe", "rogue": "knife", "mage": "staff", "bard": "rapier"}
 	check(want.size() == Rules.HEROES.size(), "every hero in the rules is on this list")
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:                                      # first person: the piece really built, from the right set
+		st.values["low_graphics"] = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		for h in Rules.HEROES:
+			rv._build_hands(h.cls, "torch")
+			var got: PackedStringArray = []
+			for n in rv._vm_right.find_children("*", "MeshInstance3D", true, false):
+				got.append((n as MeshInstance3D).mesh.resource_path)
+			var dir := "res://assets/models/town_lo/" if light else "res://assets/models/town/"
+			check(got.size() == 1 and got[0].begins_with(dir) and got[0].contains("_hand_%s_" % want[h.cls]), "%s sees %s in the right hand (light %s)" % [h.cls, got, light])
+		rv.free()
+	st.values["low_graphics"] = was
 	for h in Rules.HEROES:
 		var held := str(Town.HOLDS.get(RoomView.BODY.get(h.cls, ""), "")).get_slice("_", 1)
 		var seen := str(RoomView.WEAPON.get(h.cls, "")).get_slice("_", 1)
