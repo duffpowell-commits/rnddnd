@@ -331,12 +331,13 @@ static func two_up(box: Container) -> void:
 ## Shrink a button's words until they fit a box (never a word split, never cut).
 static func fit_button(b: Button, base: int, w: float, h: float) -> void:
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var f := b.get_theme_font("font")
-	var px := font_size(base)
+	var f: Font = head()                                            # the buttons' font and their 16-unit margins, by name: before a
+	var px := font_size(base)                                       # button is in the scene its theme is Godot's own, and SHEET split
+	w -= 34.0
 	while px > 12:
-		var ok := f.get_multiline_string_size(b.text, HORIZONTAL_ALIGNMENT_CENTER, w - 28.0, px).y <= h - 14.0
+		var ok := f.get_multiline_string_size(b.text, HORIZONTAL_ALIGNMENT_CENTER, w, px).y <= h - 14.0
 		for word in b.text.replace("\n", " ").split(" ", false):
-			ok = ok and f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= w - 28.0
+			ok = ok and f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= w
 		if ok:
 			break
 		px -= 1

@@ -142,6 +142,24 @@ func _run() -> void:
 	_check(net.mode == "solo" and net.host == null and net.guest == null,
 		"SOLO OFFLINE PASS (the table runs inside the app: no server, no socket, no account)")
 	await _frames(15)
+	if "--only-wide" in OS.get_cmdline_user_args():                # dev shortcut: just the widescreen checks
+		await _click("START")
+		await _frames(10)
+		await _click("TORCH")
+		await _frames(15)
+		await _click("ROLL d20")
+		await _until(func(): return game._dice_left <= 0.0, 6.0)
+		if "--touch-only" in OS.get_cmdline_user_args():
+			get_node("/root/Net").table.state.moves = 0            # as the full run leaves it
+			await _touch_checks(game)
+			print("TOUCH CHECKS DONE" if not failed else "TOUCH CHECKS FAILED")
+			get_tree().quit(1 if failed else 0)
+			return
+		await _wide_checks(game)
+		await _touch_checks(game)
+		print("WIDE CHECKS DONE" if not failed else "WIDE CHECKS FAILED")
+		get_tree().quit(1 if failed else 0)
+		return
 	_shot("solo_lobby")
 	await _click("START")
 	await _frames(10)
@@ -225,6 +243,7 @@ func _run() -> void:
 	_shot("sheet")
 	await _click("CLOSE")
 	await _wide_checks(game)
+	await _touch_checks(game)
 	# Sound: play made noise, and nothing the game asked for was missing (placeholder .wav or real .ogg/.mp3).
 	var aud: Node = get_node("/root/Audio")
 	_check(aud.played.size() > 0 and aud.missing.is_empty(),
@@ -1756,26 +1775,49 @@ func _remote_checks() -> void:
 	await _frames(10)
 
 
-## Why the lobby doesn't fit the screen, or "" when it does: the join card stays below the top bar
-## (PAUSE fully visible and tappable, the title clear), inside the sides, and START is on screen or
-## inside a scroll box that can reach it.
-## Widescreen (Duff, Dec 22 2026): every text size on his phone's shape, an iPhone 11's and an old 16:9 phone, both hands, with a
-## camera hole at the end. Nothing off the screen, under the hole, cut or split.
+## Widescreen (Duff, Dec 22 2026): every text size in both hands on his phone's shape, an iPhone 11's and an old 16:9 phone, with a
+## camera hole at the end. Nothing off the screen, under the hole, cut or split; and in the room, what you hold and the tile ahead
+## are on the screen and clear of every panel, for all five heroes with each thing they can carry.
+const WIDE_SHAPES := [["S26 Ultra", Vector2i(1170, 540), 45.0], ["iPhone 11", Vector2i(1169, 540), 57.0], ["16:9", Vector2i(960, 540), 0.0]]
+const LONG_LINE := "The bones by the well were sorted by length, and whoever did the sorting was careful, patient, and only just interrupted by your big boots."
+
 func _wide_checks(game: Node) -> void:
 	var st: Node = get_node("/root/Settings")
-	var was := [int(st.get_value("text_size")), bool(st.get_value("left_handed")), get_window().size]
+	var state: Dictionary = get_node("/root/Net").table.state
+	var hero: Dictionary = state.actors[game.me()]
+	var was := [int(st.get_value("text_size")), bool(st.get_value("left_handed")), get_window().size, str(hero.cls), str(hero.hand)]
 	var bad: PackedStringArray = []
+	var hidden: PackedStringArray = []
 	var seen := 0
-	game.rv.visible = false                                          # only the words are checked: a software renderer takes 0.1 s to draw the room
-	for shape in [["S26 Ultra", Vector2i(1170, 540), 45.0], ["iPhone 11", Vector2i(1169, 540), 57.0], ["16:9", Vector2i(960, 540), 0.0]]:
+	var looks := 0
+	var kinds := 0
+	for shape in WIDE_SHAPES:
 		get_window().size = shape[1]
 		UI.cutout = shape[2]
-		for ts in 4:
-			st.set_value("left_handed", ts % 2 == 1)
+		game.rv.visible = false                                      # drawn only where the picture is what's checked: a software renderer takes 0.1 s for the room
+		var held := {}
+		for cls in game.rv.WEAPON:
+			for item in game.rv.LEFT:
+				hero.cls = cls
+				hero.hand = item
+				get_node("/root/Net").table.refresh()
+				await _frames(4)
+				held["%s with the %s" % [cls, item]] = _held_points(game)
+		hero.cls = was[3]
+		hero.hand = was[4]
+		get_node("/root/Net").table.refresh()
+		await _frames(4)
+		kinds = held.size()
+		var me := Vector2i(int(hero.x), int(hero.y))
+		var ahead: Vector2 = game.rv.screen_of_cell(me + Rules.DIRS[int(hero.f)])
+		for n in 8:
+			var ts := n / 2
+			st.set_value("left_handed", n % 2 == 1)
 			st.set_value("text_size", ts)
 			game._sig = ""
 			game._on_view()
 			await _frames(4)
+			var where := "%s, %s-handed, text %d" % [shape[0], "left" if n % 2 == 1 else "right", ts]
 			for what in ["room", "map", "sheet", "pause", "settings"]:
 				match what:
 					"map":
@@ -1787,15 +1829,31 @@ func _wide_checks(game: Node) -> void:
 						game._sheet()
 					"pause": game.pause()
 					"settings": load("res://scripts/settings_sheet.gd").open(game)
+				game.rv.visible = what == "room"
 				await _frames(5)
 				seen += 1
 				for f in _wide_faults(game, float(shape[2])):
-					bad.append("%s, %s, text %d: %s" % [shape[0], what, ts, f])
-				if ts == 3 and shape[0] == "iPhone 11" and what in ["room", "sheet"]:
-					game.rv.visible = true
-					await _frames(2)
-					await _shot("wide_huge_" + what)
-					game.rv.visible = false
+					bad.append("%s, %s: %s" % [where, what, f])
+				if what == "room":
+					for words in ["as it is", "the longest lines a DM can send"]:
+						if words != "as it is":
+							_long_words(game)
+							await _frames(3)
+							for f in _wide_faults(game, float(shape[2])):
+								bad.append("%s, room, %s: %s" % [where, words, f])
+						var panels := _panels(game)
+						if OS.has_environment("WIDE_TALK"):
+							print("TALK ", where, " ", words, " ", panels.get("the story card"), " px ", game.say_label.get_theme_font_size("font_size"), "/", game.whisper_label.get_theme_font_size("font_size"), " labels ", game.say_label.size, game.whisper_label.size, " lines ", game.say_label.get_line_count(), "/", game.whisper_label.get_line_count(), " est ", game.say_label.get_theme_font("font").get_multiline_string_size(game.say_label.text, HORIZONTAL_ALIGNMENT_CENTER, game.say_label.size.x, game.say_label.get_theme_font_size("font_size")))
+						for who in held:
+							looks += 1
+							for f in view_faults(held[who], ahead, panels, Rect2(Vector2.ZERO, game.size)):
+								hidden.append("%s, %s, %s: %s" % [where, words, who, f])
+						if ts == 3 and (shape[0] == "iPhone 11" or n % 2 == 0):
+							await _shot("wide_%s_%s_%s" % ["huge" if words == "as it is" else "longest", str(shape[0]).to_lower().replace(" ", "").replace(":", "x"), "left" if n % 2 == 1 else "right"])
+					game._dice_left = 0.0
+					game.dice_box.visible = false
+					game.view.log = game.view.log.filter(func(e): return int(e.n) < 999998)
+					game._on_view()
 				if what == "pause":
 					continue
 				if what in ["sheet", "settings"]:
@@ -1814,7 +1872,215 @@ func _wide_checks(game: Node) -> void:
 	game._on_view()
 	get_node("/root/Battery")._idle = 0.0                            # nobody touched the screen meanwhile
 	await _frames(8)
-	_check(bad.is_empty() and seen == 60, "WIDE FIT PASS (%d screens: 3 phone shapes, 4 text sizes, both hands, a camera hole at the end%s)" % [seen, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 6)) + " (%d in all)" % bad.size()])
+	_check(bad.is_empty() and seen == 120, "WIDE FIT PASS (%d screens: 3 phone shapes, 4 text sizes, each in both hands, a camera hole at the end%s)" % [seen, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 6)) + " (%d in all)" % bad.size()])
+	_check(hidden.is_empty() and looks == 48 * kinds and kinds == 15, "WIDE VIEW PASS (%d looks: every weapon and everything in the other hand, above the fist, and the tile ahead are on the screen and under no panel, with a roll showing and with the longest lines too%s)" % [looks, "" if hidden.is_empty() else ": " + "; ".join(hidden.slice(0, 6)) + " (%d in all)" % hidden.size()])
+
+
+## The longest story line and whisper a DM can send (140 letters each), and a roll with a long name. Only the words on this phone.
+func _long_words(game: Node) -> void:
+	game.view.log.append({"n": 999998, "vis": "all", "kind": "say", "who": "dm", "text": LONG_LINE, "roll": {}})
+	game.view.log.append({"n": 999999, "vis": game.me(), "kind": "whisper", "who": "dm", "text": LONG_LINE, "roll": {}})
+	game._refresh()
+	game._show_die("Bartholomew-Jo listens at the cellar door", {"raw": 17, "mod": 2, "total": 19, "vs": 12, "ok": true, "label": "YOU HEAR BONES", "sides": 20})
+	game._die_spin = 0.0
+	game._land_die()
+
+
+## Where the things in your hands are drawn, in screen points: the skin of each piece above the top of its fist.
+func _held_points(game: Node) -> Dictionary:
+	var out := {}
+	for side in [["the weapon", game.rv._vm_right], ["the other hand", game.rv._vm_left]]:
+		var parts: Array = side[1].get_children().filter(func(c): return c is MeshInstance3D and (c as MeshInstance3D).mesh != null)
+		if parts.size() < 2:
+			out[side[0]] = PackedVector2Array()
+			continue
+		var fist := INF
+		for p in _mesh_points(game, parts[1]):
+			fist = minf(fist, p.y)
+		var seen := {}
+		var pts: PackedVector2Array = []
+		for p in _mesh_points(game, parts[0]):
+			var k := Vector2i(p / 4.0)
+			if p.y < fist and not seen.has(k):
+				seen[k] = true
+				pts.append(p)
+		out[side[0]] = pts
+	return out
+
+
+func _mesh_points(game: Node, piece: MeshInstance3D) -> PackedVector2Array:
+	var out: PackedVector2Array = []
+	for i in piece.mesh.get_surface_count():
+		for v in piece.mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]:
+			out.append(game.rv.cam.unproject_position(piece.global_transform * v))
+	return out
+
+
+## Everything drawn over the room, by name.
+func _panels(game: Node) -> Dictionary:
+	var out := {}
+	for c in game.hud.find_children("*", "Control", true, false):
+		if not c.is_visible_in_tree() or c.is_queued_for_deletion():
+			continue
+		if c is Button or c is PanelContainer:
+			var box := c.get_theme_stylebox("panel" if c is PanelContainer else "normal") as StyleBoxFlat
+			if box != null and box.bg_color.a <= 0.0:
+				continue                                               # a frame that only holds things: nothing is drawn
+			out["the button " + str(c.text) if c is Button else ("the roll" if c == game.dice_box else ("the story card" if c.is_ancestor_of(game.say_label) else str(c.name)))] = c.get_global_rect()
+		elif c == game.banner or c == game.toast:                    # words with no box: only where the letters are
+			var f: Font = c.get_theme_font("font")
+			var s: Vector2 = f.get_multiline_string_size(c.text, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, c.get_theme_font_size("font_size"))
+			if c.text != "":
+				out["the words " + str(c.text).replace("\n", " ")] = Rect2(c.get_global_rect().get_center() - s * 0.5, s)
+	return out
+
+
+## What of the held things and the tile ahead can't be seen: off the screen, or under a panel. Pure, so tests can feed it a bad one.
+static func view_faults(held: Dictionary, ahead: Vector2, panels: Dictionary, screen: Rect2) -> PackedStringArray:
+	var out: PackedStringArray = []
+	var things := held.duplicate()
+	things["the tile ahead"] = PackedVector2Array([ahead])
+	for what in things:
+		var pts: PackedVector2Array = things[what]
+		if pts.is_empty():
+			out.append("%s isn't there" % what)
+			continue
+		var off := 0
+		for p in pts:
+			off += int(not screen.has_point(p))
+		if off > 0:
+			out.append("%s is %d%% off the screen" % [what, ceili(100.0 * off / pts.size())])
+		for name in panels:
+			var r: Rect2 = (panels[name] as Rect2).grow(3.0)             # the hands sway a little
+			var under := 0
+			for p in pts:
+				under += int(r.has_point(p))
+			if under > 0:
+				out.append("%s is %d%% under %s" % [what, ceili(100.0 * under / pts.size()), name])
+	return out
+
+
+## A turn played by finger, start to finish, in both hands on each phone shape: look round, swipe, map, sheet, pause, walk, end the
+## turn. Touches go in at the glass (window pixels), so every bit between the glass and the button is in the check.
+func _touch_checks(game: Node) -> void:
+	var st: Node = get_node("/root/Settings")
+	var table: RefCounted = get_node("/root/Net").table
+	var was := [int(st.get_value("text_size")), bool(st.get_value("left_handed")), get_window().size]
+	var keep: Dictionary = table.state.duplicate(true)
+	var me: String = game.me()
+	var bad: PackedStringArray = []
+	var touches := 0
+	for shape in WIDE_SHAPES:
+		for left in [false, true]:
+			get_window().size = shape[1]
+			UI.cutout = shape[2]
+			st.set_value("left_handed", left)
+			st.set_value("text_size", 1)
+			for k in keep:
+				table.state[k] = keep[k].duplicate(true) if keep[k] is Dictionary or keep[k] is Array else keep[k]
+			table.state.moves = 4                                    # a fresh turn, facing somewhere to walk to
+			var who: Dictionary = table.state.actors[me]
+			for f in 4:
+				var n: Vector2i = Vector2i(int(who.x), int(who.y)) + Rules.DIRS[f]
+				if Rules.is_floor(n.x, n.y) and not table.state.actors.values().any(func(o): return int(o.x) == n.x and int(o.y) == n.y):
+					who.f = f
+					break
+			table.refresh()
+			game._sig = ""
+			game._on_view()
+			await _frames(12)
+			var where := "%s, %s-handed" % [shape[0], "left" if left else "right"]
+			var hero := func() -> Dictionary: return game.view.actors[me]
+			var f0: int = int(hero.call().f)
+			var step := func(ok: bool, what: String) -> void:
+				if not ok:
+					bad.append("%s: %s" % [where, what])
+			await _finger(_mid("TurnRight", game))
+			await _frames(3)
+			step.call(int(hero.call().f) == posmod(f0 + 1, 4), "the right arrow didn't turn you")
+			await _finger(_mid("TurnLeft", game))
+			await _frames(3)
+			step.call(int(hero.call().f) == f0, "the left arrow didn't turn you back")
+			var middle: Vector2 = game.size * Vector2(0.5, 0.45)
+			await _finger(middle, middle + Vector2(-150, 6))
+			await _frames(3)
+			step.call(int(hero.call().f) == posmod(f0 + 1, 4), "a swipe didn't look round")
+			await _finger(middle, middle + Vector2(150, 6))
+			await _settle(game)
+			await _frames(20)
+			step.call(int(hero.call().f) == f0, "the swipe back didn't")
+			await _finger(_mid("Map", game))
+			await _frames(5)
+			step.call(game.map_open and game.rv.mode == "top", "MAP didn't open the map")
+			await _finger(_mid("Map", game))
+			await _frames(5)
+			step.call(not game.map_open and game.rv.mode == "fp", "EYES didn't come back")
+			await _finger(_mid("Sheet", game))
+			await _frames(5)
+			step.call(get_tree().get_nodes_in_group("sheet").size() == 1, "SHEET didn't open")
+			var close := _find("CLOSE")
+			step.call(close != null, "the sheet has no CLOSE in sight")
+			if close != null:
+				await _finger(close.get_global_rect().get_center())
+				await _frames(5)
+			step.call(get_tree().get_nodes_in_group("sheet").is_empty(), "CLOSE didn't close the sheet")
+			await _finger(game._pause_btn.get_global_rect().get_center())
+			await _frames(5)
+			step.call(game.paused, "PAUSE didn't pause")
+			var on := _find("RESUME")
+			if on != null:
+				await _finger(on.get_global_rect().get_center())
+				await _frames(5)
+			step.call(not game.paused, "RESUME didn't resume")
+			await _frames(15)
+			var at := Vector2i(int(hero.call().x), int(hero.call().y))
+			var to := at + (Rules.DIRS[int(hero.call().f)] as Vector2i)
+			var can: bool = Rules.view_reach(game.view).has(to)
+			await _finger(game.rv.screen_of_cell(to))
+			await _settle(game)
+			step.call(can and Vector2i(int(hero.call().x), int(hero.call().y)) == to, "a touch on the tile ahead didn't walk there")
+			var round0: int = int(game.view.round)
+			await _finger(_mid("EndTurn", game))
+			await _until(func(): return int(game.view.round) > round0, 4.0)
+			step.call(int(game.view.round) == round0 + 1, "END TURN didn't end it")
+			touches += 11
+	for k in keep:
+		table.state[k] = keep[k]
+	table.refresh()
+	st.set_value("text_size", was[0])
+	st.set_value("left_handed", was[1])
+	get_window().size = was[2]
+	UI.cutout = -1.0
+	game._sig = ""
+	game._on_view()
+	await _frames(15)
+	_check(bad.is_empty() and touches == 66, "TOUCH TURN PASS (a whole turn by finger, 6 times: both hands on 3 phone shapes, %d touches and swipes, all landing%s)" % [touches, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 8)) + " (%d in all)" % bad.size()])
+
+
+func _mid(node_name: String, game: Node) -> Vector2:
+	var b := game.hud.find_child(node_name, true, false) as Control
+	return b.get_global_rect().get_center() if b != null and b.is_visible_in_tree() else Vector2(-50, -50)
+
+
+## One finger on the glass at canvas point `a`, lifted there or dragged to `b` first.
+func _finger(a: Vector2, b := Vector2.INF) -> void:
+	var t := get_viewport().get_final_transform()
+	var e := InputEventScreenTouch.new()
+	e.position = t * a
+	e.pressed = true
+	Input.parse_input_event(e)
+	await _frames(2)
+	if b != Vector2.INF:
+		var d := InputEventScreenDrag.new()
+		d.position = t * b
+		d.relative = d.position - e.position
+		Input.parse_input_event(d)
+		await _frames(2)
+	var u := InputEventScreenTouch.new()
+	u.position = t * (a if b == Vector2.INF else b)
+	u.pressed = false
+	Input.parse_input_event(u)
+	await _frames(2)
 
 
 func _wide_faults(from: Node, hole: float) -> PackedStringArray:
@@ -1847,10 +2113,11 @@ func _wide_faults(from: Node, hole: float) -> PackedStringArray:
 				out.append("'%s' is only %d tall" % [words, int(c.size.y)])
 			var f: Font = c.get_theme_font("font")
 			var px: int = c.get_theme_font_size("font_size")
+			var pad: Vector2 = c.get_theme_stylebox("normal").get_minimum_size()
 			for word in str(c.text).replace("\n", " ").split(" ", false):
-				if f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > c.size.x - 8.0:
+				if c.autowrap_mode != TextServer.AUTOWRAP_OFF and f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > c.size.x - pad.x:
 					out.append("'%s' splits a word" % words)
-			if f.get_multiline_string_size(c.text, HORIZONTAL_ALIGNMENT_CENTER, c.size.x - 24.0, px).y > c.size.y + 2.0:
+			if f.get_multiline_string_size(c.text, HORIZONTAL_ALIGNMENT_CENTER, c.size.x - pad.x, px).y > c.size.y + 2.0:
 				out.append("'%s' is taller than its button" % words)
 		elif c.autowrap_mode != TextServer.AUTOWRAP_OFF and not _words_fit(c):
 			out.append("'%s' splits a word" % words)
@@ -1905,6 +2172,9 @@ func _show_tiles(game: Node) -> bool:
 	return true
 
 
+## Why the lobby doesn't fit the screen, or "" when it does: the join card stays below the top bar
+## (PAUSE fully visible and tappable, the title clear), inside the sides, and START is on screen or
+## inside a scroll box that can reach it.
 func _lobby_fit(game: Node) -> String:
 	var pause := _find("PAUSE")
 	var start := _find("START")

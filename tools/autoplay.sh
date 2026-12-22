@@ -16,6 +16,10 @@ DM_TESTS=$(sed -n 's/^# pass //p' dm_server_tests.log)
 DM_FAILS=$(sed -n 's/^# fail //p' dm_server_tests.log)
 [ -n "$DM_TESTS" ] && [ "$DM_TESTS" -gt 0 ] && [ "$DM_FAILS" = "0" ] || { tail -40 dm_server_tests.log; echo "autoplay failed: could not read the robot-DM server test count (pass '$DM_TESTS', fail '$DM_FAILS')"; exit 1; }
 echo "DM SERVER TESTS PASS ($DM_TESTS tests, node $(node --version))"
+# The page script that turns the game on an upright phone, in made-up browsers that can and can't turn a touch.
+node --test --test-reporter=tap web/portrait_rotate.test.mjs > page_tests.log 2>&1 || { tail -40 page_tests.log; echo "autoplay failed: web/portrait_rotate.js tests"; exit 1; }
+grep -q '^# pass 8$' page_tests.log && echo "PAGE TURN TESTS PASS (8 tests)" || { tail -40 page_tests.log; echo "autoplay failed: could not read the page test count"; exit 1; }
+rm -f page_tests.log
 DM_PORT=$((20000 + $$ % 20000))
 DM_DIR=$(mktemp -d)
 # RELAY_HANDOFF_S=3: the table relay's takeover wait is 20 s on the real server (Duff's lock); the

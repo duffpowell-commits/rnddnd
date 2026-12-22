@@ -257,6 +257,11 @@ func _layout(sig: String) -> void:
 		banner.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
 		banner.add_theme_constant_override("outline_size", 9)
 	hud.add_child(banner)
+	if _story_side():                                              # what you hold stands in the middle: the words keep to the far corner
+		banner.anchor_left = 0.0 if left else 0.5
+		banner.anchor_right = 0.5 if left else 1.0
+		banner.offset_left = _edge if left else STORY_IN
+		banner.offset_right = -STORY_IN - 60.0 if left else -_edge
 	if not wide or (held_wide and role() == "dm"):
 		# Dec 22 fix: the turn order used to wrap inside the banner and hide behind the story card.
 		# On a phone it gets its own line in the gap above that card, cut with "..." if it is long.
@@ -278,6 +283,16 @@ func _layout(sig: String) -> void:
 	toast.anchor_right = 1.0
 	toast.offset_top = _top + UI.MIN_TOUCH + (8 if not held_wide else 76)
 	toast.offset_bottom = toast.offset_top + 40
+	if _story_side():                                              # the top row between PAUSE and the turn banner is free
+		toast.anchor_left = 0.5
+		toast.anchor_right = 0.5
+		toast.offset_left = _strip_left(left)
+		toast.offset_right = 50.0
+		toast.offset_top = _top
+		toast.offset_bottom = _top + UI.MIN_TOUCH
+		toast.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		toast.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
+		toast.add_theme_constant_override("outline_size", 9)
 	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(toast)
 	if view.is_empty():
@@ -348,7 +363,14 @@ func _layout(sig: String) -> void:
 	dice_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dcol.add_child(dice_label)
 	hud.add_child(dice_box)
-	if held_wide:                                                  # low in the middle, between the thumbs
+	if _story_side():                                              # up between PAUSE and your weapon: the tile ahead stays in sight
+		dice_box.anchor_left = 0.5
+		dice_box.anchor_right = 0.5
+		dice_box.offset_left = _strip_left(left)
+		dice_box.offset_right = 50.0
+		dice_box.offset_top = _top
+		dice_box.grow_vertical = Control.GROW_DIRECTION_END
+	elif held_wide:                                                # low in the middle, between the thumbs
 		var half := minf(290.0, size.x * 0.5 - _edge - CORNER_R - 12.0)
 		dice_box.anchor_left = 0.5
 		dice_box.anchor_right = 0.5
@@ -431,6 +453,12 @@ func _layout(sig: String) -> void:
 		talk.anchor_bottom = 1.0
 		talk.offset_bottom = -36
 		talk.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	elif _story_side():                                            # a column of its own, right of what you hold and above that thumb
+		talk.anchor_right = 1.0
+		talk.offset_left = STORY_IN
+		talk.offset_right = -_edge
+		talk.offset_top = _top + UI.MIN_TOUCH + 8
+		talk.grow_vertical = Control.GROW_DIRECTION_END
 	elif held_wide:
 		talk.offset_top = _top + UI.MIN_TOUCH + (32 if role() == "dm" else 6)
 		talk.grow_vertical = Control.GROW_DIRECTION_END
@@ -462,9 +490,43 @@ func _corner(b: Button, right: bool, w: int) -> void:
 	hud.add_child(b)
 
 
+## Held sideways and playing: the story keeps to a column at the right, so your weapon, your lantern and whatever stands in front
+## of you stay in the open at every text size (Vig, Dec 22 2026: at the largest text the card hid much of the blade).
+const STORY_IN := 198.0                    # from mid-screen; the widest weapon, the barbarian's axe, ends 189 in
+const STORY_LOW := 344.0                   # the card ends above that thumb's buttons
+func _story_side() -> bool:
+	return held_wide and role() == "player" and str(view.get("phase", "")) not in ["lobby", "opening"]
+
+
+## The story in its column: the player's own text size, and smaller only when a long line wouldn't fit above the buttons.
+func _fit_story() -> void:
+	var w := size.x * 0.5 - STORY_IN - _edge - 36.0
+	var room := STORY_LOW - (_top + UI.MIN_TOUCH + 8.0) - 26.0
+	var words: Array[Label] = [say_label, whisper_label]
+	var px := [UI.font_size(23), UI.font_size(21)]                 # what UI.label gives them
+	while px[1] > 12:
+		var tall := 0.0
+		for i in 2:
+			if words[i].text != "":
+				var f: Font = words[i].get_theme_font("font")
+				var h := f.get_multiline_string_size(words[i].text, HORIZONTAL_ALIGNMENT_CENTER, w, px[i]).y
+				tall += h + 4.0 + roundf(h / f.get_height(px[i])) * words[i].get_theme_constant("line_spacing")
+		if tall <= room:
+			break
+		px = [px[0] - 1, mini(px[1], px[0] - 2)]                     # the whisper stays a step smaller
+	for i in 2:
+		words[i].add_theme_font_size_override("font_size", px[i])
+
+
 ## A thumb's corner of a sideways phone: a stack of rows, the one you need most at the bottom.
 const CORNER_L := 264.0
 const CORNER_R := 284.0
+## A corner as wide as `most`, or as wide as what you hold leaves it: the sword's guard ends 243 right of the middle, the lantern 250
+## left of it (a phone with a deep camera hole, or an old 16:9 one).
+func _corner_w(at_right: bool, most: float) -> float:
+	return minf(most, floorf(size.x * 0.5 - _edge - (250.0 if at_right else 258.0)))
+
+
 func _thumbs(at_right: bool, w: float) -> VBoxContainer:
 	var v := VBoxContainer.new()
 	v.name = "ThumbRight" if at_right else "ThumbLeft"
@@ -894,12 +956,13 @@ func _player_corners(left: bool) -> void:
 	if map_open:
 		_map_corners(left)
 		return
-	var look := _thumbs(left, CORNER_L)
+	var look_w := _corner_w(left, CORNER_L)
+	var look := _thumbs(left, look_w)
 	var top := _row(look)
 	var low := _row(look)
 	for r: HBoxContainer in [top, low]:
 		r.add_theme_constant_override("separation", 10)
-	var half := (CORNER_L - 10.0) * 0.5
+	var half := (look_w - 10.0) * 0.5
 	map_btn = UI.button("EYES" if map_open else "MAP", func():
 		map_open = not map_open
 		_on_view())
@@ -913,10 +976,11 @@ func _player_corners(left: bool) -> void:
 		var b := UI.button("<" if d < 0 else ">", func(): _face(d), 96)
 		b.name = "TurnLeft" if d < 0 else "TurnRight"
 		low.add_child(_wide(b))
-	var do := _thumbs(not left, CORNER_R)
+	var do_w := _corner_w(not left, CORNER_R)
+	var do := _thumbs(not left, do_w)
 	end_btn = UI.button("END TURN", func(): _net.client.act({"t": "end"}))
 	end_btn.name = "EndTurn"
-	UI.fit_button(end_btn, 20, CORNER_R, UI.MIN_TOUCH)
+	UI.fit_button(end_btn, 20, do_w, UI.MIN_TOUCH)
 	do.add_child(end_btn)
 	act_btn = UI.button("", _act, 96)
 	act_btn.name = "Act"
@@ -1194,7 +1258,7 @@ func _refresh() -> void:
 			label = "SING: +%d TO THE OTHERS" % int(view.get("cfg", {}).get("song_hit_bonus", 2))
 		act_btn.text = label
 		if held_wide:
-			UI.fit_button(act_btn, 22, CORNER_R if not map_open else 200.0, 96.0)
+			UI.fit_button(act_btn, 22, _corner_w(not bool(_settings.get_value("left_handed")), CORNER_R) if not map_open else 200.0, 96.0)
 		act_btn.disabled = c == ""
 		if (c != "") != bool(act_btn.get_meta("lit", false)):       # gold when there is something to do
 			act_btn.set_meta("lit", c != "")
@@ -1224,6 +1288,8 @@ func _refresh() -> void:
 		say_label.visible = said != ""
 		whisper_label.text = whisper
 		whisper_label.visible = whisper != ""
+		if _story_side():
+			_fit_story()
 		say_label.get_parent().get_parent().visible = phase != "lobby" and (said != "" or whisper != "")
 	_refresh_tags()
 
@@ -1276,12 +1342,24 @@ func _new_lines() -> void:
 	_last_log = newest
 
 
+## Where the roll and the short notices start, from mid-screen: right of PAUSE, or of the turn banner when PAUSE is at the other end.
+func _strip_left(left: bool) -> float:
+	return -250.0 if left else _edge + 162.0 - size.x * 0.5
+
+
+## The room for words on the roll's strip, held sideways: the strip less its margins, the die and the gap.
+func _dice_w() -> float:
+	return dice_box.offset_right - dice_box.offset_left - 26.0 - 70.0 - 14.0
+
+
 func _show_die(what: String, die: Dictionary) -> void:
 	if dice_label == null:
 		return
 	_die = die.duplicate()
 	_die["what"] = what
 	dice_title.text = what
+	if _story_side():                                              # so the strip ends above your lantern
+		_fit_words(dice_title, 19, _dice_w(), 50.0)
 	dice_label.text = ""
 	dice_box.visible = true
 	_dice_left = 3.4
@@ -1310,6 +1388,8 @@ func _land_die() -> void:
 		tail += "  %d damage" % int(die.dmg)
 	die_face.text = str(int(die.raw))
 	dice_label.text = (line + "   " + tail) if line != "" else tail
+	if _story_side():
+		_fit_words(dice_label, 21, _dice_w(), 100.0)
 	var col := UI.key("good") if ok else UI.key("bad")
 	dice_label.add_theme_color_override("font_color", col)
 	die_face.add_theme_color_override("font_color", col if die.has("label") else UI.ACCENT)
@@ -1348,6 +1428,10 @@ func _process(dt: float) -> void:
 				top_cover = talk.position.y + talk.size.y + 14.0
 		if not held_wide:
 			rv.inset = Rect2(0, top_cover, 0, deck.size.y + 14.0)
+		elif _story_side() and corners.size() == 2:                # the map runs from the left thumb to the story, the whole height
+			var a := 0 if corners[0].anchor_left == 0.0 else 1       # the one on the left
+			rv.inset = Rect2(maxf(corners[a].size.x, _pause_btn.size.x) + _edge + 10.0, 12.0 if _pause_btn.anchor_left == 0.0 else _top + UI.MIN_TOUCH + 4.0,
+				size.x * 0.5 - STORY_IN + 10.0, 12.0)
 		elif corners.size() == 2:                                  # the map sits between the thumbs
 			var a := 0 if corners[0].anchor_left == 0.0 else 1       # the one on the left
 			rv.inset = Rect2(corners[a].size.x + _edge + 10.0, top_cover, corners[1 - a].size.x + _edge + 10.0, 12.0)
@@ -1359,6 +1443,9 @@ func _process(dt: float) -> void:
 	vmat.set_shader_parameter("hurt", rv.hurt if fp else 0.0)
 	if _toast_left > 0.0:
 		_toast_left -= dt
+		if toast != null and _story_side():
+			toast.offset_top = _top if not dice_box.visible else dice_box.position.y + dice_box.size.y + 4.0
+			toast.offset_bottom = toast.offset_top + UI.MIN_TOUCH
 		if _toast_left <= 0.0 and toast != null:
 			toast.text = ""
 	for id in _tags:

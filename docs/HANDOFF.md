@@ -8,6 +8,12 @@ Android: Godot writes userLandscape, so `sideways.gd` asks for sensorLandscape a
 Browser: `web/portrait_rotate.js` turns the game on an upright phone; it is inlined in `export_presets.cfg` and a test keeps the two
 equal. `tools/check_orientation.py` reads the finished APK and page (CI). `tools/town/wide_shots.tscn` pictures every screen.
 The upright layouts are still there for a narrow window. Never seen on a real phone or in Safari yet.
+Vig on `3faa55d`: the largest text covered much of the blade, and the checks couldn't fail for it. While you play, the story now has
+its own column right of the weapon (`_story_side`, `STORY_IN`), the roll sits between PAUSE and the weapon, and the corners narrow
+when what you hold needs the room (`_corner_w`). The bot's WIDE VIEW projects every weapon and left-hand item of all five heroes and
+fails for anything off the screen or under a panel (4 text sizes, both hands, 3 shapes, longest DM lines, a roll showing); TOUCH TURN
+plays whole turns by finger. `--autoplay --only-wide` runs just these in about 80 s. The browser page only turns if touches and
+clicks can be turned too (`web/portrait_rotate.test.mjs`); it says how it went in `data-rnddnd-turn` on the html element.
 
 **Dec 22 2026, faces you can tell apart and hands that hold on (Vig's review: "Similar faces and awkward weapon grips"), branch
 `claude/rnddnd-faces-2` on top of the hands:** each hero has their own skull, jaw, nose, brow and expression; the bard is the same man,

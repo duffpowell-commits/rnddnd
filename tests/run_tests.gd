@@ -2414,6 +2414,36 @@ func test_wide_sheets_pair_up_their_buttons() -> void:
 	box.free()
 
 
+## The bot's look at the room (autoplay.gd WIDE VIEW) must catch what it is there for. The bad ones are real: the story card of
+## 3faa55d at the largest text, and a sword pushed off the end of the screen.
+func test_wide_the_view_check_catches_a_covered_or_missing_sword() -> void:
+	var Bot = preload("res://scripts/autoplay.gd")
+	var screen := Rect2(0, 0, 1170, 540)
+	var sword: PackedVector2Array = [Vector2(705, 58), Vector2(714, 120), Vector2(733, 200), Vector2(750, 280), Vector2(768, 350)]
+	var lamp: PackedVector2Array = [Vector2(340, 260), Vector2(460, 220), Vector2(400, 400)]
+	var held := {"the weapon": sword, "the other hand": lamp}
+	var tile := Vector2(585, 445)
+	var fine := {"the story card": Rect2(783, 94, 336, 180), "the button END TURN": Rect2(835, 354, 284, 64), "the roll": Rect2(213, 14, 422, 110)}
+	check(Bot.view_faults(held, tile, fine, screen).is_empty(), "today's layout is clear: %s" % str(Bot.view_faults(held, tile, fine, screen)))
+	var old := Bot.view_faults(held, tile, {"the story card": Rect2(255, 92, 660, 146)}, screen)
+	check(old.size() == 2 and "the weapon is 40% under the story card" in old, "the old card over the blade and the lantern's hook: %s" % str(old))
+	check("the tile ahead is 100% under the roll" in Bot.view_faults(held, tile, {"the roll": Rect2(359, 420, 452, 106)}, screen), "a roll over the tile ahead")
+	var pushed: PackedVector2Array = []
+	for p in sword:
+		pushed.append(p + Vector2(420, 0))
+	check("the weapon is 40% off the screen" in Bot.view_faults({"the weapon": pushed, "the other hand": lamp}, tile, {}, screen), "a sword off the end")
+	check("the tile ahead is 100% off the screen" in Bot.view_faults(held, Vector2(585, 560), {}, screen), "a tile below the bottom edge")
+	check("the other hand isn't there" in Bot.view_faults({"the weapon": sword, "the other hand": PackedVector2Array()}, tile, {}, screen), "an empty hand that should hold something")
+
+
+## A button's words are fitted before the button is in the scene, when its theme is still Godot's own: SHEET split at the largest text.
+func test_wide_fitted_buttons_never_split_a_word() -> void:
+	var b := UI.button("SHEET")
+	UI.fit_button(b, 34, 96.0, 64.0)
+	check(UI.head().get_string_size("SHEET", HORIZONTAL_ALIGNMENT_LEFT, -1, b.get_theme_font_size("font_size")).x <= 96.0 - 32.0, "SHEET fits a 96-wide button in the buttons' own font and margins")
+	b.free()
+
+
 func test_wide_the_camera_hole_moves_both_ends_in() -> void:
 	UI.cutout = 57.0
 	check(UI.edge(root) == 63.0, "controls clear the hole at either end, however the phone was turned")
