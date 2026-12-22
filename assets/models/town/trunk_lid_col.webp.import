@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b382u1vapvhry"
-path.bptc="res://.godot/imported/trunk_lid_col.webp-4fbabc86c7b9491e6b54e5e9f3d7a1ec.bptc.ctex"
-path.astc="res://.godot/imported/trunk_lid_col.webp-4fbabc86c7b9491e6b54e5e9f3d7a1ec.astc.ctex"
+path.s3tc="res://.godot/imported/trunk_lid_col.webp-4fbabc86c7b9491e6b54e5e9f3d7a1ec.s3tc.ctex"
+path.etc2="res://.godot/imported/trunk_lid_col.webp-4fbabc86c7b9491e6b54e5e9f3d7a1ec.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/trunk_lid_col.webp"
-dest_files=["res://.godot/imported/trunk_lid_col.webp-4fbabc86c7b9491e6b54e5e9f3d7a1ec.bptc.ctex", "res://.godot/imported/trunk_lid_col.webp-4fbabc86c7b9491e6b54e5e9f3d7a1ec.astc.ctex"]
+dest_files=["res://.godot/imported/trunk_lid_col.webp-4fbabc86c7b9491e6b54e5e9f3d7a1ec.s3tc.ctex", "res://.godot/imported/trunk_lid_col.webp-4fbabc86c7b9491e6b54e5e9f3d7a1ec.etc2.ctex"]
 
 [params]
 

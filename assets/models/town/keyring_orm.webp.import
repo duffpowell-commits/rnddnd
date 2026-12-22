@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b68newmadpo1v"
-path.bptc="res://.godot/imported/keyring_orm.webp-445b74ec2300c310a2bfd3283baf50fb.bptc.ctex"
-path.astc="res://.godot/imported/keyring_orm.webp-445b74ec2300c310a2bfd3283baf50fb.astc.ctex"
+path.s3tc="res://.godot/imported/keyring_orm.webp-445b74ec2300c310a2bfd3283baf50fb.s3tc.ctex"
+path.etc2="res://.godot/imported/keyring_orm.webp-445b74ec2300c310a2bfd3283baf50fb.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/keyring_orm.webp"
-dest_files=["res://.godot/imported/keyring_orm.webp-445b74ec2300c310a2bfd3283baf50fb.bptc.ctex", "res://.godot/imported/keyring_orm.webp-445b74ec2300c310a2bfd3283baf50fb.astc.ctex"]
+dest_files=["res://.godot/imported/keyring_orm.webp-445b74ec2300c310a2bfd3283baf50fb.s3tc.ctex", "res://.godot/imported/keyring_orm.webp-445b74ec2300c310a2bfd3283baf50fb.etc2.ctex"]
 
 [params]
 

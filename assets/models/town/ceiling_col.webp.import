@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cfrw0a1ku0kub"
-path.bptc="res://.godot/imported/ceiling_col.webp-c072d8431e9b98f9636af5b1ac947565.bptc.ctex"
-path.astc="res://.godot/imported/ceiling_col.webp-c072d8431e9b98f9636af5b1ac947565.astc.ctex"
+path.s3tc="res://.godot/imported/ceiling_col.webp-c072d8431e9b98f9636af5b1ac947565.s3tc.ctex"
+path.etc2="res://.godot/imported/ceiling_col.webp-c072d8431e9b98f9636af5b1ac947565.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/ceiling_col.webp"
-dest_files=["res://.godot/imported/ceiling_col.webp-c072d8431e9b98f9636af5b1ac947565.bptc.ctex", "res://.godot/imported/ceiling_col.webp-c072d8431e9b98f9636af5b1ac947565.astc.ctex"]
+dest_files=["res://.godot/imported/ceiling_col.webp-c072d8431e9b98f9636af5b1ac947565.s3tc.ctex", "res://.godot/imported/ceiling_col.webp-c072d8431e9b98f9636af5b1ac947565.etc2.ctex"]
 
 [params]
 

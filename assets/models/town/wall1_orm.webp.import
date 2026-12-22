@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bwpvx47il5826"
-path.bptc="res://.godot/imported/wall1_orm.webp-038f0e0f8043c0890bb912e161a3d8c4.bptc.ctex"
-path.astc="res://.godot/imported/wall1_orm.webp-038f0e0f8043c0890bb912e161a3d8c4.astc.ctex"
+path.s3tc="res://.godot/imported/wall1_orm.webp-038f0e0f8043c0890bb912e161a3d8c4.s3tc.ctex"
+path.etc2="res://.godot/imported/wall1_orm.webp-038f0e0f8043c0890bb912e161a3d8c4.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/wall1_orm.webp"
-dest_files=["res://.godot/imported/wall1_orm.webp-038f0e0f8043c0890bb912e161a3d8c4.bptc.ctex", "res://.godot/imported/wall1_orm.webp-038f0e0f8043c0890bb912e161a3d8c4.astc.ctex"]
+dest_files=["res://.godot/imported/wall1_orm.webp-038f0e0f8043c0890bb912e161a3d8c4.s3tc.ctex", "res://.godot/imported/wall1_orm.webp-038f0e0f8043c0890bb912e161a3d8c4.etc2.ctex"]
 
 [params]
 

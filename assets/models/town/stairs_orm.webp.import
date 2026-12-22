@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dgcmmfi20nnyf"
-path.bptc="res://.godot/imported/stairs_orm.webp-618427358fc9c52e8193fc93ed35b5e5.bptc.ctex"
-path.astc="res://.godot/imported/stairs_orm.webp-618427358fc9c52e8193fc93ed35b5e5.astc.ctex"
+path.s3tc="res://.godot/imported/stairs_orm.webp-618427358fc9c52e8193fc93ed35b5e5.s3tc.ctex"
+path.etc2="res://.godot/imported/stairs_orm.webp-618427358fc9c52e8193fc93ed35b5e5.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/stairs_orm.webp"
-dest_files=["res://.godot/imported/stairs_orm.webp-618427358fc9c52e8193fc93ed35b5e5.bptc.ctex", "res://.godot/imported/stairs_orm.webp-618427358fc9c52e8193fc93ed35b5e5.astc.ctex"]
+dest_files=["res://.godot/imported/stairs_orm.webp-618427358fc9c52e8193fc93ed35b5e5.s3tc.ctex", "res://.godot/imported/stairs_orm.webp-618427358fc9c52e8193fc93ed35b5e5.etc2.ctex"]
 
 [params]
 

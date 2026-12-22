@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cu7cyx03eolgp"
-path.bptc="res://.godot/imported/stool_col.webp-a9c10dbc3b1ec749d5decfcca2c44881.bptc.ctex"
-path.astc="res://.godot/imported/stool_col.webp-a9c10dbc3b1ec749d5decfcca2c44881.astc.ctex"
+path.s3tc="res://.godot/imported/stool_col.webp-a9c10dbc3b1ec749d5decfcca2c44881.s3tc.ctex"
+path.etc2="res://.godot/imported/stool_col.webp-a9c10dbc3b1ec749d5decfcca2c44881.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/stool_col.webp"
-dest_files=["res://.godot/imported/stool_col.webp-a9c10dbc3b1ec749d5decfcca2c44881.bptc.ctex", "res://.godot/imported/stool_col.webp-a9c10dbc3b1ec749d5decfcca2c44881.astc.ctex"]
+dest_files=["res://.godot/imported/stool_col.webp-a9c10dbc3b1ec749d5decfcca2c44881.s3tc.ctex", "res://.godot/imported/stool_col.webp-a9c10dbc3b1ec749d5decfcca2c44881.etc2.ctex"]
 
 [params]
 

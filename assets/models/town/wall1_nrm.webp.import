@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://qkwt2j34ngl4"
-path.bptc="res://.godot/imported/wall1_nrm.webp-3a09b83c173f2b2fd7f9901f6adf3d46.bptc.ctex"
-path.astc="res://.godot/imported/wall1_nrm.webp-3a09b83c173f2b2fd7f9901f6adf3d46.astc.ctex"
+path.s3tc="res://.godot/imported/wall1_nrm.webp-3a09b83c173f2b2fd7f9901f6adf3d46.s3tc.ctex"
+path.etc2="res://.godot/imported/wall1_nrm.webp-3a09b83c173f2b2fd7f9901f6adf3d46.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,12 +13,12 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/wall1_nrm.webp"
-dest_files=["res://.godot/imported/wall1_nrm.webp-3a09b83c173f2b2fd7f9901f6adf3d46.bptc.ctex", "res://.godot/imported/wall1_nrm.webp-3a09b83c173f2b2fd7f9901f6adf3d46.astc.ctex"]
+dest_files=["res://.godot/imported/wall1_nrm.webp-3a09b83c173f2b2fd7f9901f6adf3d46.s3tc.ctex", "res://.godot/imported/wall1_nrm.webp-3a09b83c173f2b2fd7f9901f6adf3d46.etc2.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://wpfgxpbv66v2"
-path.bptc="res://.godot/imported/candles_orm.webp-b251b3d98e7ce0aec5548c6677132527.bptc.ctex"
-path.astc="res://.godot/imported/candles_orm.webp-b251b3d98e7ce0aec5548c6677132527.astc.ctex"
+path.s3tc="res://.godot/imported/candles_orm.webp-b251b3d98e7ce0aec5548c6677132527.s3tc.ctex"
+path.etc2="res://.godot/imported/candles_orm.webp-b251b3d98e7ce0aec5548c6677132527.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/candles_orm.webp"
-dest_files=["res://.godot/imported/candles_orm.webp-b251b3d98e7ce0aec5548c6677132527.bptc.ctex", "res://.godot/imported/candles_orm.webp-b251b3d98e7ce0aec5548c6677132527.astc.ctex"]
+dest_files=["res://.godot/imported/candles_orm.webp-b251b3d98e7ce0aec5548c6677132527.s3tc.ctex", "res://.godot/imported/candles_orm.webp-b251b3d98e7ce0aec5548c6677132527.etc2.ctex"]
 
 [params]
 

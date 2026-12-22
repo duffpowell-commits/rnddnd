@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cxrgwc5u3mpr"
-path.bptc="res://.godot/imported/body_bard_nrm.webp-ed4a0d7f65f7b90aaeb15d5d7ffeca1c.bptc.ctex"
-path.astc="res://.godot/imported/body_bard_nrm.webp-ed4a0d7f65f7b90aaeb15d5d7ffeca1c.astc.ctex"
+path.s3tc="res://.godot/imported/body_bard_nrm.webp-ed4a0d7f65f7b90aaeb15d5d7ffeca1c.s3tc.ctex"
+path.etc2="res://.godot/imported/body_bard_nrm.webp-ed4a0d7f65f7b90aaeb15d5d7ffeca1c.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,12 +13,12 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town_lo/body_bard_nrm.webp"
-dest_files=["res://.godot/imported/body_bard_nrm.webp-ed4a0d7f65f7b90aaeb15d5d7ffeca1c.bptc.ctex", "res://.godot/imported/body_bard_nrm.webp-ed4a0d7f65f7b90aaeb15d5d7ffeca1c.astc.ctex"]
+dest_files=["res://.godot/imported/body_bard_nrm.webp-ed4a0d7f65f7b90aaeb15d5d7ffeca1c.s3tc.ctex", "res://.godot/imported/body_bard_nrm.webp-ed4a0d7f65f7b90aaeb15d5d7ffeca1c.etc2.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0

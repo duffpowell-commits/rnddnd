@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://0qsfy22dj4qf"
-path.bptc="res://.godot/imported/prop_lute_nrm.webp-dcc8646b35c3f89f7dd676f4b3b391bc.bptc.ctex"
-path.astc="res://.godot/imported/prop_lute_nrm.webp-dcc8646b35c3f89f7dd676f4b3b391bc.astc.ctex"
+path.s3tc="res://.godot/imported/prop_lute_nrm.webp-dcc8646b35c3f89f7dd676f4b3b391bc.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_lute_nrm.webp-dcc8646b35c3f89f7dd676f4b3b391bc.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,12 +13,12 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/prop_lute_nrm.webp"
-dest_files=["res://.godot/imported/prop_lute_nrm.webp-dcc8646b35c3f89f7dd676f4b3b391bc.bptc.ctex", "res://.godot/imported/prop_lute_nrm.webp-dcc8646b35c3f89f7dd676f4b3b391bc.astc.ctex"]
+dest_files=["res://.godot/imported/prop_lute_nrm.webp-dcc8646b35c3f89f7dd676f4b3b391bc.s3tc.ctex", "res://.godot/imported/prop_lute_nrm.webp-dcc8646b35c3f89f7dd676f4b3b391bc.etc2.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0

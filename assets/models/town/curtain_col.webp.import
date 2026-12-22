@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b2k51kbgdvsyy"
-path.bptc="res://.godot/imported/curtain_col.webp-a609c2437dbdaa9f459993fd67304371.bptc.ctex"
-path.astc="res://.godot/imported/curtain_col.webp-a609c2437dbdaa9f459993fd67304371.astc.ctex"
+path.s3tc="res://.godot/imported/curtain_col.webp-a609c2437dbdaa9f459993fd67304371.s3tc.ctex"
+path.etc2="res://.godot/imported/curtain_col.webp-a609c2437dbdaa9f459993fd67304371.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/curtain_col.webp"
-dest_files=["res://.godot/imported/curtain_col.webp-a609c2437dbdaa9f459993fd67304371.bptc.ctex", "res://.godot/imported/curtain_col.webp-a609c2437dbdaa9f459993fd67304371.astc.ctex"]
+dest_files=["res://.godot/imported/curtain_col.webp-a609c2437dbdaa9f459993fd67304371.s3tc.ctex", "res://.godot/imported/curtain_col.webp-a609c2437dbdaa9f459993fd67304371.etc2.ctex"]
 
 [params]
 

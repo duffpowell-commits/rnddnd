@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://kqpumjkkkuib"
-path.bptc="res://.godot/imported/shelves_col.webp-16d10cd9e995e1ddc1e73b6be87d4ec3.bptc.ctex"
-path.astc="res://.godot/imported/shelves_col.webp-16d10cd9e995e1ddc1e73b6be87d4ec3.astc.ctex"
+path.s3tc="res://.godot/imported/shelves_col.webp-16d10cd9e995e1ddc1e73b6be87d4ec3.s3tc.ctex"
+path.etc2="res://.godot/imported/shelves_col.webp-16d10cd9e995e1ddc1e73b6be87d4ec3.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/shelves_col.webp"
-dest_files=["res://.godot/imported/shelves_col.webp-16d10cd9e995e1ddc1e73b6be87d4ec3.bptc.ctex", "res://.godot/imported/shelves_col.webp-16d10cd9e995e1ddc1e73b6be87d4ec3.astc.ctex"]
+dest_files=["res://.godot/imported/shelves_col.webp-16d10cd9e995e1ddc1e73b6be87d4ec3.s3tc.ctex", "res://.godot/imported/shelves_col.webp-16d10cd9e995e1ddc1e73b6be87d4ec3.etc2.ctex"]
 
 [params]
 

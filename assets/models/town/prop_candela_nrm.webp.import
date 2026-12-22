@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://brnphf5o5kyhw"
-path.bptc="res://.godot/imported/prop_candela_nrm.webp-7d5f1d7e23262353cb3879f5dbb66b29.bptc.ctex"
-path.astc="res://.godot/imported/prop_candela_nrm.webp-7d5f1d7e23262353cb3879f5dbb66b29.astc.ctex"
+path.s3tc="res://.godot/imported/prop_candela_nrm.webp-7d5f1d7e23262353cb3879f5dbb66b29.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_candela_nrm.webp-7d5f1d7e23262353cb3879f5dbb66b29.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,12 +13,12 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/prop_candela_nrm.webp"
-dest_files=["res://.godot/imported/prop_candela_nrm.webp-7d5f1d7e23262353cb3879f5dbb66b29.bptc.ctex", "res://.godot/imported/prop_candela_nrm.webp-7d5f1d7e23262353cb3879f5dbb66b29.astc.ctex"]
+dest_files=["res://.godot/imported/prop_candela_nrm.webp-7d5f1d7e23262353cb3879f5dbb66b29.s3tc.ctex", "res://.godot/imported/prop_candela_nrm.webp-7d5f1d7e23262353cb3879f5dbb66b29.etc2.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0

@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://br3fll6yfxdkk"
-path.bptc="res://.godot/imported/pillar0_col.webp-60fe32d2c79e95b545eb02be276f8afb.bptc.ctex"
-path.astc="res://.godot/imported/pillar0_col.webp-60fe32d2c79e95b545eb02be276f8afb.astc.ctex"
+path.s3tc="res://.godot/imported/pillar0_col.webp-60fe32d2c79e95b545eb02be276f8afb.s3tc.ctex"
+path.etc2="res://.godot/imported/pillar0_col.webp-60fe32d2c79e95b545eb02be276f8afb.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/pillar0_col.webp"
-dest_files=["res://.godot/imported/pillar0_col.webp-60fe32d2c79e95b545eb02be276f8afb.bptc.ctex", "res://.godot/imported/pillar0_col.webp-60fe32d2c79e95b545eb02be276f8afb.astc.ctex"]
+dest_files=["res://.godot/imported/pillar0_col.webp-60fe32d2c79e95b545eb02be276f8afb.s3tc.ctex", "res://.godot/imported/pillar0_col.webp-60fe32d2c79e95b545eb02be276f8afb.etc2.ctex"]
 
 [params]
 

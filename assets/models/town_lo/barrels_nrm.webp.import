@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://drroji2op4h8l"
-path.bptc="res://.godot/imported/barrels_nrm.webp-a317a6212d1ff8c751524ff23554d8a6.bptc.ctex"
-path.astc="res://.godot/imported/barrels_nrm.webp-a317a6212d1ff8c751524ff23554d8a6.astc.ctex"
+path.s3tc="res://.godot/imported/barrels_nrm.webp-a317a6212d1ff8c751524ff23554d8a6.s3tc.ctex"
+path.etc2="res://.godot/imported/barrels_nrm.webp-a317a6212d1ff8c751524ff23554d8a6.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,12 +13,12 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town_lo/barrels_nrm.webp"
-dest_files=["res://.godot/imported/barrels_nrm.webp-a317a6212d1ff8c751524ff23554d8a6.bptc.ctex", "res://.godot/imported/barrels_nrm.webp-a317a6212d1ff8c751524ff23554d8a6.astc.ctex"]
+dest_files=["res://.godot/imported/barrels_nrm.webp-a317a6212d1ff8c751524ff23554d8a6.s3tc.ctex", "res://.godot/imported/barrels_nrm.webp-a317a6212d1ff8c751524ff23554d8a6.etc2.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0

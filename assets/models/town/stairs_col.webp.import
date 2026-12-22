@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bgfc7v200bntc"
-path.bptc="res://.godot/imported/stairs_col.webp-2368485d4302c441a011c1cb689e7078.bptc.ctex"
-path.astc="res://.godot/imported/stairs_col.webp-2368485d4302c441a011c1cb689e7078.astc.ctex"
+path.s3tc="res://.godot/imported/stairs_col.webp-2368485d4302c441a011c1cb689e7078.s3tc.ctex"
+path.etc2="res://.godot/imported/stairs_col.webp-2368485d4302c441a011c1cb689e7078.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/stairs_col.webp"
-dest_files=["res://.godot/imported/stairs_col.webp-2368485d4302c441a011c1cb689e7078.bptc.ctex", "res://.godot/imported/stairs_col.webp-2368485d4302c441a011c1cb689e7078.astc.ctex"]
+dest_files=["res://.godot/imported/stairs_col.webp-2368485d4302c441a011c1cb689e7078.s3tc.ctex", "res://.godot/imported/stairs_col.webp-2368485d4302c441a011c1cb689e7078.etc2.ctex"]
 
 [params]
 

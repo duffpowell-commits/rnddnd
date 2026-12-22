@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://54d1nisg2sgb"
-path.bptc="res://.godot/imported/oars_col.webp-007d794a6852f162b714e0a81e0cfcbf.bptc.ctex"
-path.astc="res://.godot/imported/oars_col.webp-007d794a6852f162b714e0a81e0cfcbf.astc.ctex"
+path.s3tc="res://.godot/imported/oars_col.webp-007d794a6852f162b714e0a81e0cfcbf.s3tc.ctex"
+path.etc2="res://.godot/imported/oars_col.webp-007d794a6852f162b714e0a81e0cfcbf.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/oars_col.webp"
-dest_files=["res://.godot/imported/oars_col.webp-007d794a6852f162b714e0a81e0cfcbf.bptc.ctex", "res://.godot/imported/oars_col.webp-007d794a6852f162b714e0a81e0cfcbf.astc.ctex"]
+dest_files=["res://.godot/imported/oars_col.webp-007d794a6852f162b714e0a81e0cfcbf.s3tc.ctex", "res://.godot/imported/oars_col.webp-007d794a6852f162b714e0a81e0cfcbf.etc2.ctex"]
 
 [params]
 

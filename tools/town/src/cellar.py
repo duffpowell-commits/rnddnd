@@ -216,7 +216,7 @@ def glassy(P):
     return P
 def handlantern(): return lantern((0,0,0),1.0,'ln','4b4238','ffbe5a')+[pt('bl',lambda q: np.maximum(tor(q,(0,0,0),.058,.0065,1),-q[:,2]-.01),(0,0,.118),(.07,.012,-.02,.07),.0045,IRON(2),160)]
 PC2=dict(handlantern=handlantern,wall0=lambda: wall(0),wall1=lambda: wall(1),wall2=lambda: wall(2),floor0=lambda: floor(0),floor1=lambda: floor(1),grate=grate,ceiling=ceiling,pillar0=pillar,pillar1=lambda: pillar(True),doorway=doorway,door=lambda: doorway(True),trunk=trunk,trunk_lid=lambda: trunk(True),tokens=tokens,barrels=barrels,barrelstack=barrelstack,keg=keg,table=table,stool=stool,crates=crates,shelves=shelves,rubble=rubble,stairs=stairs,banner=banner,curtain=curtain,lamp=walllamp,candles=candles,lutecase=lutecase,oars=oars,keyring=keyring)
-AO=dict(wall0=.35,wall1=.35,wall2=.35,floor0=.15,floor1=.15,ceiling=.35,doorway=.35)
+AO=dict(trunk_lid=.03,wall0=.35,wall1=.35,wall2=.35,floor0=.15,floor1=.15,ceiling=.35,doorway=.35)
 FL=('trunk','barrels','barrelstack','keg','table','stool','crates','shelves','rubble','stairs','tokens','candles','lutecase','pillar0','pillar1')
 if __name__=='__main__':
     w=sys.argv[1]; bake2('c_'+w,PC2[w](),int(sys.argv[2]),ao=AO.get(w,.22),floor=0. if w in FL else None,rays=int(os.environ.get('RAYS',64)))

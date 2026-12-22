@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dq11nq4rpiuus"
-path.bptc="res://.godot/imported/lutecase_orm.webp-5cab83100b781eb661b89ef3e8ccb730.bptc.ctex"
-path.astc="res://.godot/imported/lutecase_orm.webp-5cab83100b781eb661b89ef3e8ccb730.astc.ctex"
+path.s3tc="res://.godot/imported/lutecase_orm.webp-5cab83100b781eb661b89ef3e8ccb730.s3tc.ctex"
+path.etc2="res://.godot/imported/lutecase_orm.webp-5cab83100b781eb661b89ef3e8ccb730.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/lutecase_orm.webp"
-dest_files=["res://.godot/imported/lutecase_orm.webp-5cab83100b781eb661b89ef3e8ccb730.bptc.ctex", "res://.godot/imported/lutecase_orm.webp-5cab83100b781eb661b89ef3e8ccb730.astc.ctex"]
+dest_files=["res://.godot/imported/lutecase_orm.webp-5cab83100b781eb661b89ef3e8ccb730.s3tc.ctex", "res://.godot/imported/lutecase_orm.webp-5cab83100b781eb661b89ef3e8ccb730.etc2.ctex"]
 
 [params]
 

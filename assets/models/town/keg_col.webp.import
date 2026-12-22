@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://blybtublx5jku"
-path.bptc="res://.godot/imported/keg_col.webp-1beb852ac46cf057d80af3cd5d4e4c29.bptc.ctex"
-path.astc="res://.godot/imported/keg_col.webp-1beb852ac46cf057d80af3cd5d4e4c29.astc.ctex"
+path.s3tc="res://.godot/imported/keg_col.webp-1beb852ac46cf057d80af3cd5d4e4c29.s3tc.ctex"
+path.etc2="res://.godot/imported/keg_col.webp-1beb852ac46cf057d80af3cd5d4e4c29.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,7 +13,7 @@ metadata={
 [deps]
 
 source_file="res://assets/models/town/keg_col.webp"
-dest_files=["res://.godot/imported/keg_col.webp-1beb852ac46cf057d80af3cd5d4e4c29.bptc.ctex", "res://.godot/imported/keg_col.webp-1beb852ac46cf057d80af3cd5d4e4c29.astc.ctex"]
+dest_files=["res://.godot/imported/keg_col.webp-1beb852ac46cf057d80af3cd5d4e4c29.s3tc.ctex", "res://.godot/imported/keg_col.webp-1beb852ac46cf057d80af3cd5d4e4c29.etc2.ctex"]
 
 [params]
 
