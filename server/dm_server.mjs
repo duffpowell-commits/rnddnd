@@ -182,6 +182,7 @@ export function createRelay({ limits = LIMITS, perDay = 50, now = () => Date.now
       return [503, { error: "busy" }];
     },
     upgrade(req, socket) {
+      socket.on("error", () => {});              // a phone gone mid-refusal is no reason to crash (Dec 22)
       const code = codeFromPath((req.url ?? "").split("?")[0]);
       const room = code ? rooms.get(code) : null;
       if (!room || !room.live()) {

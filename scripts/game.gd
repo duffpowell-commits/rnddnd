@@ -194,7 +194,7 @@ func _on_view() -> void:
 	else:
 		rv.mode = "top"
 	_layout("%s|%s|%s|%s|%s|%s" % [role(), phase, _settings.get_value("left_handed"), size.x > size.y, map_open,
-		("%d%s%s%s%d%s" % [view.get("seats", []).size(), view.get("persona", ""), view.get("live", false), view.get("tone", ""),
+		("%d%s%s%s%d%s" % [view.get("seats", []).hash(), view.get("persona", ""), view.get("live", false), view.get("tone", ""),
 			view.get("join", {}).hash(), _net.relay != null and _net.relay.online()]) if phase == "lobby" else "0"])
 	_refresh()
 	_new_lines()

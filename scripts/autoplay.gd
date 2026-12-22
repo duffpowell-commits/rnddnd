@@ -1458,6 +1458,7 @@ func _remote_checks() -> void:
 	var save: Node = get_node("/root/Save")
 	net.dm_url = url
 	net.claim_after = 2.0
+	net.beat_every = 0.5                                           # the real 3 s goes with the real 20 s wait
 	# ---- 1. This phone hosts; a friend far away joins through the server.
 	NetScript.HostNetwork.save_card("Cellar Door", "torch-and-rope")     # all three join codes on show
 	await _click("PLAY WITH FRIENDS")
@@ -1496,7 +1497,7 @@ func _remote_checks() -> void:
 	for ts in [1, 3, 0, 2]:                                        # NORMAL, HUGE, SMALL, LARGE
 		st.set_value("text_size", ts)
 		await _frames(12)
-		var why := _lobby_fit(game)
+		var why: String = await _lobby_fit(game)
 		fits.append("%s %s" % [st.TEXT_NAMES[ts], "ok" if why == "" else why])
 		all_fit = all_fit and why == ""
 		if ts == 1:
@@ -1559,8 +1560,10 @@ func _remote_checks() -> void:
 	var first: Node = Host.new()
 	add_child(first)
 	first.lan_port = net.lan_port
+	first.beat_every = net.beat_every
 	first.open(Table.open(20261223, {}, false), 8392, 8393)
 	var rel: Node = Relay.new()
+	rel.beat_every = net.beat_every
 	add_child(rel)
 	first.relay = rel
 	rel.opened.connect(func(c: String): first.table.remote = {"code": c, "heir": "autoplay-heir"})
@@ -1661,9 +1664,86 @@ func _remote_checks() -> void:
 	pat2.stop()
 	far2.queue_free()
 	pat2.queue_free()
+	await _click("TITLE")
+	await _wait_scene("Title")
+	save.clear()
+	get_tree().reload_current_scene()
+	await _frames(10)
+	await _frozen_host_checks(url)
 	net.dm_url = ""
 	net.claim_after = 8.0
-	await _click("TITLE")
+	net.beat_every = 3.0
+
+
+## PR #4 review (Dec 22): the host phone FREEZES in the lobby (asleep, not dead: every line stays
+## open, nobody hangs up) after its host closed remote invites. This phone still takes the table
+## over, and the closed table stays closed: no stranger, and no known key in another role.
+func _frozen_host_checks(url: String) -> void:
+	var net: Node = get_node("/root/Net")
+	var save: Node = get_node("/root/Save")
+	var first: Node = Host.new()
+	add_child(first)
+	first.lan_port = net.lan_port
+	first.beat_every = net.beat_every
+	first.open(Table.open(20261224, {}, false), 8395, 8396)
+	var rel: Node = Relay.new()
+	rel.beat_every = net.beat_every
+	add_child(rel)
+	first.relay = rel
+	rel.opened.connect(func(c: String): first.table.remote = {"code": c, "heir": "autoplay-heir-2"})
+	rel.start(url, first.table, first, "", "", "autoplay-heir-2")
+	var pat: Node = _host_seat(first, "Pat")
+	await _until(func(): return rel.online(), 10.0)
+	var far: Node = _remote_guest(url, str(rel.code), "player", "Far")
+	await _click("PLAY WITH FRIENDS")
+	await _frames(5)
+	await _click("I'M A PLAYER")
+	await _wait_scene("Game")
+	var game := get_tree().current_scene
+	await _until(func(): return net.mode == "guest" and game.view.has("heir") and far.client.seat != "" and game.view.get("seats", []).size() == 3, 10.0)
+	rel.set_invites(false)
+	await _frames(20)
+	var took_was: int = net.took_over
+	var t_froze := Time.get_ticks_msec()
+	first.set_process(false)
+	rel.set_process(false)
+	var moved: bool = await _until(func(): return net.mode == "host" and net.took_over == took_was + 1 and net.table != null, 40.0)
+	var took_s := (Time.get_ticks_msec() - t_froze) / 1000.0
+	var far_back := false
+	if moved:
+		far_back = await _until(func(): return far.client.seat != "" and net.table.seats.has(far.client.seat) and int(net.table.seats[far.client.seat].peer) >= 0, 15.0)
+	rel.set_process(true)                                          # the frozen phone wakes up
+	var woke_as_seat: bool = await _until(func(): return rel.status == "not_host", 8.0)
+	_check(moved and far_back and woke_as_seat,
+		"FROZEN HOST PASS (the host phone froze with its lines open; %.1f s later this phone had the table, the far phone followed, and the old phone woke up as not the host)" % took_s)
+	await _until(func(): return net.relay != null and net.relay.online(), 8.0)
+	await _frames(10)
+	var closed_ui: bool = game.find_child("RemoteCode", true, false) == null and _find("INVITE FROM ANYWHERE") != null
+	var seats_was: int = net.table.seats.size() if net.table != null else -1
+	var stranger: Node = _remote_guest(url, str(rel.code), "player", "New")
+	var tv_key: Node = _remote_guest(url, str(rel.code), "tv", "", str(far.client.token))
+	var both_out: bool = await _until(func(): return stranger.status == "refused" and tv_key.status == "refused", 10.0)
+	# Far came back after the takeover, so the lobby must not still call that phone away.
+	var who: Label = game.find_child("Seats", true, false)
+	var far_line := ""
+	for l in (who.text.split("\n") if who != null else PackedStringArray()):
+		if "Far" in l:
+			far_line = l
+	_check(far_line != "" and not "(away)" in far_line, "LOBBY PRESENCE PASS (the new host's lobby shows the far phone back at the table: \"%s\")" % far_line)
+	_check(moved and not net.invites and closed_ui and both_out and net.table.seats.size() == seats_was,
+		"CLOSED TABLE HANDOFF PASS (invites were off before the freeze and stay off on the new host: a stranger and a player's key asking for a TV seat are both refused, still %d seats)" % seats_was)
+	await _shot("handoff_closed_lobby")
+	for g in [stranger, tv_key, far]:
+		g.stop()
+		g.queue_free()
+	pat.queue_free()
+	rel.stop()
+	rel.queue_free()
+	first.close()
+	first.queue_free()
+	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _frames(5)
+	await _click("QUIT TO TITLE")
 	await _wait_scene("Title")
 	save.clear()
 	get_tree().reload_current_scene()
@@ -1672,7 +1752,7 @@ func _remote_checks() -> void:
 
 ## Why the lobby doesn't fit the screen, or "" when it does: the join card stays below the top bar
 ## (PAUSE fully visible and tappable, the title clear), inside the sides, and START is on screen or
-## inside a scroll box that can reach it.
+## inside a scroll box that really does bring it into view (it is scrolled there and back).
 func _lobby_fit(game: Node) -> String:
 	var pause := _find("PAUSE")
 	var start := _find("START")
@@ -1704,8 +1784,15 @@ func _lobby_fit(game: Node) -> String:
 		return "runs off the bottom"
 	var sr := start.get_global_rect()
 	var reachable := sr.position.y >= shown.position.y - 1.0 and sr.end.y <= shown.end.y + 1.0
-	if not reachable and scroll != null and scroll.get_v_scroll_bar().max_value > scroll.size.y:
-		reachable = true                                           # below the fold, but the box scrolls to it
+	if not reachable and scroll != null:                           # below the fold: scroll to it and look
+		var was := scroll.scroll_vertical
+		scroll.ensure_control_visible(start)
+		await _frames(3)
+		sr = start.get_global_rect()
+		var box := scroll.get_global_rect()
+		reachable = sr.position.y >= box.position.y - 1.0 and sr.end.y <= box.end.y + 1.0 and sr.end.y <= view.y + 1.0
+		scroll.scroll_vertical = was
+		await _frames(3)
 	if not reachable:
 		return "START off screen"
 	return ""

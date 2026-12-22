@@ -61,7 +61,9 @@ var my_role := "player"
 var host: Node                            # rnd_host.gd while this phone hosts
 var guest: Node                           # rnd_guest.gd while this phone is a seat at another table
 var relay: Node                           # rnd_relay.gd while this phone hosts and the server is reachable
-var invites := true                       # remote invites (Duff's lock: on in the lobby, one tap off)
+var invites: bool:                        # remote invites (Duff's lock: on in the lobby, one tap off); kept with the table
+	get: return table == null or table.invites
+var beat_every := 3.0                     # seconds between the host's heartbeats (the bot shortens this)
 var remote_code := ""                     # this seat came in through the server, at this table code
 var remote_base := ""
 var lan_ip_override := ""                 # autoplay only: pretend this is the phone's Wi-Fi address
@@ -188,7 +190,9 @@ func server_base() -> String:
 
 ## Remote invites on or off (the lobby's one tap). Seats already at the table keep their seats.
 func set_invites(on: bool) -> void:
-	invites = on
+	if table == null:
+		return
+	table.invites = on
 	if relay != null:
 		relay.set_invites(on)
 	publish()
@@ -205,7 +209,7 @@ func _start_relay(room_code := "", room_key := "") -> void:
 	relay = Relay.new()
 	relay.name = "TableRelay"
 	relay.table_pass = dm_pass
-	relay.invites = invites
+	relay.beat_every = beat_every
 	add_child(relay)
 	host.relay = relay
 	relay.opened.connect(func(c: String):
@@ -275,6 +279,7 @@ func _serve() -> bool:
 	host.name = "TableHost"
 	host.lan_port = lan_port
 	host.device_id = device_id
+	host.beat_every = beat_every
 	add_child(host)
 	host.local.connect(func(msg: Dictionary): client.on_msg(msg))
 	return host.open(table, WS_PORT, HTTP_PORT)

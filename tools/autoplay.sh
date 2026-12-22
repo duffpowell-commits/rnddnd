@@ -2,6 +2,7 @@
 # Plays the whole flow with the autoplay bot and saves screenshots to docs/renders/, plus a 15 s vertical (9:16)
 # gameplay clip (gameplay.mp4 in the same folder; needs ffmpeg, which CI has).
 # Usage: tools/autoplay.sh [shots_dir]   (needs godot + xvfb-run; CI runs this on every push)
+# RESOLUTION=540x1170 tools/autoplay.sh /tmp/shots   plays it on a taller phone screen
 set -e
 SHOTS=${1:-$(pwd)/docs/renders}
 XDG=$(mktemp -d)
@@ -29,7 +30,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
   sleep 0.5
 done
 XDG_DATA_HOME=$XDG timeout 540 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . \
-  --rendering-driver opengl3 --resolution 540x960 -- --autoplay --shots="$SHOTS" --clip="$CLIP" \
+  --rendering-driver opengl3 --resolution "${RESOLUTION:-540x960}" -- --autoplay --shots="$SHOTS" --clip="$CLIP" \
   --dm-test-url="http://127.0.0.1:$DM_PORT" 2>&1 | tee autoplay.log
 # What the server itself counted (pretend dollars), next to what the bot saw from the phone's side.
 node -e "fetch('http://127.0.0.1:$DM_PORT/v1/health').then(r=>r.json()).then(h=>console.log('DM SERVER LEDGER: provider '+h.provider+', paid '+h.paid+', spent \$'+h.spent_usd+' of \$'+h.cap_usd+' (pretend), '+h.calls+' answered, '+h.refused+' refused at the cap'))" | tee -a autoplay.log || true

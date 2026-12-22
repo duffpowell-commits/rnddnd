@@ -203,9 +203,15 @@ The same Worker now also holds one **table room** per open table (`lib/relay.mjs
 | `GET /play/?t=<code>` | the browser build for friends far away (copied in by the deploy). |
 
 - **Join rule** (enforced on the host phone, `scripts/rnd_relay.gd` `admits`): a new seat from
-  outside the room sits down only in the lobby with invites on; after START only a seat with its own key.
+  outside the room sits down only in the lobby with invites on; after START only a seat with its own
+  key in its own role (`rnd_table.gd` `seat_by_key`, the table's own test). The invite switch is part
+  of the checkpoint, so a table closed by its host stays closed after a handoff.
 - **Checkpoint**: the host sends the table's save (the same one it keeps for a restart) whenever the
   table moves, at most twice a second. Deleted when the session ends, or 24 h after the last one.
+- **Host silence**: the host says `{"t":"beat"}` every 3 s. A host whose line closed, or whose line is
+  open but has said nothing for 8 s (a frozen phone), counts as away: the seats are told, and app
+  phones may ask to take over. If it speaks again before 20 s it keeps the table. A beat is not
+  play: idle rooms still close after 30 min.
 - **Handoff**: when the host has been silent for 20 s, the room picks the strongest phone that
   asked (same rule as `scripts/rnd_election.gd`), gives it the checkpoint and a new host key, and
   the old key stops working. The other seats are asked to say hello again to the new host.
@@ -216,5 +222,5 @@ The same Worker now also holds one **table room** per open table (`lib/relay.mjs
   requests and 13,000 GB-s a day; incoming WebSocket messages bill 20:1). Rooms do not use
   WebSocket hibernation yet: a room is billed for duration while phones are connected, which the
   free daily allowance covers at this game's size (estimate, not measured).
-- Tests: `node --test --test-reporter=tap server/relay.test.mjs` (20, one through real sockets);
+- Tests: `node --test --test-reporter=tap server/relay.test.mjs` (26, two table runs through real sockets);
   `python3 server/mutation_check.py` now breaks the relay's guards too.

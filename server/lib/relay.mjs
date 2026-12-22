@@ -10,10 +10,13 @@
 //                                             {"t":"save","data":"..."} the table's checkpoint (opaque text)
 //                                             {"t":"meta","open":bool,"phase":"lobby|..","heir":"H"}
 //                                             {"t":"kick","rid":n}  hang up on one seat
+//                                             {"t":"beat"}          "still here", every 3 s: a frozen phone keeps its
+//                                                                   line open but stops saying this
 //                                             {"t":"close"}         the session ended: forget everything
 //                              room -> host  {"join":rid} {"from":rid,"m":{...}} {"leave":rid}
 //   seat   ?as=seat             plain table messages both ways, exactly as on Wi-Fi (rnd_table.gd)
 //                              room -> seat  also {"t":"host_away"} {"t":"host_moved","name":..}
+//                                            {"t":"host_awake"}: the quiet host spoke again, nothing was lost
 //                                            {"t":"host_back"}: say hello again (with your seat key), a
 //                                            host (maybe a new one) is listening now
 //   claim  ?as=claim&heir=H&id=..&score=..&name=..   a phone with the app asking to take over
@@ -31,6 +34,7 @@ export const LIMITS = Object.freeze({
   seatMsg: 8 * 1024,              // a seat's message: an action or a hello
   hostMsg: 512 * 1024,            // the host's message: a view or the checkpoint
   handoffMs: 20_000,              // Duff's lock: 20 s of host silence before another phone takes over
+  quietMs: 8_000,                 // a host with an open line that says nothing (no heartbeat) this long counts as away
   claimWindowMs: 3_000,           // after the first claim, wait this long for the others, then pick
   answeredMs: 10_000,             // an answered claim the phone has not hung up on is closed after this
   idleMs: 30 * 60_000,            // nobody said anything for 30 min: the room closes
@@ -93,6 +97,9 @@ export class Room {
     this.L = limits;
     this.socks = new Map();          // sock -> {kind, rid, hello, bucket, at, id, score, name}
     this.host = null;
+    this.heardAt = 0;                // when the host last said anything (memory only: a heartbeat is no write)
+    this.quiet = false;              // the host's line is open but it has said nothing for quietMs
+    this.quietMs = Math.min(limits.quietMs, limits.handoffMs / 2);
     this.nextRid = 1;
     this.meta = null;                // {code, hostKey, heir, open, phase, lastAt, hostGoneAt, savedAt}
     const m = store.get("meta");
@@ -150,6 +157,8 @@ export class Room {
       if (!same(p.key, this.meta.hostKey)) return { ok: false, code: 4003, why: "not_host" };
       if (this.host) this._hangup(this.host, 4005, "replaced");            // the same phone redialed
       this.host = sock;
+      this.heardAt = t;
+      this.quiet = false;
       this.socks.set(sock, { kind: "host", at: t });
       this.meta.hostGoneAt = null;
       this.meta.lastAt = t;
@@ -171,12 +180,12 @@ export class Room {
       this.meta.lastAt = t;
       this._save();
       if (this.host) this._toHost({ join: rid });
-      else this._send(sock, { t: "host_away" });
+      if (!this._hostHere()) this._send(sock, { t: "host_away" });
       return { ok: true };
     }
     if (as === "claim") {
       if (this.meta.heir === "" || !same(p.heir, this.meta.heir)) return { ok: false, code: 4003, why: "bad_heir" };
-      if (this.host) {
+      if (this._hostHere()) {
         this._answer(sock, { t: "host_here" });
         return { ok: true };
       }
@@ -193,57 +202,84 @@ export class Room {
     return { ok: false, code: 4000, why: "as=host|seat|claim" };
   }
 
+  /** Returns true when the caller must tick() again to learn the next time worth waking up. */
   message(sock, text) {
     const info = this.socks.get(sock);
-    if (!info || !this.meta) return;
+    if (!info || !this.meta) return false;
+    if (info.kind !== "host") {
+      this._fromSeat(info, text);
+      return false;
+    }
+    const woke = this.quiet;
+    this.heardAt = this.now();
+    this.quiet = false;
+    this._fromHost(text);
+    if (woke && this.meta && this.host === sock) this._awake();
+    return woke;
+  }
+
+  /** The quiet host spoke again before anyone took over: it keeps the table, nobody says hello again. */
+  _awake() {
+    this.meta.hostGoneAt = null;
+    this._save();
+    for (const [s, i] of [...this.socks]) {
+      if (i.kind === "seat") this._send(s, { t: "host_awake" });
+      else if (i.kind === "claim") this._answer(s, { t: "host_here" });
+    }
+  }
+
+  _hostHere() {
+    return this.host !== null && !this.quiet;
+  }
+
+  _fromHost(text) {
     const t = this.now();
-    if (info.kind === "host") {
-      const m = parseObj(text, this.L.hostMsg);
-      if (!m) return;
-      this.meta.lastAt = t;
-      if ("to" in m) {
-        const target = this._seatByRid(Number(m.to));
-        if (target && m.m && typeof m.m === "object") this._send(target, m.m);
-        return;
-      }
-      switch (m.t) {
-        case "save":
-          if (typeof m.data === "string" && m.data.length > 0) {
-            this.store.put("save", m.data);
-            this.meta.savedAt = t;
-          }
-          break;
-        case "meta":
-          if (typeof m.open === "boolean") this.meta.open = m.open;
-          if (typeof m.phase === "string") this.meta.phase = m.phase.slice(0, 12);
-          if (typeof m.heir === "string") this.meta.heir = m.heir.slice(0, 64);
-          break;
-        case "kick": {
-          const target = this._seatByRid(Number(m.rid));
-          if (target) this._hangup(target, 4008, "closed");
-          break;
-        }
-        case "close":
-          this.log("room_closed", { code: this.meta.code });
-          for (const s of [...this.socks.keys()]) this._hangup(s, 4001, "session ended");
-          this._forget();
-          return;
-      }
-      this._save();
+    const m = parseObj(text, this.L.hostMsg);
+    if (!m || m.t === "beat") return;                        // a heartbeat is not play: idle rooms still close
+    this.meta.lastAt = t;
+    if ("to" in m) {
+      const target = this._seatByRid(Number(m.to));
+      if (target && m.m && typeof m.m === "object") this._send(target, m.m);
       return;
     }
-    if (info.kind === "seat") {
-      const b = info.bucket;
-      b.n = Math.min(this.L.seatBurst, b.n + ((t - b.at) / 1000) * this.L.seatPerSec);
-      b.at = t;
-      if (b.n < 1) return;                                     // too fast: dropped (the client resends)
-      b.n -= 1;
-      const m = parseObj(text, this.L.seatMsg);
-      if (!m) return;
-      this.meta.lastAt = t;
-      if (this.host) this._toHost({ from: info.rid, m });
+    switch (m.t) {
+      case "save":
+        if (typeof m.data === "string" && m.data.length > 0) {
+          this.store.put("save", m.data);
+          this.meta.savedAt = t;
+        }
+        break;
+      case "meta":
+        if (typeof m.open === "boolean") this.meta.open = m.open;
+        if (typeof m.phase === "string") this.meta.phase = m.phase.slice(0, 12);
+        if (typeof m.heir === "string") this.meta.heir = m.heir.slice(0, 64);
+        break;
+      case "kick": {
+        const target = this._seatByRid(Number(m.rid));
+        if (target) this._hangup(target, 4008, "closed");
+        break;
+      }
+      case "close":
+        this.log("room_closed", { code: this.meta.code });
+        for (const s of [...this.socks.keys()]) this._hangup(s, 4001, "session ended");
+        this._forget();
+        return;
     }
-    // claim sockets say nothing after they dial
+    this._save();
+  }
+
+  _fromSeat(info, text) {
+    const t = this.now();
+    if (info.kind !== "seat") return;                          // claim sockets say nothing after they dial
+    const b = info.bucket;
+    b.n = Math.min(this.L.seatBurst, b.n + ((t - b.at) / 1000) * this.L.seatPerSec);
+    b.at = t;
+    if (b.n < 1) return;                                     // too fast: dropped (the client resends)
+    b.n -= 1;
+    const m = parseObj(text, this.L.seatMsg);
+    if (!m) return;
+    this.meta.lastAt = t;
+    if (this.host) this._toHost({ from: info.rid, m });
   }
 
   detach(sock) {
@@ -252,13 +288,20 @@ export class Room {
     this.socks.delete(sock);
     if (!this.meta) return;
     if (info.kind === "host" && this.host === sock) {
+      this._hostGone(this.now());
       this.host = null;
-      this.meta.hostGoneAt = this.now();
-      this._save();
-      for (const [s, i] of this.socks) if (i.kind === "seat") this._send(s, { t: "host_away" });
+      this.quiet = false;
     } else if (info.kind === "seat" && this.host) {
       this._toHost({ leave: info.rid });
     }
+  }
+
+  /** The host stopped answering at `since` (its line closed, or it froze): tell the seats, once. */
+  _hostGone(since) {
+    if (this.quiet) return;                                    // already told; the 20 s run from the first silence
+    this.meta.hostGoneAt = since;
+    this._save();
+    for (const [s, i] of this.socks) if (i.kind === "seat") this._send(s, { t: "host_away" });
   }
 
   /** Call when the clock moves. Returns the next time (ms) worth calling again, or null. */
@@ -276,6 +319,10 @@ export class Room {
     if (t - this.meta.lastAt > this.L.idleMs && this.socks.size > 0) {
       for (const s of [...this.socks.keys()]) this._hangup(s, 4001, "idle");
     }
+    if (this._hostHere() && t - this.heardAt >= this.quietMs) {
+      this._hostGone(this.heardAt);
+      this.quiet = true;
+    }
     const claims = [];
     let first = Infinity;
     for (const [s, i] of this.socks) {
@@ -286,7 +333,8 @@ export class Room {
     }
     let next = Math.max(this.meta.lastAt + this.L.idleMs, this.meta.savedAt ? this.meta.savedAt + this.L.saveKeepMs : 0);
     for (const i of this.socks.values()) if (i.kind === "answered") next = Math.min(next, i.at + this.L.answeredMs);
-    if (claims.length > 0 && !this.host && this.meta.hostGoneAt !== null) {
+    if (this._hostHere()) next = Math.min(next, this.heardAt + this.quietMs);
+    if (claims.length > 0 && !this._hostHere() && this.meta.hostGoneAt !== null) {
       const due = Math.max(this.meta.hostGoneAt + this.L.handoffMs, first + this.L.claimWindowMs);
       if (t >= due) {
         this._handoff(claims);
@@ -300,6 +348,7 @@ export class Room {
   _handoff(claims) {
     const win = pickHeir(claims);
     const key = word(this.rand, 24);
+    if (this.host) this._hangup(this.host, 4003, "not_host");  // frozen with its line open: it wakes up as a seat
     this.meta.hostKey = key;
     this.meta.hostGoneAt = this.now();                       // the clock restarts for the new host
     this._save();
@@ -334,6 +383,7 @@ export class Room {
     this.socks.delete(sock);
     if (this.host === sock) {
       this.host = null;
+      this.quiet = false;
       if (this.meta) this.meta.hostGoneAt = this.now();
     }
     try { this.closeRaw(sock, code, why); } catch { /* already gone */ }

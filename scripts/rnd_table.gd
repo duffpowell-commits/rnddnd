@@ -29,6 +29,9 @@ var public: Dictionary = {}                     # what the room may read off the
 ## DM seat are told it, so one of them can take the table over if the host phone dies. Never the TV,
 ## never a browser tab (it cannot host).
 var remote: Dictionary = {}
+## May new seats from outside the room sit down in the lobby (Duff's lock: on, one tap off)? Kept
+## with the table's save, so a phone that takes the table over keeps a closed table closed.
+var invites := true
 var mob_delay := 1.1                            # seconds a skeleton "thinks", so phones can follow
 const AWAY_LINE := "%s's phone is away, so their turn passes."
 var away_pass := 60.0                           # seconds a robot-DM table waits for a gone phone on its turn (TUNE)
@@ -83,13 +86,7 @@ func _hello(peer: int, msg: Dictionary) -> void:
 	if not role in ["player", "dm", "tv"]:
 		outbox.emit(peer, {"t": "refused", "why": "unknown role"})
 		return
-	var seat := ""
-	for id in seats:
-		# Welcome back, same seat: only when the key AND the role asked for both match. A key shown
-		# with another role (a phone that was a player now joining as the table screen) opens
-		# nothing: it is treated as a new arrival, so a private seat can never come back on a TV.
-		if token != "" and str(seats[id].token) == token and str(seats[id].role) == role:
-			seat = id
+	var seat := seat_by_key(token, role)
 	if seat == "":
 		if role == "dm":
 			for id in seats:
@@ -116,6 +113,17 @@ func _hello(peer: int, msg: Dictionary) -> void:
 	outbox.emit(peer, {"t": "welcome", "seat": seat, "token": seats[seat].token, "role": role, "session": session})
 	state.rev = int(state.rev) + 1
 	_after_change()
+
+
+## The seat a key opens, or "". Welcome back, same seat: only when the key AND the role asked for
+## both match. A key shown with another role (a phone that was a player now joining as the table
+## screen) opens nothing: it is treated as a new arrival, so a private seat can never come back on
+## a TV. The relay's door (rnd_relay.gd admits) asks this same question.
+func seat_by_key(token: String, role: String) -> String:
+	for id in seats:
+		if token != "" and str(seats[id].token) == token and str(seats[id].role) == role:
+			return id
+	return ""
 
 
 func drop(peer: int) -> void:
@@ -312,7 +320,8 @@ func snapshot() -> Dictionary:
 	for id in seats:
 		keep[id] = {"token": seats[id].token, "name": seats[id].name, "role": seats[id].role, "peer": -1,
 			"app": bool(seats[id].get("app", false))}
-	return {"session": session, "solo": solo, "next_seat": _next_seat, "seats": keep, "state": state, "remote": remote}
+	return {"session": session, "solo": solo, "next_seat": _next_seat, "seats": keep, "state": state, "remote": remote,
+		"invites": invites}
 
 
 static func restore(d: Dictionary) -> RefCounted:
@@ -324,4 +333,5 @@ static func restore(d: Dictionary) -> RefCounted:
 	t.seats = d.get("seats", {})
 	t.state = d.get("state", {})
 	t.remote = d.get("remote", {})
+	t.invites = bool(d.get("invites", true))
 	return t

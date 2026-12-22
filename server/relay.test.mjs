@@ -4,6 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { EventEmitter } from "node:events";
 import { Room, TableCounter, LIMITS, pickHeir, word, codeFromPath, socketParams } from "./lib/relay.mjs";
 import { createApp, createRelay } from "./dm_server.mjs";
 import { mockProvider } from "./lib/providers.mjs";
@@ -213,6 +214,100 @@ test("a late claim waits for the others before the pick", () => {
   assert.equal(second.c.got[0].t, "you_host");
 });
 
+test("a frozen host phone (line still open, nothing said) loses the table after the same 20 seconds", () => {
+  const { r, h } = handoffRig();
+  const seat = r.sock("remote");
+  r.room.attach(seat, { as: "seat" });
+  r.at(LIMITS.quietMs);
+  r.room.tick();                                            // no detach: the socket never closed
+  assert.deepEqual(seat.got.at(-1), { t: "host_away" }, "the seats hear the host went quiet, so app phones can ask");
+  const { c } = claim(r, "bbb", 9, "Bo");
+  assert.equal(c.got.length, 0, "a quiet host is not a host who is here");
+  r.at(LIMITS.handoffMs - LIMITS.quietMs - 1);
+  r.room.tick();
+  assert.equal(c.got.length, 0, "not before 20 s of silence");
+  r.at(1);
+  r.room.tick();
+  assert.equal(c.got[0]?.t, "you_host");
+  assert.equal(h.closed?.code, 4003, "the frozen phone is hung up as no longer the host");
+  assert.deepEqual(seat.got.at(-1), { t: "host_moved", name: "Bo" });
+  r.room.message(h, JSON.stringify({ t: "save", data: "STALE" }));
+  assert.equal(r.room.checkpoint(), "{\"session\":\"abcdef\"}", "whatever it says when it wakes up is too late");
+  assert.equal(r.room.attach(r.sock("old"), { as: "host", key: "hostkey" }).ok, false);
+  const nh = r.sock("newhost");
+  assert.equal(r.room.attach(nh, { as: "host", key: c.got[0].key }).ok, true);
+  assert.deepEqual(nh.got[0], { join: 1 });
+});
+
+test("a host with nothing to say keeps its table by its heartbeat, which writes nothing and is not activity", () => {
+  const { r, h } = handoffRig();
+  const seat = r.sock("remote");
+  r.room.attach(seat, { as: "seat" });
+  let writes = 0;
+  const put = r.store.put;
+  r.store.put = (k, v) => { writes++; put(k, v); };
+  for (let i = 0; i < 20; i++) {
+    r.at(3000);
+    r.room.message(h, JSON.stringify({ t: "beat" }));
+    r.room.tick();
+  }
+  assert.equal(seat.got.length, 0, "nobody is told the host is away");
+  assert.deepEqual(claim(r, "bbb", 9).c.got, [{ t: "host_here" }]);
+  assert.equal(writes, 0, "a heartbeat costs no storage write");
+  while (r.now() < 1_000_000 + LIMITS.idleMs + 5000) {
+    r.at(3000);
+    r.room.message(h, JSON.stringify({ t: "beat" }));
+    r.room.tick();
+  }
+  assert.equal(h.closed?.code, 4001, "a forgotten table still closes after 30 minutes with no play");
+});
+
+test("a host that was only quiet for a moment keeps the table", () => {
+  const { r, h } = handoffRig();
+  const seat = r.sock("remote");
+  r.room.attach(seat, { as: "seat" });
+  r.at(LIMITS.handoffMs - 2000);
+  r.room.tick();
+  const { c } = claim(r, "bbb", 9);
+  r.room.message(seat, JSON.stringify({ t: "act", a: { t: "listen", id: "x-1" } }));
+  assert.equal(h.got.at(-1).m.a.id, "x-1", "what a seat says meanwhile waits in the host's line, so nothing is asked twice");
+  r.room.message(h, JSON.stringify({ t: "beat" }));
+  assert.deepEqual(seat.got.at(-1), { t: "host_awake" });
+  assert.deepEqual(c.got, [{ t: "host_here" }]);
+  assert.equal(h.closed, null);
+  r.at(4000);
+  r.room.tick();
+  assert.equal(seat.got.filter((m) => m.t === "host_moved").length, 0);
+});
+
+test("the room's own alarm clock notices a frozen host, also a second time (Cloudflare ticks only when told)", () => {
+  const { r, h } = handoffRig();
+  const seat = r.sock("remote");
+  let due = r.room.tick();
+  const run = (ms) => {                                       // the alarm fires only at the time tick() asked for
+    const end = r.now() + ms;
+    while (due !== null && due <= end) {
+      r.at(Math.max(0, due - r.now()));
+      due = r.room.tick();
+    }
+    r.at(end - r.now());
+  };
+  const say = (obj) => { if (r.room.message(h, JSON.stringify(obj))) due = r.room.tick(); };   // as worker.mjs does
+  r.room.attach(seat, { as: "seat" });
+  due = r.room.tick();
+  run(LIMITS.quietMs + 100);
+  assert.deepEqual(seat.got.map((m) => m.t), ["host_away"]);
+  say({ t: "beat" });
+  assert.deepEqual(seat.got.map((m) => m.t), ["host_away", "host_awake"]);
+  for (let i = 0; i < 5; i++) { run(3000); say({ t: "beat" }); }
+  run(LIMITS.quietMs + 100);
+  assert.deepEqual(seat.got.map((m) => m.t), ["host_away", "host_awake", "host_away"]);
+  const { c } = claim(r, "bbb", 9);
+  due = r.room.tick();
+  run(LIMITS.handoffMs);
+  assert.equal(c.got[0]?.t, "you_host");
+});
+
 test("no checkpoint, no takeover", () => {
   const r = rig();
   const h = host(r);
@@ -323,6 +418,39 @@ test("real WebSockets: open a table, a remote seat talks to the host, the host p
     seat.close();
   } finally {
     s.close();
+  }
+});
+
+test("real WebSockets: the host phone freezes with its line open, and another phone still takes over", async () => {
+  const s = await serveRelay({ ...LIMITS, handoffMs: 600, claimWindowMs: 100 });
+  try {
+    const opened = await (await fetch(`http://127.0.0.1:${s.port}/v1/table`, { method: "POST" })).json();
+    const base = `ws://127.0.0.1:${s.port}/v1/table/${opened.code}`;
+    const hostWs = await dial(`${base}?as=host&key=${opened.host_key}`);
+    const seat = await dial(`${base}?as=seat`);
+    hostWs.send(JSON.stringify({ t: "meta", heir: "heirkey" }));
+    hostWs.send(JSON.stringify({ t: "save", data: "SNAP" }));
+    assert.ok(await until(() => seat.got.some((m) => m.t === "host_away")), "told although the host never hung up");
+    assert.equal(hostWs.readyState, WebSocket.OPEN);
+    const c = await dial(`${base}?as=claim&heir=heirkey&id=d1&score=5&name=Bo`);
+    assert.ok(await until(() => c.got.some((m) => m.t === "you_host")));
+    assert.equal(await hostWs.closed, 4003);
+    c.close();
+    seat.close();
+  } finally {
+    s.close();
+  }
+});
+
+test("a phone that vanishes while its dial is being refused does not take the server down", () => {
+  const relay = createRelay();
+  try {
+    const socket = new EventEmitter();
+    socket.end = () => {};
+    relay.upgrade({ url: "/v1/table/zzzzzz?as=seat", headers: {} }, socket);
+    assert.doesNotThrow(() => socket.emit("error", new Error("read ECONNRESET")));
+  } finally {
+    relay.stop();
   }
 });
 

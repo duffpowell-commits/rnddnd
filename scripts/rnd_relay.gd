@@ -24,7 +24,11 @@ var key := ""                         # the host's key into the room (secret, th
 var heir := ""                        # what an app phone shows to take the table over
 var table: RefCounted
 var host: Node                        # rnd_host.gd: owns the peer numbers
-var invites := true
+var invites: bool:                    # the table's own switch, so its save and the next host carry it
+	get: return table == null or table.invites
+	set(on): table.invites = on
+var beat_every := 3.0                 # seconds between "still here"s: the room counts a silent host as gone
+var _beat := 0.0
 var status := "off"                   # off, opening, online, reconnecting, not_host, failed
 var save_every := 0.5                 # seconds between checkpoints while the table moves
 var redial_after := 2.0
@@ -131,6 +135,8 @@ func send(peer: int, msg: Dictionary) -> void:
 func set_invites(on: bool) -> void:
 	invites = on
 	_meta()
+	if online():
+		_save_now()                                          # a phone that takes over next must know this at once
 
 
 ## The session ended: the room forgets the table and its checkpoint.
@@ -180,13 +186,11 @@ func _save_now() -> void:
 	saves_sent += 1
 
 
-## Is this hello one the table may hear? A seat key the table knows always is (a phone coming back).
+## Is this hello one the table may hear? One that opens a seat there always is (a phone coming back).
+## The table itself answers that, so the two doors can't disagree about what a key opens.
 func admits(msg: Dictionary) -> bool:
-	var tok := str(msg.get("token", ""))
-	if tok != "":
-		for id in table.seats:
-			if str(table.seats[id].token) == tok:
-				return true
+	if table.seat_by_key(str(msg.get("token", "")), str(msg.get("role", "player"))) != "":
+		return true
 	return invites and str(table.state.phase) == "lobby"
 
 
@@ -241,6 +245,10 @@ func _process(dt: float) -> void:
 				_kick_at.erase(rid)
 				if _peer_of.has(rid):
 					_out({"t": "kick", "rid": rid})
+		_beat -= dt
+		if _beat <= 0.0:
+			_beat = beat_every
+			_out({"t": "beat"})
 		_save_wait += dt
 		if _dirty and _save_wait >= save_every:
 			_save_now()

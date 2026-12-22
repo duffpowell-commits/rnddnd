@@ -17,6 +17,7 @@ const QR = preload("res://scripts/rnd_qr.gd")
 const Net = preload("res://scripts/rnd_net.gd")
 const Game = preload("res://scripts/game.gd")
 const Relay = preload("res://scripts/rnd_relay.gd")
+const Guest = preload("res://scripts/rnd_guest.gd")
 const Title = preload("res://scripts/title.gd")
 
 var n := 0
@@ -1152,6 +1153,80 @@ func test_rnd_remote_seats_join_only_in_the_lobby_with_invites_on() -> void:
 	check(relay.admits({"t": "hello", "role": "player", "token": a.token}), "after START: a seat coming back with its key gets in")
 	check(not relay.admits({"t": "hello", "role": "player", "token": "made-up"}), "a made-up key is a new seat, so it stays out")
 	relay.free()
+
+
+## PR #4 review (Dec 22): the relay let a known key in whatever role it asked for, while the table
+## only gives a seat back to key AND role, so a mismatch sat down as a new seat at a closed table.
+func test_rnd_a_key_shown_with_another_role_is_a_new_seat_at_both_doors() -> void:
+	var rig := Rig.new(2106)
+	var a: RefCounted = rig.join("player", "A")
+	var relay: Node = Relay.new()
+	relay.table = rig.table
+	relay.invites = false
+	var before: int = rig.table.seats.size()
+	for role in ["tv", "dm"]:
+		var hello := {"t": "hello", "role": role, "token": a.token}
+		check(not relay.admits(hello), "invites off: a player's key asking for a %s seat stays out" % role)
+		if relay.admits(hello):
+			rig.table.handle(77, hello)
+	check(rig.table.seats.size() == before, "and no new seat appeared at the closed table")
+	check(relay.admits({"t": "hello", "token": a.token}), "a hello that names no role is a player's, as at the table")
+	relay.invites = true
+	a.act({"t": "start"})
+	check(not relay.admits({"t": "hello", "role": "tv", "token": a.token}), "after START: the same")
+	relay.free()
+
+
+## PR #4 review (Dec 22): the checkpoint left the invite switch out, so a takeover (or the host
+## app reopening its save) opened a table its host had closed.
+func test_rnd_closed_invites_stay_closed_on_the_next_host() -> void:
+	var rig := Rig.new(2107)
+	rig.table.remote = {"code": "abc234", "heir": "heirkey"}
+	var a: RefCounted = rig.join("player", "A")
+	var relay: Node = Relay.new()
+	relay.table = rig.table
+	relay.invites = false
+	var data := JSON.stringify(JSON.from_native(rig.table.snapshot()))
+	var next: Node = Relay.new()
+	next.table = Table.restore(JSON.to_native(JSON.parse_string(data)))
+	check(not next.invites and not next.admits({"t": "hello", "role": "player", "token": ""}), "the host closed the table: the phone that takes it over keeps it closed")
+	check(next.admits({"t": "hello", "role": "player", "token": a.token}), "and its seats still come back")
+	relay.invites = true
+	next.table = Table.restore(rig.table.snapshot())
+	check(next.invites and next.admits({"t": "hello", "role": "player", "token": ""}), "an open table stays open")
+	var old: Dictionary = rig.table.snapshot()
+	old.erase("invites")
+	check(Table.restore(old).get("invites") == true, "a save from before this switch was kept opens as it did then")
+	next.free()
+	relay.free()
+
+
+## PR #4 review (Dec 22): a frozen host phone keeps its line open, so its seats never noticed.
+func test_rnd_a_seat_notices_a_host_that_went_silent_with_the_line_open() -> void:
+	var g: Node = Guest.new()
+	for i in 200:
+		g.listen_for(0.1)
+	check(g.host_gone_for() == 0.0 and g._lost_at < 0, "a host that never sent a heartbeat is not judged by one")
+	g.heard({"t": "beat"})
+	for i in int(g.QUIET_AFTER / 0.1) - 2:
+		g.listen_for(0.1)
+	check(g._lost_at < 0, "a short silence is nothing")
+	g.heard({"t": "beat"})
+	for i in 5:
+		g.listen_for(0.1)
+	check(g._lost_at < 0, "each heartbeat starts the wait over")
+	g.listen_for(120.0)
+	check(g._lost_at < 0, "this phone's own sleep (one long frame) is not the host's silence")
+	for i in int(g.QUIET_AFTER / 0.1) + 2:
+		g.listen_for(0.1)
+	check(g._lost_at >= 0, "a silent host counts as gone though its line is open")
+	g.heard({"t": "beat"})
+	check(g._lost_at < 0, "and as back when it speaks again")
+	g.heard({"t": "host_away"})
+	check(g._lost_at >= 0, "a far seat hears it from the room")
+	g.heard({"t": "host_awake"})
+	check(g._lost_at < 0, "and hears when the quiet host woke up")
+	g.free()
 
 
 func test_rnd_only_app_players_and_the_dm_learn_the_heir_key() -> void:

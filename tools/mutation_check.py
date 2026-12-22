@@ -17,7 +17,14 @@ MUTS = [
  # Slice 2: remote play + host handoff (Dec 21 2026)
  ("a friend far away may sit down mid-game", "scripts/rnd_relay.gd", '	return invites and str(table.state.phase) == "lobby"', '	return invites'),
  ("invites off still lets strangers in", "scripts/rnd_relay.gd", '	return invites and str(table.state.phase) == "lobby"', '	return str(table.state.phase) == "lobby"'),
- ("a returning remote seat is shut out", "scripts/rnd_relay.gd", '			if str(table.seats[id].token) == tok:\n				return true', '			if false:\n				return true'),
+ ("a returning remote seat is shut out", "scripts/rnd_relay.gd", 'str(msg.get("role", "player"))) != "":', 'str(msg.get("role", "player"))) == "never":'),
+ # PR #4 review fixes (Dec 22 2026)
+ ("a known key in another role passes the relay's door", "scripts/rnd_relay.gd", 'table.seat_by_key(str(msg.get("token", "")), str(msg.get("role", "player"))) != ""', 'table.seats.values().any(func(s): return str(s.token) == str(msg.get("token", "")))'),
+ ("the checkpoint forgets that invites are off", "scripts/rnd_table.gd", '	t.invites = bool(d.get("invites", true))', '	pass'),
+ ("the checkpoint never carries the invite switch", "scripts/rnd_table.gd", '"remote": remote,\n		"invites": invites}', '"remote": remote}'),
+ ("a silent host on an open line is never missed", "scripts/rnd_guest.gd", '	if _silent >= QUIET_AFTER and _lost_at < 0:', '	if false:'),
+ ("this phone's own sleep counts as the host's silence", "scripts/rnd_guest.gd", '	_silent += minf(dt, 0.5)', '	_silent += dt'),
+ ("a heartbeat doesn't reset the wait", "scripts/rnd_guest.gd", '	_silent = 0.0\n	if t == "beat":', '	if t == "beat":'),
  ("the table screen learns the heir key", "scripts/rnd_table.gd", 'str(seats[seat].role) in ["player", "dm"] and bool(seats[seat].get("app", false))', 'bool(seats[seat].get("app", false))'),
  ("a browser seat learns the heir key", "scripts/rnd_table.gd", 'str(seats[seat].role) in ["player", "dm"] and bool(seats[seat].get("app", false))', 'str(seats[seat].role) in ["player", "dm"]'),
  ("the heir key is lost in the checkpoint", "scripts/rnd_table.gd", '	t.remote = d.get("remote", {})', '	t.remote = {}'),

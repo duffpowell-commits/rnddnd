@@ -78,7 +78,9 @@ export class TableRoom extends DurableObject {
     if (!res.ok) {
       server.close(res.code, res.why);
     } else {
-      server.addEventListener("message", (e) => this.room.message(server, typeof e.data === "string" ? e.data : ""));
+      server.addEventListener("message", (e) => {
+        if (this.room.message(server, typeof e.data === "string" ? e.data : "")) this._wake();
+      });
       server.addEventListener("close", () => { this.room.detach(server); this._wake(); });
       server.addEventListener("error", () => { this.room.detach(server); this._wake(); });
       this._wake();
