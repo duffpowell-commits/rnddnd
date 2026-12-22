@@ -1,9 +1,9 @@
 extends Node3D
-## Draws the room from a seat's view: KayKit Dungeon pieces on the rules grid, heroes and skeletons
-## with their own clips, and two cameras: first person (through one hero's eyes) and the overhead
-## table map. It only ever shows what the view holds, so a phone cannot draw what it may not know.
-## Art: KayKit (Kay Lousberg), CC0, unpacked by tools/unpack_kaykit.py. Lighting and layout are
-## slice-1 first pass (DECLARED PLACEHOLDER dressing; the bar is Duff's "Unity or Unreal?" look).
+## Draws the room from a seat's view: the handmade town kit (scripts/rnd_town.gd) on the rules grid,
+## heroes and the drowned with their own clips, and two cameras: first person (through one hero's
+## eyes) and the overhead table map. It only ever shows what the view holds, so a phone cannot draw
+## what it may not know.
+## Knight, mage, rogue and barbarian still wear KayKit bodies (Kay Lousberg, CC0) until theirs are made.
 
 const Rules = preload("res://scripts/rnd_rules.gd")
 const Town = preload("res://scripts/rnd_town.gd")
@@ -18,22 +18,21 @@ const CLIPS := {
 	"barbarian": {"idle": "Idle", "walk": "Walking_A", "hit": "1H_Melee_Attack_Slice_Diagonal"},
 	"rogue": {"idle": "Idle", "walk": "Walking_B", "hit": "1H_Melee_Attack_Stab"},
 	"mage": {"idle": "Idle", "walk": "Walking_A", "hit": "Spellcast_Shoot"},
-	"bard": {"idle": "Idle", "walk": "Walking_B", "hit": "1H_Melee_Attack_Stab"},
-	"minion": {"idle": "Idle_Combat", "walk": "Walking_D_Skeletons", "hit": "Unarmed_Melee_Attack_Punch_A", "die": "Death_C_Skeletons"},
-	"warrior": {"idle": "Idle_Combat", "walk": "Walking_D_Skeletons", "hit": "Unarmed_Melee_Attack_Punch_B", "die": "Death_C_Skeletons"},
+	"bard": {"idle": "Sword_Idle", "walk": "Walk", "hit": "Sword_Regular_A", "hurt": "Hit_Chest", "die": "Death01", "dead": "Dead"},
+	"minion": {"idle": "Zombie_Idle", "walk": "Zombie_Walk_Fwd", "hit": "Zombie_Scratch", "hurt": "Hit_Head", "die": "Death01", "dead": "Dead"},
+	"warrior": {"idle": "Zombie_Idle", "walk": "Zombie_Walk_Fwd", "hit": "Sword_Regular_B", "hurt": "Hit_Chest", "die": "Death01", "dead": "Dead"},
 }
+## Which town-kit body each class wears (scripts/rnd_town.gd). The skeleton in the red scarf is the guest.
+const BODY := {"bard": "bard", "minion": "guest", "warrior": "footman"}
 ## What each class holds in its right hand in first person, glove and sleeve included (town kit).
 const WEAPON := {"knight": "hand_sword", "barbarian": "hand_axe", "rogue": "hand_knife", "mage": "hand_staff", "bard": "hand_rapier"}
 ## And the left hand, by the item in it. The same right-hand pieces, mirrored.
 const LEFT := {"torch": "hand_lamp", "blade": "hand_knife", "lockpick": "hand_key"}
-## The bard's own model is being made by the art thread (Duff's locked look, Dec 21 2026). Until it
-## goes in, he wears the rogue's KayKit body. One line to change when the art lands.
-const STAND_IN := {"bard": "rogue"}
 ## Where the hands sit in front of the eye (camera space: +X right, +Y up, -Z ahead), and how a
 ## swing moves the right hand: [time 0..1, offset, turn in degrees]. The blade's grip runs off the
 ## bottom of the screen, so the fist is below the frame (Lethemoor's hands-in-view, without a glove model).
-const RIGHT_AT := Vector3(0.165, -0.4, -0.6)
-const RIGHT_TURN := Vector3(-16.0, 16.0, 13.0)
+const RIGHT_AT := Vector3(0.195, -0.4, -0.6)
+const RIGHT_TURN := Vector3(-14.0, 14.0, -3.0)
 const LEFT_AT := Vector3(-0.17, -0.37, -0.58)
 const LEFT_TURN := Vector3(-6.0, -10.0, -9.0)
 const HAND_SIZE := 0.62                 # the kit's hands are life size; this fits them to the lens
@@ -97,7 +96,6 @@ var _recoil := 0.0                      # 1 -> 0 after you are hit
 var _trauma := 0.0
 var _bob := 0.0
 var _fx: Node3D
-var _rough_done := {}
 var _low := false                       # LOW graphics: no dust, no sparks off the flames
 
 
@@ -119,22 +117,7 @@ func _piece(model: String, at: Vector3, yaw_deg := 0.0, parent: Node3D = null, s
 	n.rotation_degrees.y = yaw_deg
 	n.scale = Vector3.ONE * s
 	(parent if parent != null else self).add_child(n)
-	if model.begins_with("dungeon_"):
-		_matte(n)
 	return n
-
-
-## The pack's materials ship half-glossy, so a torch draws a plastic shine on stone and wood.
-## Stone is matte. Each material is shared by every copy of a piece, so it is changed once.
-func _matte(n: Node) -> void:
-	for m in n.find_children("*", "MeshInstance3D", true, false):
-		var mesh: Mesh = (m as MeshInstance3D).mesh
-		for i in mesh.get_surface_count():
-			var mat := mesh.surface_get_material(i) as BaseMaterial3D
-			if mat != null and not _rough_done.has(mat):
-				_rough_done[mat] = true
-				mat.roughness = 0.92
-				mat.metallic_specular = 0.25
 
 
 func _build_world() -> void:
@@ -342,56 +325,6 @@ func _torch(x: int, y: int, side: int) -> void:
 	_torches.append(l)
 
 
-## A flame: a bright teardrop that flickers, with sparks rising off it. No light of its own.
-func _flame(parent: Node3D, at: Vector3, size: float) -> Node3D:
-	var root := Node3D.new()
-	root.position = at
-	parent.add_child(root)
-	for layer in 2:
-		var body := MeshInstance3D.new()
-		var ball := SphereMesh.new()
-		ball.radius = (0.17 if layer == 0 else 0.09) * size
-		ball.height = (0.62 if layer == 0 else 0.36) * size
-		ball.radial_segments = 10
-		ball.rings = 6
-		body.mesh = ball
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		mat.albedo_color = Color(1.0, 0.42, 0.1, 0.75) if layer == 0 else Color(1.0, 0.9, 0.55, 0.95)
-		body.material_override = mat
-		body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		body.position.y = (0.1 if layer == 0 else 0.02) * size
-		root.add_child(body)
-	var sparks := CPUParticles3D.new()
-	sparks.visible = not _low
-	sparks.amount = 7
-	sparks.lifetime = 1.1
-	sparks.direction = Vector3.UP
-	sparks.spread = 22.0
-	sparks.gravity = Vector3(0, 0.6, 0)
-	sparks.initial_velocity_min = 0.35 * size
-	sparks.initial_velocity_max = 0.9 * size
-	sparks.scale_amount_min = 0.4
-	sparks.scale_amount_max = 1.0
-	var q := QuadMesh.new()
-	q.size = Vector2(0.07, 0.07) * size
-	var sm := StandardMaterial3D.new()
-	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	sm.albedo_color = Color(1.0, 0.6, 0.2, 0.9)
-	sm.albedo_texture = _soft_dot()
-	q.material = sm
-	sparks.mesh = q
-	sparks.position.y = 0.2 * size
-	root.add_child(sparks)
-	_flames.append([root, randf() * 10.0])
-	return root
-
-
 # ---------------------------------------------------------------- view -> scene
 
 func sync(v: Dictionary) -> void:
@@ -437,12 +370,17 @@ func sync(v: Dictionary) -> void:
 
 func _spawn(id: String, a: Dictionary) -> void:
 	var cls := str(a.cls)
-	var file := ("monster_skeleton_%s" % cls) if a.kind == "mob" else ("hero_%s" % STAND_IN.get(cls, cls))
-	var node := _piece(file, Rules.cell_center(int(a.x), int(a.y)))
-	for h in HIDE:
-		var m := node.find_child(h, true, false)
-		if m != null:
-			m.visible = false
+	var node: Node3D
+	if Town.has_body(str(BODY.get(cls, ""))):
+		node = Town.body(BODY[cls])
+		node.position = Rules.cell_center(int(a.x), int(a.y))
+		add_child(node)
+	else:
+		node = _piece("hero_%s" % cls, Rules.cell_center(int(a.x), int(a.y)))
+		for h in HIDE:
+			var m := node.find_child(h, true, false)
+			if m != null:
+				m.visible = false
 	var anim: AnimationPlayer = node.find_child("AnimationPlayer", true, false)
 	var e := {"node": node, "anim": anim, "cls": cls, "path": [], "yaw": 0.0, "alive": bool(a.alive),
 		"cell": Vector2i(int(a.x), int(a.y)), "busy": 0.0, "now": "", "lunge": 0.0, "lunge_dir": Vector3.ZERO, "flash": 0.0, "meshes": []}
@@ -467,9 +405,9 @@ func _spawn(id: String, a: Dictionary) -> void:
 func _clip(e: Dictionary, what: String) -> String:
 	var set: Dictionary = CLIPS.get(e.cls, CLIPS["knight"])
 	match what:
-		"hurt": return "Hit_A"
+		"hurt": return str(set.get("hurt", "Hit_A"))
 		"die": return str(set.get("die", "Death_A"))
-		"dead": return "Death_C_Pose" if set.has("die") else "Death_A_Pose"
+		"dead": return str(set.get("dead", "Death_A_Pose"))
 	return str(set.get(what, "Idle"))
 
 
@@ -733,6 +671,10 @@ func _tint(e: Dictionary) -> void:
 	for m in e.meshes:
 		var mi := m as MeshInstance3D
 		if not is_instance_valid(mi):
+			continue
+		if mi.material_override is ShaderMaterial:                # a town-kit body blinks through its own paint
+			if mi.name == "Mesh":
+				mi.set_instance_shader_parameter("flash", 0.4 * k)
 			continue
 		if k <= 0.0:
 			mi.material_overlay = null

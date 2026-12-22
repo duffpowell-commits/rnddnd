@@ -1414,3 +1414,63 @@ func test_rnd_only_the_bard_sings_and_only_to_someone() -> void:
 	s.actors[str(t.k.view.you)].alive = false
 	t.b.act({"t": "song"})
 	check(not bool(s.acted), "with nobody else standing, there's nobody to sing to")
+
+
+# ---------------------------------------------------------------- the town kit (Duff's locked look)
+
+const Town = preload("res://scripts/rnd_town.gd")
+const RoomView = preload("res://scripts/rnd_room_view.gd")
+
+
+func _town_names() -> Array[String]:
+	var out: Array[String] = []
+	var src := FileAccess.get_file_as_string("res://scripts/rnd_room_view.gd")
+	var re := RegEx.create_from_string("(?:_town|Town\\.piece)\\(\"([a-z0-9_]+)\"")
+	for m in re.search_all(src):
+		out.append(m.get_string(1))
+	out.append_array(["floor1", "wall1", "wall2", "pillar0"])      # picked by a condition, not a literal
+	for d in [RoomView.WEAPON, RoomView.LEFT, Town.HOLDS, Town.BACK]:
+		for k in d:
+			if str(d[k]) != "":
+				out.append(str(d[k]))
+	return out
+
+
+func test_town_every_piece_has_its_mesh_and_paint() -> void:
+	var names := _town_names()
+	check(names.size() > 35, "the room asks for the whole kit (%d names)" % names.size())
+	for p in names:
+		if not Town.has(p):
+			check(false, "no mesh for " + p)
+			continue
+		var tris := 0
+		var m: Mesh = load(Town.dir() + p + ".res")
+		for i in m.get_surface_count():
+			tris += m.surface_get_array_index_len(i) / 3
+		check(tris > 0 and tris <= 8000, "%s is %d triangles (limit 8,000)" % [p, tris])
+		for k in ["col", "orm", "nrm"]:
+			check(ResourceLoader.exists("%s%s_%s.webp" % [Town.dir(), p, k]), "no %s paint for %s" % [k, p])
+
+
+func test_town_bodies_can_play_every_move_the_room_asks_for() -> void:
+	for cls in RoomView.BODY:
+		var name: String = RoomView.BODY[cls]
+		check(Town.has_body(name), "no body for " + name)
+		if not Town.has_body(name):
+			continue
+		var b := Town.body(name)
+		var ap: AnimationPlayer = b.find_child("AnimationPlayer", true, false)
+		for what in ["idle", "walk", "hit", "hurt", "die", "dead"]:
+			var clip := str(RoomView.CLIPS[cls].get(what, ""))
+			check(ap.has_animation(clip), "%s has no clip %s for %s" % [name, clip, what])
+		check(ap.get_animation(str(RoomView.CLIPS[cls].idle)).loop_mode == Animation.LOOP_LINEAR, name + "'s idle loops")
+		var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+		check(sk != null and sk.find_bone("hand_r") >= 0, name + " has the house skeleton")
+		var tris: int = (b.find_child("Mesh", true, false) as MeshInstance3D).mesh.surface_get_array_index_len(0) / 3
+		check(tris <= 50000, "%s is %d triangles (limit 50,000)" % [name, tris])
+		b.free()
+
+
+func test_town_no_kaykit_left_in_the_room() -> void:
+	var src := FileAccess.get_file_as_string("res://scripts/rnd_room_view.gd")
+	check(not src.contains("\"dungeon_") and not src.contains("monster_skeleton"), "the room and its monsters are all ours")
