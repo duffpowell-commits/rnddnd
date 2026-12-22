@@ -1525,17 +1525,92 @@ func _town_faces(piece_name: String) -> PackedVector3Array:
 	return (load(Town.file(piece_name, "res")) as Mesh).get_faces()
 
 
-## A blade sits in its guard: as good as full width where it leaves it, and no break between there and `up`.
+## Do two surfaces cut into each other (an edge of one goes through the other)? `near` keeps to the part of a hand that grips.
+## Worked out in millimetres: the engine calls a hit on a triangle this small "zero" in metres.
+func _town_cut(a: PackedVector3Array, b: PackedVector3Array, near := 9.0) -> bool:
+	var mm := Transform3D(Basis.from_scale(Vector3.ONE * 1000.0), Vector3.ZERO)
+	a = mm * a
+	b = mm * b
+	for pair in [[a, b], [b, a]]:
+		var skin := TriangleMesh.new()
+		skin.create_from_faces(pair[1])
+		var v: PackedVector3Array = pair[0]
+		for t in range(0, v.size(), 3):
+			for e in 3:
+				var hit := skin.intersect_segment(v[t + e], v[t + (e + 1) % 3])
+				if not hit.is_empty() and absf((hit.position as Vector3).y) < near * 1000.0:
+					return true
+	return false
+
+
+## A piece's loose parts as faces, by part.
+func _town_loose(v: PackedVector3Array) -> Array[PackedVector3Array]:
+	var parts := _town_parts(v)
+	var by := {}
+	for t in parts.of.size():
+		if not by.has(parts.of[t]):
+			by[parts.of[t]] = PackedVector3Array()
+		by[parts.of[t]].append_array([v[t * 3], v[t * 3 + 1], v[t * 3 + 2]])
+	var out: Array[PackedVector3Array] = []
+	out.assign(by.values())
+	return out
+
+
+func _town_box(v: PackedVector3Array) -> AABB:
+	var b := AABB(v[0], Vector3.ZERO)
+	for p in v:
+		b = b.expand(p)
+	return b
+
+
+## Which loose part is the handle (the thickest that crosses the middle of the grip) and which the blade (it reaches highest).
+func _town_handle(loose: Array[PackedVector3Array]) -> int:
+	var best := -1
+	for i in loose.size():
+		var b := _town_box(loose[i])
+		if b.position.y < -0.02 and b.end.y > 0.0 and b.position.x < -0.005 and b.end.x > 0.005 and (best < 0 or b.size.z > _town_box(loose[best]).size.z):
+			best = i
+	return best
+
+
+func _town_blade(loose: Array[PackedVector3Array]) -> int:
+	var best := 0
+	for i in loose.size():
+		if _town_box(loose[i]).end.y > _town_box(loose[best]).end.y:
+			best = i
+	return best
+
+
+## A blade sits in its guard: as good as full width where it leaves it, and really joined to the handle, part cutting into part, in
+## all three directions (Codex on 930bfc9 and 150685e: a width alone can't see a blade standing in front of its guard).
 func _town_blade_fault(v: PackedVector3Array, up: float) -> String:
 	var base := _town_width(v, 0.075)
 	var mid := _town_width(v, up)
 	if base <= mid * 0.7:
 		return "%.3f wide at the guard, %.3f further up" % [base, mid]
-	for i in 60:
-		var y := lerpf(-0.03, up, i / 59.0)
-		if _town_width(v, y) < 0.008:
-			return "nothing at all at height %.3f" % y
-	return ""
+	var loose := _town_loose(v)
+	var joined := {_town_handle(loose): true}
+	var grew := true
+	while grew:
+		grew = false
+		for i in loose.size():
+			if joined.has(i):
+				continue
+			for j in joined.keys():
+				if _town_box(loose[i]).grow(0.001).intersects(_town_box(loose[j])) and _town_cut(loose[i], loose[j]):
+					joined[i] = true
+					grew = true
+					break
+	return "" if joined.has(_town_blade(loose)) else "the blade isn't joined to the handle"
+
+
+func _town_shift(v: PackedVector3Array, part: int, by: Vector3) -> PackedVector3Array:
+	var out: PackedVector3Array = []
+	var loose := _town_loose(v)
+	for i in loose.size():
+		for p in loose[i]:
+			out.append(p + (by if i == part else Vector3.ZERO))
+	return out
 
 
 ## Duff, Dec 22 2026, on his phone: blades that came to a point at the handle.
@@ -1545,20 +1620,14 @@ func test_town_blades_are_wide_where_they_meet_the_guard() -> void:
 		for w in [["prop_sword", 0.45], ["prop_rapier", 0.45], ["prop_knife", 0.20], ["prop_blade", 0.18]]:
 			var v := _town_faces(w[0])
 			check(_town_blade_fault(v, w[1]) == "", "%s: %s (light %s)" % [w[0], _town_blade_fault(v, w[1]), light])
-			# The check must say no (Codex on 930bfc9): the same piece with its blade lifted off the guard, and with a point for a base.
-			var off := v.duplicate()
+			# The check must say no: the same piece with its blade moved off the guard (up, sideways, toward you), or with a point for a base.
+			var blade := _town_blade(_town_loose(v))
+			for by in [Vector3(0, 0.06, 0), Vector3(0.15, 0, 0), Vector3(0, 0, 0.06), Vector3(0, 0, -0.06)]:
+				check(_town_blade_fault(_town_shift(v, blade, by), w[1]) != "", "%s with its blade %s off the guard is caught (light %s)" % [w[0], by, light])
 			var thin := v.duplicate()
 			for i in v.size():
-				if v[i].y > 0.06:
-					off[i].y += 0.02
 				if v[i].y > 0.03 and v[i].y < 0.12:
 					thin[i].x = -v[i].y * 0.10 + (v[i].x + v[i].y * 0.10) * 0.1
-			var apart: PackedVector3Array = []
-			for t in range(0, off.size(), 3):                       # cut loose, not stretched
-				var above := int(v[t].y > 0.06) + int(v[t + 1].y > 0.06) + int(v[t + 2].y > 0.06)
-				if above in [0, 3]:
-					apart.append_array([off[t], off[t + 1], off[t + 2]])
-			check(_town_blade_fault(apart, w[1]) != "", "%s with its blade off the guard is caught (light %s)" % [w[0], light])
 			check(_town_blade_fault(thin, w[1]) != "", "%s with a point for a base is caught (light %s)" % [w[0], light])
 	Town.light = false
 
@@ -1659,16 +1728,47 @@ func _town_alcove_fault(v: PackedVector3Array) -> String:
 			wall.append_array([v[t * 3], v[t * 3 + 1], v[t * 3 + 2]])
 	var solid := TriangleMesh.new()
 	solid.create_from_faces(wall)
-	for i in 21:
-		for j in 21:
-			var x := lerpf(-0.42, 0.52, i / 20.0)
-			var y := lerpf(1.0, 2.0, j / 20.0)
-			if solid.intersect_segment(Vector3(x, y, 2.0), Vector3(x, y, -2.0)).is_empty():
-				return "a hole in the back of the alcove at %.2f, %.2f" % [x, y]
-	return ""
+	var deep := 0
+	for i in 29:
+		for j in 45:                                                  # a hand past the alcove on every side, up over the top of its arch
+			var x := lerpf(-0.60, 0.80, i / 28.0)
+			var y := lerpf(0.85, 2.65, j / 44.0)
+			var hit := solid.intersect_segment(Vector3(x, y, 2.0), Vector3(x, y, -2.0))
+			if hit.is_empty():
+				return "a hole in the alcove at %.2f, %.2f" % [x, y]
+			if y > 2.1 and (hit.position as Vector3).z < -0.2:
+				deep += 1
+	return "" if deep > 40 else "the arch over the bottles is filled in"
 
 
 ## Duff's phone, Dec 22 2026: in the light set the alcove had no back and its bottles were splinters.
+func test_town_the_built_room_has_its_alcoves() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:
+		st.values["low_graphics"] = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		var want := "res://assets/models/%s/rnddnd_town_wall2_v1.res" % ("town_lo" if light else "town")
+		var walls := rv.find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.mesh != null and m.mesh.resource_path.contains("_wall2_"))
+		check(walls.size() == RoomView.NICHES.size(), "%d alcoves stand in the room, want %d (light %s)" % [walls.size(), RoomView.NICHES.size(), light])
+		for key: Vector3i in RoomView.NICHES:
+			var tile := Rules.cell_center(key.x, key.y)
+			var out := Rules.DIRS[key.z]
+			var at := tile + Vector3(out.x, 0, out.y) * (Rules.CELL * 0.5)
+			var here := walls.filter(func(m): return Vector2(m.global_position.x - at.x, m.global_position.z - at.z).length() < 0.05)
+			if here.size() != 1:
+				check(false, "%d alcoves at %s (light %s)" % [here.size(), key, light])
+				continue
+			var m: MeshInstance3D = here[0]
+			check(m.mesh.resource_path == want and m.is_visible_in_tree() and (m.material_override != null or m.get_active_material(0) != null), "the right wall, painted, at %s: %s" % [key, m.mesh.resource_path])
+			check((tile - m.global_position).normalized().dot(m.global_basis.z.normalized()) > 0.99 and absf(m.global_basis.get_scale().y - Town.SCALE) < 0.01, "it faces the room, full size, at %s" % key)
+			check(_town_alcove_fault(m.mesh.get_faces()) == "", "%s at %s (light %s)" % [_town_alcove_fault(m.mesh.get_faces()), key, light])
+		rv.free()
+	st.values["low_graphics"] = was
+	Town.light = false
+
+
 func test_town_the_alcove_has_a_back_and_eleven_bottles() -> void:
 	for light in [false, true]:
 		Town.light = light
@@ -1679,6 +1779,16 @@ func test_town_the_alcove_has_a_back_and_eleven_bottles() -> void:
 			if maxf(v[t].z, maxf(v[t + 1].z, v[t + 2].z)) > -0.20:
 				open_back.append_array([v[t], v[t + 1], v[t + 2]])
 		check(_town_alcove_fault(open_back).contains("hole"), "an alcove with no back is caught: %s (light %s)" % [_town_alcove_fault(open_back), light])
+		var open_arch: PackedVector3Array = []                       # only the top of the arch open
+		var filled := v.duplicate()
+		for t in range(0, v.size(), 3):
+			if maxf(v[t].z, maxf(v[t + 1].z, v[t + 2].z)) > -0.20 or minf(v[t].y, minf(v[t + 1].y, v[t + 2].y)) < 2.05:
+				open_arch.append_array([v[t], v[t + 1], v[t + 2]])
+			for e in 3:
+				if v[t + e].y > 2.05:
+					filled[t + e].z = maxf(v[t + e].z, -0.05)
+		check(_town_alcove_fault(open_arch).contains("hole"), "an open arch is caught: %s (light %s)" % [_town_alcove_fault(open_arch), light])
+		check(_town_alcove_fault(filled).contains("filled"), "a filled arch is caught: %s (light %s)" % [_town_alcove_fault(filled), light])
 		var parts := _town_parts(v)
 		var one := -1
 		for r in parts.boxes:
@@ -1697,6 +1807,10 @@ func test_town_the_alcove_has_a_back_and_eleven_bottles() -> void:
 	Town.light = false
 
 
+func _no_frames() -> Array[float]:
+	return []
+
+
 ## His phone holds 120 frames a second and was still being shown the simple art: one slow frame at start-up decided it.
 func test_quality_one_hitch_does_not_make_a_fast_phone_slow() -> void:
 	var Q = preload("res://scripts/quality.gd")
@@ -1704,6 +1818,7 @@ func test_quality_one_hitch_does_not_make_a_fast_phone_slow() -> void:
 	check(is_equal_approx(Q.middle(ms), 8.4) or Q.middle(ms) < 8.5, "the middle frame, not the mean (%.1f)" % Q.middle(ms))
 	check(Q.judge(Q.middle(ms), 120.0, 8) == 2, "a 120 Hz phone at 120 is HIGH")
 	check(Q.judge(11.1, 90.0, 8) == 2, "a 90 Hz phone at 90 is HIGH")
+	check(Q.judge(11.3, 90.0, 8) == 2 and Q.judge(11.6, 90.0, 8) == 1, "a 90 Hz screen's beat is 11.1 ms: 2 percent over still keeps it, 11.6 doesn't")
 	check(Q.judge(12.7, 90.0, 8) == 1, "a 90 Hz phone that misses its beat is not")
 	check(Q.judge(16.7, 60.0, 8) == 1, "a 60 Hz phone at 60 is MEDIUM: the screen hides how much is left")
 	check(Q.judge(30.0, 60.0, 8) == 0 and Q.judge(8.3, 120.0, 4) == 1, "a slow phone is LOW, four cores stop at MEDIUM")
@@ -1719,6 +1834,25 @@ func test_quality_one_hitch_does_not_make_a_fast_phone_slow() -> void:
 	st.values["tier"] = 0
 	st.values["tier_by_hand"] = true
 	check(not Q.untested(st), "LOW picked by the player is never tested away")
+	st.free()
+	# Start-up ate the whole budget: nothing to judge, so LOW for now, and only so many launches try again.
+	st = preload("res://scripts/settings.gd").new()
+	var one: Array[float] = [30.0]
+	for none: Array[float] in [_no_frames(), one]:
+		st.values["tier"] = -1
+		st.values["tier_test"] = 0
+		st.values["tier_tries"] = 0
+		for i in Q.TRIES:
+			check(Q.untested(st), "launch %d still tries" % (i + 1))
+			st.values["tier"] = Q.settle(st, none, 120.0, 8)
+			check(int(st.values["tier"]) == 0, "LOW while nothing is known")
+		check(not Q.untested(st), "after %d launches LOW is final" % Q.TRIES)
+	st.values["tier"] = 0
+	st.values["tier_test"] = 0
+	st.values["tier_tries"] = 1
+	check(Q.settle(st, ms, 120.0, 8) == 2 and int(st.values["tier_test"]) == Q.TEST, "a later launch with frames to judge lifts it, once")
+	st.values["tier"] = 2
+	check(Q.settle(st, _no_frames(), 60.0, 8) == 2, "and a test that can't judge never lowers a phone")
 	st.free()
 
 
@@ -1896,30 +2030,13 @@ func test_hero_tiles_say_who_has_whom() -> void:
 	st.values = was
 
 
-## Codex on 930bfc9: the lockpick's thin stem floated inside every fist. What is held must be thicker than the space the fingers
-## leave: a point of the fist's skin lies inside the handle. Fist and piece ride on one node, so what touches at rest touches in a swing.
-func _town_touches(held: Mesh, fist: Mesh) -> bool:
-	var gap := 9.0                                                   # from the grip's line to the nearest skin
-	var v := fist.get_faces()
-	for t in range(0, v.size(), 3):
-		for i in 5:
-			for j in 5 - i:
-				var p: Vector3 = v[t] * (i / 4.0) + v[t + 1] * (j / 4.0) + v[t + 2] * ((4 - i - j) / 4.0)
-				if absf(p.y) < 0.035:
-					gap = minf(gap, Vector2(p.x + p.y * 0.10, p.z).length())      # the kit's handles lean this much
-	var thick := 9.0
-	v = held.get_faces()
-	for y in [-0.03, -0.01, 0.01, 0.03]:
-		var r := 0.0
-		for t in range(0, v.size(), 3):
-			for e in 3:
-				var p := v[t + e]
-				var q := v[t + (e + 1) % 3]
-				if (p.y - y) * (q.y - y) < 0.0:
-					var x := p.lerp(q, (y - p.y) / (q.y - p.y))
-					r = maxf(r, Vector2(x.x + y * 0.10, x.z).length())
-		thick = minf(thick, r)
-	return thick > gap + 0.001
+## Codex on 930bfc9 and 150685e: the lockpick's thin stem floated inside every fist. The part of a piece that runs through the grip must
+## cut into the hand's own skin there. A thick part somewhere else doesn't count. Fist and piece ride on one node, so what touches at
+## rest touches in a swing.
+func _town_touches(held: PackedVector3Array, fist: PackedVector3Array) -> bool:
+	var loose := _town_loose(held)
+	var grip := _town_handle(loose)
+	return grip >= 0 and _town_cut(loose[grip], fist, 0.05)
 
 
 func test_town_every_fist_touches_what_it_holds() -> void:
@@ -1928,12 +2045,15 @@ func test_town_every_fist_touches_what_it_holds() -> void:
 		for cls in RoomView.FIST:
 			var fist: Mesh = load(Town.file(RoomView.FIST[cls], "res"))
 			for what in [RoomView.WEAPON[cls]] + RoomView.LEFT.values():
-				check(_town_touches(load(Town.file(what, "res")), fist), "%s touches the %s's hand (light %s)" % [what, cls, light])
+				check(_town_touches(_town_faces(what), fist.get_faces()), "%s touches the %s's hand (light %s)" % [what, cls, light])
 			var stem := CylinderMesh.new()                       # the old key's stem: it must not pass
 			stem.top_radius = 0.006
 			stem.bottom_radius = 0.006
 			stem.height = 0.16
-			check(not _town_touches(stem, fist), "a 12 mm stem rattles in the %s's fist, and the test says so" % cls)
+			check(not _town_touches(stem.get_faces(), fist.get_faces()), "a 12 mm stem rattles in the %s's fist, and the test says so" % cls)
+			var key := _town_faces("prop_key")                      # the real key, its handle moved out of the hand, the rest left in it
+			for by in [Vector3(0, 0, 0.12), Vector3(0.14, 0, 0)]:
+				check(not _town_touches(_town_shift(key, _town_handle(_town_loose(key)), by), fist.get_faces()), "a key whose handle is %s off isn't held by the %s" % [by, cls])
 	Town.light = false
 	var st: Node = root.get_node("Settings")
 	var was: bool = bool(st.values.get("low_graphics", false))
