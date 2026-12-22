@@ -1522,12 +1522,12 @@ func _remote_checks() -> void:
 		"REMOTE INVITE PASS (the host opened a table room on the server; the lobby shows the from-anywhere code %s)" % code.to_upper())
 	_shot("remote_lobby")
 
-	var far: Node = _remote_guest(url, code, "player", "Far")
+	var far: Node = _remote_guest(url, code, "player", "YOU")     # named like a tile's own word, so is FREE below (Codex on 3ebf0a9)
 	var sat: bool = await _until(func(): return far.client.seat != "" and game.view.get("seats", []).size() == 2, 10.0)
 	_check(sat and net.relay.remote_seats() == 1, "REMOTE JOIN PASS (a phone with no Wi-Fi to the host sat down through the server)")
 	# A full lobby (Dec 22 fix): all three join codes, four players and a table screen, at every text
 	# size. Nothing may cover the top bar (PAUSE + title), run off the sides, or push START out of reach.
-	var extra: Array = [_remote_guest(url, code, "player", "Cy"), _remote_guest(url, code, "player", "Bartholomew-Jo"), _remote_guest(url, code, "tv", "")]
+	var extra: Array = [_remote_guest(url, code, "player", "FREE"), _remote_guest(url, code, "player", "Bartholomew-Jo"), _remote_guest(url, code, "tv", "")]
 	await _until(func(): return game.view.get("seats", []).size() == 5, 10.0)
 	await _frames(10)
 	var st: Node = get_node("/root/Settings")
@@ -1841,23 +1841,25 @@ func _hero_tiles(game: Node) -> PackedStringArray:
 	var pick: Node = game.find_child("HeroPick", true, false)
 	if pick == null or pick.get_child_count() != 5:
 		return PackedStringArray(["no hero pick"])
-	# Who has whom comes from the table itself, not from what the tiles were told.
+	# Who has whom comes from the table itself, not from what the tiles were told, and as seats, not as words to compare.
 	var table: Dictionary = get_node("/root/Net").table.state.actors
 	var held := {}
+	var called: PackedStringArray = []
 	for id in table:
 		if str(table[id].get("kind", "")) == "pc":
-			held[str(table[id].cls)] = "YOU" if id == game.me() else str(table[id].name)
+			held[str(table[id].cls)] = id
+			called.append(str(table[id].name))
 	for h in Rules.HEROES:
 		var b := pick.get_node_or_null("Hero_" + str(h.cls)) as Button
 		if b == null:
 			out.append("no tile for the %s" % h.cls)
 			continue
 		out.append_array(HeroTile.faults(b))
-		var word: String = b.get_node("Col/Who").text
-		var said: String = b.get_node("Col/Holder").text if b.has_node("Col/Holder") else word
-		var want: String = held.get(str(h.cls), "FREE")
-		if said != want or (want not in ["YOU", "FREE"] and word != "TAKEN"):
-			out.append("%s says %s / %s, the table says %s" % [h.cls, word, said, want])
+		var id = held.get(str(h.cls))
+		out.append_array(HeroTile.disagrees(b, id != null, id != null and id == game.me(), "" if id == null else str(table[id].name)))
+	for word in ["YOU", "FREE"]:                                    # the two guests whose names read like the tile's own words
+		if not word in called:
+			out.append("nobody at the table is called %s" % word)
 	if held.size() != 4:
 		out.append("%d heroes are taken, not 4" % held.size())
 	return out

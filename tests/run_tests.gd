@@ -1507,16 +1507,13 @@ func _town_posed(b: Node3D, clip: String, t: float) -> Dictionary:
 
 
 ## How wide a piece is across, at one height (cuts the triangles, so a missing row of points can't hide a gap).
-func _town_width(piece_name: String, y: float) -> float:
-	var a := (load(Town.file(piece_name, "res")) as Mesh).surface_get_arrays(0)
-	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+func _town_width(v: PackedVector3Array, y: float) -> float:
 	var lo := 9.0
 	var hi := -9.0
-	for t in range(0, ix.size(), 3):
+	for t in range(0, v.size(), 3):
 		for e in 3:
-			var p := v[ix[t + e]]
-			var q := v[ix[t + (e + 1) % 3]]
+			var p := v[t + e]
+			var q := v[t + (e + 1) % 3]
 			if (p.y - y) * (q.y - y) < 0.0:
 				var x := lerpf(p.x, q.x, (y - p.y) / (q.y - p.y)) + y * 0.10      # the kit's handles lean this much
 				lo = minf(lo, x)
@@ -1524,26 +1521,179 @@ func _town_width(piece_name: String, y: float) -> float:
 	return maxf(0.0, hi - lo)
 
 
+func _town_faces(piece_name: String) -> PackedVector3Array:
+	return (load(Town.file(piece_name, "res")) as Mesh).get_faces()
+
+
+## A blade sits in its guard: as good as full width where it leaves it, and no break between there and `up`.
+func _town_blade_fault(v: PackedVector3Array, up: float) -> String:
+	var base := _town_width(v, 0.075)
+	var mid := _town_width(v, up)
+	if base <= mid * 0.7:
+		return "%.3f wide at the guard, %.3f further up" % [base, mid]
+	for i in 60:
+		var y := lerpf(-0.03, up, i / 59.0)
+		if _town_width(v, y) < 0.008:
+			return "nothing at all at height %.3f" % y
+	return ""
+
+
 ## Duff, Dec 22 2026, on his phone: blades that came to a point at the handle.
 func test_town_blades_are_wide_where_they_meet_the_guard() -> void:
 	for light in [false, true]:
 		Town.light = light
 		for w in [["prop_sword", 0.45], ["prop_rapier", 0.45], ["prop_knife", 0.20], ["prop_blade", 0.18]]:
-			var base := _town_width(w[0], 0.075)
-			var mid := _town_width(w[0], w[1])
-			check(base > mid * 0.7, "%s is %.3f wide at the guard, %.3f further up (light %s)" % [w[0], base, mid, light])
+			var v := _town_faces(w[0])
+			check(_town_blade_fault(v, w[1]) == "", "%s: %s (light %s)" % [w[0], _town_blade_fault(v, w[1]), light])
+			# The check must say no (Codex on 930bfc9): the same piece with its blade lifted off the guard, and with a point for a base.
+			var off := v.duplicate()
+			var thin := v.duplicate()
+			for i in v.size():
+				if v[i].y > 0.06:
+					off[i].y += 0.02
+				if v[i].y > 0.03 and v[i].y < 0.12:
+					thin[i].x = -v[i].y * 0.10 + (v[i].x + v[i].y * 0.10) * 0.1
+			var apart: PackedVector3Array = []
+			for t in range(0, off.size(), 3):                       # cut loose, not stretched
+				var above := int(v[t].y > 0.06) + int(v[t + 1].y > 0.06) + int(v[t + 2].y > 0.06)
+				if above in [0, 3]:
+					apart.append_array([off[t], off[t + 1], off[t + 2]])
+			check(_town_blade_fault(apart, w[1]) != "", "%s with its blade off the guard is caught (light %s)" % [w[0], light])
+			check(_town_blade_fault(thin, w[1]) != "", "%s with a point for a base is caught (light %s)" % [w[0], light])
 	Town.light = false
+
+
+## What's wrong with the dirt under a built room's floor, "" when it is there, wide enough, and under every dip.
+func _town_dirt_fault(rv: Node3D, low: float) -> String:
+	var earth := rv.get_node_or_null("Earth") as MeshInstance3D
+	if earth == null or earth.mesh == null or not earth.visible:
+		return "no dirt under the floor"
+	if earth.position.y >= low:
+		return "the floor dips to %.3f, the dirt is at %.3f" % [low, earth.position.y]
+	if earth.position.y < low - 0.12:
+		return "the dirt is at %.3f, a hole under %.3f" % [earth.position.y, low]
+	var under := earth.transform * earth.mesh.get_aabb()
+	for y in Rules.room_size().y:
+		for x in Rules.room_size().x:
+			var c := Rules.cell_center(x, y)
+			if Rules.tile(x, y) != "#" and not Rect2(under.position.x, under.position.z, under.size.x, under.size.z).encloses(Rect2(c.x, c.z, 0, 0).grow(Rules.CELL * 0.5 - 0.01)):
+				return "no dirt under tile %d,%d" % [x, y]
+	return ""
 
 
 ## Same note: flat brown patches on the floor were the dirt under the flagstones, poking up through the dips.
 func test_town_the_dirt_stays_under_the_flagstones() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:
+		st.values["low_graphics"] = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		check(Town.light == light, "the room took the set it was told to")
+		var low := 9.0
+		for f in ["floor0", "floor1"]:
+			for v in _town_faces(f):
+				low = minf(low, v.y * Town.SCALE)
+		check(_town_dirt_fault(rv, low) == "", "%s (light %s)" % [_town_dirt_fault(rv, low), light])
+		var earth := rv.get_node("Earth") as MeshInstance3D          # and it must say no: too high, too far down, too small, gone
+		var at := earth.position
+		for y in [low + 0.005, low - 0.5]:
+			earth.position.y = y
+			check(_town_dirt_fault(rv, low) != "", "dirt at %.3f is caught" % y)
+		earth.position = at
+		var ground := earth.mesh
+		earth.mesh = PlaneMesh.new()
+		check(_town_dirt_fault(rv, low) != "", "a scrap of dirt in the middle is caught")
+		earth.mesh = ground
+		earth.free()
+		check(_town_dirt_fault(rv, low) != "", "no dirt is caught")
+		rv.free()
+	st.values["low_graphics"] = was
+	Town.light = false
+
+
+## A mesh's loose parts: the box round each, and which part every triangle belongs to.
+func _town_parts(v: PackedVector3Array) -> Dictionary:
+	var ids := {}
+	var up: Array[int] = []
+	var at: Array[int] = []
+	var top := func(i: int) -> int:
+		while up[i] != i:
+			i = up[i]
+		return i
+	for p in v:
+		var k := Vector3i((p * 5000.0).round())
+		if not ids.has(k):
+			ids[k] = up.size()
+			up.append(up.size())
+		at.append(ids[k])
+	for t in range(0, at.size(), 3):
+		up[top.call(at[t + 1])] = top.call(at[t])
+		up[top.call(at[t + 2])] = top.call(at[t])
+	var boxes := {}
+	var of: Array[int] = []
+	for t in range(0, v.size(), 3):
+		var r: int = top.call(at[t])
+		of.append(r)
+		for e in 3:
+			boxes[r] = (boxes[r] as AABB).expand(v[t + e]) if boxes.has(r) else AABB(v[t + e], Vector3.ZERO)
+	return {"boxes": boxes, "of": of}
+
+
+## What's wrong with the bottle alcove: eleven bottles as wide as bottles, and stone behind every one of them.
+func _town_alcove_fault(v: PackedVector3Array) -> String:
+	var parts := _town_parts(v)
+	var bottles: Array = []
+	var stone := -1
+	for r in parts.boxes:
+		var s: Vector3 = (parts.boxes[r] as AABB).size
+		if s.y > 0.2 and s.y < 0.4 and minf(s.x, s.z) > 0.05 and maxf(s.x, s.z) < 0.15:
+			bottles.append(r)
+		if stone < 0 or s.x * s.y > (parts.boxes[stone] as AABB).size.x * (parts.boxes[stone] as AABB).size.y:
+			stone = r
+	if bottles.size() != 11:
+		return "%d bottles, not 11" % bottles.size()
+	var wall: PackedVector3Array = []
+	for t in parts.of.size():
+		if parts.of[t] == stone:
+			wall.append_array([v[t * 3], v[t * 3 + 1], v[t * 3 + 2]])
+	var solid := TriangleMesh.new()
+	solid.create_from_faces(wall)
+	for i in 21:
+		for j in 21:
+			var x := lerpf(-0.42, 0.52, i / 20.0)
+			var y := lerpf(1.0, 2.0, j / 20.0)
+			if solid.intersect_segment(Vector3(x, y, 2.0), Vector3(x, y, -2.0)).is_empty():
+				return "a hole in the back of the alcove at %.2f, %.2f" % [x, y]
+	return ""
+
+
+## Duff's phone, Dec 22 2026: in the light set the alcove had no back and its bottles were splinters.
+func test_town_the_alcove_has_a_back_and_eleven_bottles() -> void:
 	for light in [false, true]:
 		Town.light = light
-		for f in ["floor0", "floor1"]:
-			var low := 9.0
-			for v in (load(Town.file(f, "res")) as Mesh).get_faces():
-				low = minf(low, v.y * Town.SCALE)
-			check(RoomView.EARTH_Y < low, "%s dips to %.3f, the dirt is at %.3f (light %s)" % [f, low, RoomView.EARTH_Y, light])
+		var v := _town_faces("wall2")
+		check(_town_alcove_fault(v) == "", "%s (light %s)" % [_town_alcove_fault(v), light])
+		var open_back: PackedVector3Array = []                       # and it must say no: the back gone, a bottle squashed flat, a bottle gone
+		for t in range(0, v.size(), 3):
+			if maxf(v[t].z, maxf(v[t + 1].z, v[t + 2].z)) > -0.20:
+				open_back.append_array([v[t], v[t + 1], v[t + 2]])
+		check(_town_alcove_fault(open_back).contains("hole"), "an alcove with no back is caught: %s (light %s)" % [_town_alcove_fault(open_back), light])
+		var parts := _town_parts(v)
+		var one := -1
+		for r in parts.boxes:
+			var b: AABB = parts.boxes[r]
+			if one < 0 and b.size.y > 0.2 and b.size.y < 0.4 and b.size.x < 0.15:
+				one = r
+		var flat := v.duplicate()
+		var gone: PackedVector3Array = []
+		for t in parts.of.size():
+			for e in 3:
+				if parts.of[t] == one:
+					flat[t * 3 + e].x = (parts.boxes[one] as AABB).get_center().x + (v[t * 3 + e].x - (parts.boxes[one] as AABB).get_center().x) * 0.2
+				else:
+					gone.append(v[t * 3 + e])
+		check(_town_alcove_fault(flat).contains("10 bottles") and _town_alcove_fault(gone).contains("10 bottles"), "a splinter for a bottle, or none, is caught (light %s)" % light)
 	Town.light = false
 
 
@@ -1781,6 +1931,25 @@ func test_hero_tiles_say_who_has_whom() -> void:
 					check(row.get_node("Hero_knight/Col/Who").text == "TAKEN" and row.get_node("Hero_knight/Col/Holder").text == "YOU"
 						and row.get_node("Hero_barbarian/Col/Who").text == "TAKEN" and row.get_node("Hero_barbarian/Col/Holder").text == "FREE", "a player's name never passes for the tile's own word")
 				row.free()
+	# Codex on 3ebf0a9: the check itself must say no. A guest called FREE (or YOU) whose tile was drawn as a free tile (or as yours).
+	var h: Dictionary = Rules.HEROES[0]
+	var none := func(): pass
+	var cases := [["a guest called FREE, drawn right", HeroTile.make(h, "FREE", false, none), true, false, "FREE", true],
+		["a guest called FREE, drawn as a free tile", HeroTile.make(h, "", false, none), true, false, "FREE", false],
+		["a guest called YOU, drawn as your own", HeroTile.make(h, "", true, none), true, false, "YOU", false],
+		["yours, drawn right", HeroTile.make(h, "", true, none), true, true, "Duff", true],
+		["yours, drawn as somebody called YOU", HeroTile.make(h, "YOU", false, none), true, true, "Duff", false],
+		["free, drawn right", HeroTile.make(h, "", false, none), false, false, "", true],
+		["free, drawn as held by somebody called FREE", HeroTile.make(h, "FREE", false, none), false, false, "", false],
+		["the wrong name", HeroTile.make(h, "Cy", false, none), true, false, "Cyd", false]]
+	for c in cases:
+		var said: PackedStringArray = HeroTile.disagrees(c[1], c[2], c[3], c[4])
+		check(said.is_empty() == c[5], "%s: %s" % [c[0], ", ".join(said) if not said.is_empty() else "nothing said"])
+		c[1].free()
+	var open_tile: Button = HeroTile.make(h, "FREE", false, none)
+	open_tile.disabled = false
+	check(not HeroTile.disagrees(open_tile, true, false, "FREE").is_empty(), "a taken tile that can still be pressed")
+	open_tile.free()
 	st.values = was
 
 

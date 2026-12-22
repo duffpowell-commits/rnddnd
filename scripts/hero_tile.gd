@@ -139,6 +139,28 @@ static func faults(b: Button) -> PackedStringArray:
 	return out
 
 
+## Whether a tile shows what the table says, for the rule test and the bot. The table's side comes in as facts about a seat, never
+## as words: is it taken, is it mine, and the holder's own name. So a guest called FREE or YOU can't make a wrong tile look right.
+static func disagrees(b: Button, taken: bool, mine: bool, holder: String) -> PackedStringArray:
+	var out: PackedStringArray = []
+	var cls := str(b.get_meta("cls"))
+	var other := taken and not mine
+	var who := b.get_node("Col/Who") as Label
+	var word := "YOU" if mine else ("TAKEN" if other else "FREE")
+	if who.text != word:
+		out.append("%s: the tile's own word is %s, want %s" % [cls, who.text, word])
+	if who.has_theme_stylebox_override("normal") != mine:
+		out.append("%s: the filled tag is %s" % [cls, "missing" if mine else "on somebody else's tile"])
+	if b.disabled != other:
+		out.append("%s: the tile %s be pressed" % [cls, "can't" if b.disabled else "can still"])
+	var line := b.get_node_or_null("Col/Holder") as Label
+	if (line != null) != other:
+		out.append("%s: %s" % [cls, "a holder's name on a tile nobody else has" if line != null else "no line with the holder's name"])
+	elif line != null and line.text != holder:
+		out.append("%s: held by '%s', the tile says '%s'" % [cls, holder, line.text])
+	return out
+
+
 ## WCAG contrast ratio of two colours.
 static func contrast(a: Color, b: Color) -> float:
 	var x := a.srgb_to_linear().get_luminance()
