@@ -60,19 +60,16 @@ static func make(h: Dictionary, holder: String, mine: bool, on_press: Callable) 
 	return b
 
 
-## Lay a tile out for a width: the hero's name shrinks to one line, a player's name wraps and is never cut, and the
-## tile grows as tall as its words need.
+## Lay a tile out for a width: names shrink to stay on one line; a player's name too wide even then wraps and is
+## never cut, and the tile grows as tall as its words need.
 static func fit(b: Button, w: float) -> void:
 	var col := b.get_node_or_null("Col") as VBoxContainer
 	if col == null or w < 40.0:
 		return
 	var inner := w - PAD * 2.0
 	var title := col.get_node("HeroName") as Label
-	var font := title.get_theme_font("font")
-	var px := UI.font_size(16) + 2
-	while px > 11 and font.get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > inner - 2.0:
-		px -= 1
-	title.add_theme_font_size_override("font_size", px)
+	_one_line(title, UI.font_size(16) + 2, 11, inner - 2.0)
+	_one_line(col.get_node("Who"), UI.font_size(15) + (0 if bool(b.get_meta("mine")) else 2), 13, inner - 2.0)
 	var need := PICTURE + float(col.get_theme_constant("separation")) * 2.0
 	for l: Label in [title, col.get_node("Who")]:
 		var f := l.get_theme_font("font")
@@ -85,6 +82,14 @@ static func fit(b: Button, w: float) -> void:
 		l.custom_minimum_size = Vector2(0, ceilf(h))
 		need += ceilf(h)
 	b.custom_minimum_size.y = maxf(150.0, need + PAD * 2.0)
+
+
+## The biggest size, up to `most`, that keeps a label on one line; `least` when nothing does (then it wraps).
+static func _one_line(l: Label, most: int, least: int, w: float) -> void:
+	var px := most
+	while px > least and l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > w:
+		px -= 1
+	l.add_theme_font_size_override("font_size", px)
 
 
 ## What's wrong with a tile on screen, for the rule test and the bot. Empty = fine.
