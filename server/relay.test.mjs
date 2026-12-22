@@ -380,6 +380,19 @@ test("a host that froze just before the 30 minutes were up is replaced, not wait
   }
 });
 
+test("the host's first word after the quiet time puts the table to sleep at once, not at the next alarm", () => {
+  const { r, h } = handoffRig();                                 // later would leave room for the host to freeze in between
+  const app = r.sock("app");
+  r.room.attach(app, { as: "seat" });
+  r.at(LIMITS.idleMs - 1000);
+  assert.equal(r.room.message(h, JSON.stringify({ t: "beat" })), false, "not yet: nothing to decide");
+  r.at(2000);
+  assert.equal(r.room.message(h, JSON.stringify({ t: "beat" })), true, "the caller is told to tick now");
+  r.room.tick();
+  assert.equal(app.closed?.code, 4002);
+  assert.equal(r.room.meta.asleep, true);
+});
+
 test("seats left alone at a table with no host are let go after 30 minutes, on Cloudflare's clock too", () => {
   const { r, h } = handoffRig();
   const web = r.sock("web");

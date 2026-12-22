@@ -230,5 +230,5 @@ The same Worker now also holds one **table room** per open table (`lib/relay.mjs
   requests and 13,000 GB-s a day; incoming WebSocket messages bill 20:1). Rooms do not use
   WebSocket hibernation yet: a room is billed for duration while phones are connected, which the
   free daily allowance covers at this game's size (estimate, not measured).
-- Tests: `node --test --test-reporter=tap server/relay.test.mjs` (30, two table runs through real sockets);
+- Tests: `node --test --test-reporter=tap server/relay.test.mjs` (31, two table runs through real sockets);
   `python3 server/mutation_check.py` now breaks the relay's guards too.
