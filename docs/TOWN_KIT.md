@@ -22,6 +22,9 @@ A browser, or LOW graphics, gets `assets/models/town_lo/`: the same pieces, ligh
 - Bodies use the house skeleton (UAL bones), so any clip in `ual1/2_standard.glb` works. Add its name to `KEEP`
   in `tools/town/pack_bodies.gd`.
 
+- Everything you hold draws on `HANDS_LAYER`, with one soft light of its own; only the lamp's bloom stays with the room. A rule
+  test looks at the real layers. `tools/town/review_views.gd` takes the pictures reviewers ask for (`docs/renders/town_review.jpg`).
+
 ## Rebuild a piece
 pip: numpy scipy scikit-image numba trimesh embreex fast-simplification xatlas pillow. `export TOWN_OUT=/some/folder/`
 1. `cd tools/town/src && python3 cellar.py wall0 1024` (also `held.py`, `drown.py`, `bard.py`; bodies then need `skin.py`).

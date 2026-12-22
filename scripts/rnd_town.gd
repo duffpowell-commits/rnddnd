@@ -57,6 +57,11 @@ static func set_fill(x: float) -> void:
 		(_mats[k] as ShaderMaterial).set_shader_parameter("hemi", x * (BODY_FILL if str(k).ends_with("town_body") else 1.0))
 
 
+static func is_glow(n: MeshInstance3D) -> bool:
+	var m := n.material_override as ShaderMaterial
+	return m != null and m.shader.resource_path.ends_with("town_glow.gdshader")
+
+
 ## The soft bloom round a lamp or candle. size in game units.
 static func glow(size: float, power: float, tone := Color(1.0, 0.66, 0.34)) -> MeshInstance3D:
 	var n := MeshInstance3D.new()

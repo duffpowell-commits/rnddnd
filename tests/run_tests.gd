@@ -1488,6 +1488,36 @@ func _town_bodies(light: bool, limit: int) -> void:
 		b.free()
 
 
+## Codex on b635acf: the things in your hands stayed on the room's render layer, so they missed their own soft light
+## and the lamp beside them whited them out. Looks at the real meshes, every hero, every item, both sets.
+func test_town_what_you_hold_draws_on_the_hands_layer() -> void:
+	for light in [false, true]:
+		Town.light = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		rv.mode = "fp"
+		rv.watch = "me"
+		for cls in RoomView.WEAPON:
+			for item in RoomView.LEFT:
+				rv.view = {"actors": {"me": {"kind": "pc", "cls": cls, "x": 2, "y": 5, "f": 2, "alive": true, "hand": item}}}
+				rv._build_hands(cls, item)
+				var held := 0
+				var blooms := 0
+				for n in rv._vm.find_children("*", "MeshInstance3D", true, false):
+					var mi := n as MeshInstance3D
+					var bloom := Town.is_glow(mi)
+					held += 0 if bloom else 1
+					blooms += 1 if bloom else 0
+					check(mi.layers == (1 if bloom else RoomView.HANDS_LAYER), "%s with %s: %s draws on layer %d (light %s)" % [cls, item, "the lamp's bloom" if bloom else mi.mesh.resource_path.get_file(), mi.layers, light])
+				check(held >= 2, "%s holds something in both hands (%s)" % [cls, item])
+				check(blooms == (1 if item == "torch" else 0), "only the lamp has a bloom (%s)" % item)
+				var fills: Array = rv._vm.find_children("*", "OmniLight3D", true, false)
+				check(fills.size() == 1 and (fills[0] as OmniLight3D).light_cull_mask == RoomView.HANDS_LAYER, "one soft light, for the hands only")
+		check(rv._hand_light.light_cull_mask & RoomView.HANDS_LAYER == 0, "your own lamp lights the room, not the hand beside it")
+		rv.free()
+	Town.light = false
+
+
 func test_town_no_kaykit_left_in_the_room() -> void:
 	var src := FileAccess.get_file_as_string("res://scripts/rnd_room_view.gd")
 	check(not src.contains("\"dungeon_") and not src.contains("monster_skeleton"), "the room and its monsters are all ours")

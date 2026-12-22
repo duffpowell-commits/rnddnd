@@ -724,7 +724,7 @@ func _build_hands(cls: String, hand: String) -> void:
 func _hands_layer(n: Node) -> void:
 	for m in n.find_children("*", "MeshInstance3D", true, false):
 		var mi := m as MeshInstance3D
-		if mi.material_override == null:                           # flames keep their own glow
+		if not Town.is_glow(mi):                                   # a lamp's bloom stays with the room
 			mi.layers = HANDS_LAYER
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
