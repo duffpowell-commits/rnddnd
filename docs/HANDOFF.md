@@ -1,5 +1,14 @@
 # Handoff: rnddnd (newest first)
 
+**Dec 22 2026, widescreen (Duff: "This should be widescreen"; "unless specified our games will be made widescreen as a standard"),
+branch `claude/rnddnd-wide` on top of the faces:** the game is played sideways. Base canvas 960 x 540, controls in the two lower
+corners (`game.gd` `_thumbs`), sheets pair their buttons up and scroll only when they must (`UI.sheet`, `UI.two_up`), and
+everything keeps clear of the camera hole at either end (`UI.edge`). The table screen (TV) keeps its own finer canvas (`TV_CANVAS`).
+Android: Godot writes userLandscape, so `sideways.gd` asks for sensorLandscape at boot (turns end for end with auto-rotate off).
+Browser: `web/portrait_rotate.js` turns the game on an upright phone; it is inlined in `export_presets.cfg` and a test keeps the two
+equal. `tools/check_orientation.py` reads the finished APK and page (CI). `tools/town/wide_shots.tscn` pictures every screen.
+The upright layouts are still there for a narrow window. Never seen on a real phone or in Safari yet.
+
 **Dec 22 2026, faces you can tell apart and hands that hold on (Vig's review: "Similar faces and awkward weapon grips"), branch
 `claude/rnddnd-faces-2` on top of the hands:** each hero has their own skull, jaw, nose, brow and expression; the bard is the same man,
 less cross. Every carrying hand closes round its piece in every move; the knight, mage and barbarian have new pick-screen grips.
