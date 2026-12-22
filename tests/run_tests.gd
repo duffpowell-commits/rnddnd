@@ -1560,8 +1560,9 @@ func test_town_every_hero_carries_one_weapon_everywhere() -> void:
 			Town.light = light
 			var b := Town.body(RoomView.BODY[h.cls])
 			var at := b.find_child("At_hand_r", true, false)
-			var got := "" if at == null or at.get_child_count() == 0 else (at.get_child(0) as MeshInstance3D).mesh.resource_path.get_file()
-			check(got.contains("_prop_%s_" % want[h.cls]), "%s's right hand really holds %s (light %s)" % [h.cls, got, light])
+			var got := "" if at == null or at.get_child_count() == 0 else (at.get_child(0) as MeshInstance3D).mesh.resource_path
+			var piece := "res://assets/models/%s/rnddnd_town_prop_%s_v1.res" % ["town_lo" if light else "town", want[h.cls]]
+			check(got == piece, "%s's right hand really holds %s, want %s" % [h.cls, got, piece])
 			b.free()
 	Town.light = false
 

@@ -62,42 +62,65 @@ def look(files):
     return bad
 
 
-# ---------------------------------------------------------------- it must also say no (Codex on 9286d94)
-def _pack(names):
+# ---------------------------------------------------------------- it must also say no (Codex on 9286d94 and 0a827c6)
+def _pack(names, loose=b""):
+    """A small Godot pack. `loose` goes in as file contents after the directory: words in there are not files."""
     d = struct.pack("<I", len(names))
     for n in names:
         p = n.encode() + b"\0" * (-len(n) % 4)
         d += struct.pack("<I", len(p)) + p + b"\0" * 36
-    return b"GDPC" + struct.pack("<IIIII", 4, 4, 8, 0, 2) + struct.pack("<QQ", 112, 112) + b"\0" * 72 + d
+    return b"GDPC" + struct.pack("<IIIII", 4, 4, 8, 0, 2) + struct.pack("<QQ", 112, 112) + b"\0" * 72 + d + loose
 
 
 def self_test():
-    def art(d, skip=None):
-        return ["assets/models/%s/rnddnd_town_%s_v1.%s" % (d, n, "scn" if n.startswith("body_") else "res") for n in NEED if n != skip]
+    """Each case breaks one place and must raise exactly its own faults: the phone's two sets, the browser copy inside the app, and
+    the browser pack on its own are separate, so a fault in one can't stand in for a fault in another."""
+    def file(d, n):
+        return "assets/models/%s/rnddnd_town_%s_v1.%s" % (d, n, "scn" if n.startswith("body_") else "res")
 
-    def run(full=art("town"), lo=art("town_lo"), web=art("town_lo"), more=(), web_more=(), nested=True):
+    def art(d, skip=None):
+        return [file(d, n) for n in NEED if n != skip]
+
+    def run(full=art("town"), lo=art("town_lo"), more=(), inside=art("town_lo"), inside_loose=b"", alone=art("town_lo"), alone_loose=b""):
         with tempfile.TemporaryDirectory() as t:
             with zipfile.ZipFile(os.path.join(t, "g.apk"), "w") as z:
                 for n in full + lo + list(more):
                     z.writestr("assets/" + n, b"")
-                if nested:
-                    z.writestr("assets/webclient/index.pck", _pack(web + list(web_more)))
-            open(os.path.join(t, "index.pck"), "wb").write(_pack(web + list(web_more)))
+                if inside is not None:
+                    z.writestr("assets/webclient/index.pck", _pack(inside, inside_loose))
+            open(os.path.join(t, "index.pck"), "wb").write(_pack(alone, alone_loose))
             keep, sys.stdout = sys.stdout, io.StringIO()
             try:
                 return look([os.path.join(t, "g.apk"), os.path.join(t, "index.pck")])
             finally:
                 sys.stdout = keep
+
+    def lacks(where, d, n):
+        return ["FAIL %s: %s has no %s" % (where, d, n)]
+
+    def ships(where, d, files):
+        return ["FAIL %s: %d files of %s shipped, first %s" % (where, len(files), d, files[0])]
+    IN, OUT = "browser copy in the apk", "web"
     kk = ["assets/models/kaykit/rnddnd_hero_mage_v1.glb"]
-    first, held = FIRST_PERSON[0], "prop_axe"
-    cases = [("a whole build", run(), None), ("no " + first, run(full=art("town", first)), first), ("no light " + first, run(lo=art("town_lo", first)), first),
-             ("no " + held, run(full=art("town", held)), held), ("no body", run(full=art("town", "body_mage")), "body_mage"),
-             ("a browser pack short of a piece", run(web=art("town_lo", first)), first), ("no browser copy", run(nested=False), "no browser copy"),
-             ("KayKit in the apk", run(more=kk), "kaykit"), ("KayKit in the browser", run(web_more=kk), "kaykit"),
-             ("the full set in a browser", run(web_more=art("town")), "of town shipped"),
-             ("a name that is only text in some file", run(full=art("town", held), more=["notes/%s.txt" % held]), held)]
-    bad = [n for n, got, want in cases if (bool(got) if want is None else not any(want in g for g in got))]
-    print("TOWN PACKS SELF-TEST " + ("PASS (%d cases)" % len(cases) if not bad else "FAIL: " + "; ".join(bad)))
+    cases = [("a whole build", run(), []),
+             ("the browser copy missing", run(inside=None), ["FAIL apk: no browser copy inside"]),
+             ("a hand gone, its prop still there", run(full=art("town", "hand_knife")), lacks("apk", "town", "hand_knife")),
+             ("a name that is only text in some other file of the app", run(full=art("town", "prop_axe"), more=["notes/prop_axe.txt"]), lacks("apk", "town", "prop_axe")),
+             ("KayKit in the app", run(more=kk), ships("apk", "kaykit", ["assets/" + kk[0]])),
+             ("KayKit in the browser copy inside", run(inside=art("town_lo") + kk), ships(IN, "kaykit", kk)),
+             ("KayKit in the browser pack", run(alone=art("town_lo") + kk), ships(OUT, "kaykit", kk)),
+             ("the full set in the browser copy inside", run(inside=art("town_lo") + art("town")), ships(IN, "town", art("town"))),
+             ("the full set in the browser pack", run(alone=art("town_lo") + art("town")), ships(OUT, "town", art("town")))]
+    for n in NEED:                                                   # every piece, in each of the four places
+        cases += [("no full " + n, run(full=art("town", n)), lacks("apk", "town", n)), ("no light " + n, run(lo=art("town_lo", n)), lacks("apk", "town_lo", n)),
+                  ("no %s in the browser copy inside" % n, run(inside=art("town_lo", n)), lacks(IN, "town_lo", n)),
+                  ("no %s in the browser pack" % n, run(alone=art("town_lo", n)), lacks(OUT, "town_lo", n))]
+    for n in ["hand_knife", "prop_knife", "body_mage"]:              # its path stands in the pack as file contents, not in the directory
+        words = ("res://" + file("town_lo", n) + "\0" + file("town_lo", n) + ".remap").encode()
+        cases += [("%s only as words inside the nested pack" % n, run(inside=art("town_lo", n), inside_loose=words), lacks(IN, "town_lo", n)),
+                  ("%s only as words inside the browser pack" % n, run(alone=art("town_lo", n), alone_loose=words), lacks(OUT, "town_lo", n))]
+    bad = ["%s: got %s" % (n, got) for n, got, want in cases if got != want]
+    print("TOWN PACKS SELF-TEST " + ("PASS (%d cases)" % len(cases) if not bad else "FAIL (%d of %d)\n%s" % (len(bad), len(cases), "\n".join(bad))))
     return 1 if bad else 0
 
 
