@@ -12,8 +12,9 @@ order; first tap wins a hero; only a player's own phone, only in the lobby. The 
 `song` (SING button, context action in a fight) gives every other standing hero in his sight
 +`song_hit_bonus` (2) on their next attack roll, once, as his action; he hits with a d`bard_dmg_sides`
 (6) instead of d8. `tools/bard_sim.gd` plays seeded tables with and without him (BARD SIM PASS).
-Robot DM: beat `song`, prompt names the five heroes and the song's limits, `SONG_POWERS` drops a song
-line that heals/casts/charms (server/bard.test.mjs). Model: stand-in rogue body (`STAND_IN` in
+Robot DM: the prompt names the five heroes and the song's limits; the song itself is always told
+from the built-in lines (`rnd_table.gd` `LOCAL_BEATS`), and the server refuses a `song` beat, so the
+bard adds no paid call (server/bard.test.mjs). Model: stand-in rogue body (`STAND_IN` in
 `rnd_room_view.gd`) until the art thread's bard lands.
 
 **State, Dec 21 2026 (Claude, builder), slice 2:** remote play + host handoff, per Duff's locked
