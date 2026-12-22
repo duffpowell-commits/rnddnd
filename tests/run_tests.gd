@@ -1707,6 +1707,8 @@ func test_hero_tiles_say_who_has_whom() -> void:
 				for b: Button in row.get_children():
 					for f in HeroTile.faults(b):
 						check(false, "%s (text size %d, high contrast %s, %d wide)" % [f, ts, hc, w])
+					if str(b.get_meta("holder")) == long and w >= 146.0:
+						check((b.get_node("Col/Who") as Label).get_line_count() == 1, "a 14-letter name isn't split on a phone's tile (text size %d, %d wide)" % [ts, w])
 				check(row.get_child_count() == 5 and row.get_children().filter(func(b): return b.get_node("Col/Who").text == "YOU").size() == 1, "five heroes, one of them yours")
 				row.free()
 	st.values = was
