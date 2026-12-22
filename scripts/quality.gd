@@ -65,11 +65,11 @@ static func pick(parent: Node) -> int:
 		await RenderingServer.frame_post_draw
 		if Time.get_ticks_usec() - began > BUDGET_MS * 1000:
 			break
-	# Up to 20 frames, but never longer than BUDGET_MS: a slow phone is LOW anyway, and boot must
-	# stay under 10 s (standard 7).
+	# Up to 20 frames, warm-up and all inside BUDGET_MS (plus the two it needs to judge): a slow phone is LOW anyway,
+	# and boot must stay under 10 s (standard 7).
 	var t0 := Time.get_ticks_usec()
 	var took: Array[float] = []
-	while took.size() < 20 and (took.size() < 2 or Time.get_ticks_usec() - t0 < BUDGET_MS * 1000):
+	while took.size() < 20 and (took.size() < 2 or Time.get_ticks_usec() - began < BUDGET_MS * 1000):
 		var t1 := Time.get_ticks_usec()
 		await RenderingServer.frame_post_draw
 		took.append((Time.get_ticks_usec() - t1) / 1000.0)
@@ -87,7 +87,7 @@ static func pick(parent: Node) -> int:
 ## left it on LOW.
 static func untested(s: Node) -> bool:
 	var t := int(s.get_value("tier"))
-	return t < 0 or (t == 0 and int(s.get_value("tier_test")) < TEST)
+	return t < 0 or (t == 0 and int(s.get_value("tier_test")) < TEST and not bool(s.get_value("tier_by_hand")))
 
 
 ## The middle frame time. The mean let a single hitch while the game was still loading call a fast phone slow.
@@ -99,6 +99,6 @@ static func middle(ms: Array[float]) -> float:
 
 static func judge(ms: float, hz: float, cores: int) -> int:
 	var tier := 2 if ms < FAST_MS else (1 if ms < OK_MS else 0)
-	if hz >= 85.0 and ms < 1150.0 / hz:                       # as fast as a fast screen can show
+	if hz >= 85.0 and ms < 1050.0 / hz:                       # keeps up with a fast screen
 		tier = 2
 	return mini(tier, 1) if cores <= 4 else tier

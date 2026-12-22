@@ -1554,6 +1554,7 @@ func test_quality_one_hitch_does_not_make_a_fast_phone_slow() -> void:
 	check(is_equal_approx(Q.middle(ms), 8.4) or Q.middle(ms) < 8.5, "the middle frame, not the mean (%.1f)" % Q.middle(ms))
 	check(Q.judge(Q.middle(ms), 120.0, 8) == 2, "a 120 Hz phone at 120 is HIGH")
 	check(Q.judge(11.1, 90.0, 8) == 2, "a 90 Hz phone at 90 is HIGH")
+	check(Q.judge(12.7, 90.0, 8) == 1, "a 90 Hz phone that misses its beat is not")
 	check(Q.judge(16.7, 60.0, 8) == 1, "a 60 Hz phone at 60 is MEDIUM: the screen hides how much is left")
 	check(Q.judge(30.0, 60.0, 8) == 0 and Q.judge(8.3, 120.0, 4) == 1, "a slow phone is LOW, four cores stop at MEDIUM")
 	var st: Node = preload("res://scripts/settings.gd").new()
@@ -1565,6 +1566,9 @@ func test_quality_one_hitch_does_not_make_a_fast_phone_slow() -> void:
 	st.values["tier"] = 1
 	st.values["tier_test"] = 0
 	check(not Q.untested(st), "MEDIUM and HIGH are left alone")
+	st.values["tier"] = 0
+	st.values["tier_by_hand"] = true
+	check(not Q.untested(st), "LOW picked by the player is never tested away")
 	st.free()
 
 
@@ -1778,6 +1782,64 @@ func test_hero_tiles_say_who_has_whom() -> void:
 						and row.get_node("Hero_barbarian/Col/Who").text == "TAKEN" and row.get_node("Hero_barbarian/Col/Holder").text == "FREE", "a player's name never passes for the tile's own word")
 				row.free()
 	st.values = was
+
+
+## Codex on 930bfc9: the lockpick's thin stem floated inside every fist. What is held must be thicker than the space the fingers
+## leave: a point of the fist's skin lies inside the handle. Fist and piece ride on one node, so what touches at rest touches in a swing.
+func _town_touches(held: Mesh, fist: Mesh) -> bool:
+	var gap := 9.0                                                   # from the grip's line to the nearest skin
+	var v := fist.get_faces()
+	for t in range(0, v.size(), 3):
+		for i in 5:
+			for j in 5 - i:
+				var p: Vector3 = v[t] * (i / 4.0) + v[t + 1] * (j / 4.0) + v[t + 2] * ((4 - i - j) / 4.0)
+				if absf(p.y) < 0.035:
+					gap = minf(gap, Vector2(p.x + p.y * 0.10, p.z).length())      # the kit's handles lean this much
+	var thick := 9.0
+	v = held.get_faces()
+	for y in [-0.03, -0.01, 0.01, 0.03]:
+		var r := 0.0
+		for t in range(0, v.size(), 3):
+			for e in 3:
+				var p := v[t + e]
+				var q := v[t + (e + 1) % 3]
+				if (p.y - y) * (q.y - y) < 0.0:
+					var x := p.lerp(q, (y - p.y) / (q.y - p.y))
+					r = maxf(r, Vector2(x.x + y * 0.10, x.z).length())
+		thick = minf(thick, r)
+	return thick > gap + 0.001
+
+
+func test_town_every_fist_touches_what_it_holds() -> void:
+	for light in [false, true]:
+		Town.light = light
+		for cls in RoomView.FIST:
+			var fist: Mesh = load(Town.file(RoomView.FIST[cls], "res"))
+			for what in [RoomView.WEAPON[cls]] + RoomView.LEFT.values():
+				check(_town_touches(load(Town.file(what, "res")), fist), "%s touches the %s's hand (light %s)" % [what, cls, light])
+			var stem := CylinderMesh.new()                       # the old key's stem: it must not pass
+			stem.top_radius = 0.006
+			stem.bottom_radius = 0.006
+			stem.height = 0.16
+			check(not _town_touches(stem, fist), "a 12 mm stem rattles in the %s's fist, and the test says so" % cls)
+	Town.light = false
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:                                      # and in the room: the right fist and piece, each hand, one node
+		st.values["low_graphics"] = light
+		var dir := "res://assets/models/town_lo/" if light else "res://assets/models/town/"
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		for cls in RoomView.FIST:
+			for item in RoomView.LEFT:
+				rv._build_hands(cls, item)
+				for side in [[rv._vm_right, RoomView.WEAPON[cls]], [rv._vm_left, RoomView.LEFT[item]]]:
+					var held := (side[0] as Node).get_child(0) as MeshInstance3D
+					var fist := (side[0] as Node).get_child(1) as MeshInstance3D
+					check(held.mesh.resource_path == dir + "rnddnd_town_%s_v1.res" % side[1] and fist.mesh.resource_path == dir + "rnddnd_town_%s_v1.res" % RoomView.FIST[cls]
+						and held.transform == fist.transform, "%s with %s: %s in %s (light %s)" % [cls, item, held.mesh.resource_path.get_file(), fist.mesh.resource_path.get_file(), light])
+		rv.free()
+	st.values["low_graphics"] = was
 
 
 ## Codex on bba71ad: a hero could carry one weapon on the body and another in first person. hand_axe and prop_axe are the same axe.
