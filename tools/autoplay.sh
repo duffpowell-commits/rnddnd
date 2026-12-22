@@ -22,7 +22,7 @@ PORT=$DM_PORT HOST=127.0.0.1 DM_PROVIDER=mock-metered DM_MOCK_PRICE_USD=0.34 DM_
   node server/dm_server.mjs > "$DM_DIR/server.log" 2>&1 &
 DM_PID=$!
 # A second, free one for the bot to kill in the middle of a fight.
-PORT=$((DM_PORT + 1)) HOST=127.0.0.1 DM_PROVIDER=mock DM_LEDGER="$DM_DIR/doomed.json" node server/dm_server.mjs > "$DM_DIR/doomed.log" 2>&1 &
+PORT=$((DM_PORT + 1)) HOST=127.0.0.1 DM_PROVIDER=mock DM_LEDGER="$DM_DIR/doomed.json" DM_LEDGER_NEW=yes node server/dm_server.mjs > "$DM_DIR/doomed.log" 2>&1 &
 DOOMED_PID=$!
 trap 'kill $DM_PID $DOOMED_PID 2>/dev/null || true' EXIT
 for i in 1 2 3 4 5 6 7 8 9 10; do

@@ -86,16 +86,18 @@ export function buildPrompt(req) {
 }
 
 /**
- * The line with the heroes' names blanked, for the NUMBER check only: digits inside a player's own
- * name ("Bo2") are not a made-up number. Whole names only ("Bo2" says nothing about "Bo25"), longest
- * first ("Bo" must not break up "Bo 2"), and a name with no letter in it ("12") excuses nothing.
- * The same rule runs on the phone: scripts/rnd_narrator.gd Remote.without_names.
+ * The line with a hero's own digits taken out of the way, for the NUMBER check only: "Bo2" is not a
+ * made-up number. Only a name that is ONE word with letters and digits in it is excused ("Bo 2" and
+ * "takes 14" are not: their number stands alone, and in a line it reads as a claim), only as a whole
+ * word ("Bo2" says nothing about "Bo25"), longest first ("Bo2" must not break up "Bo2-b3"). A mark is
+ * left in its place, so the check can see where it stood. Same rule on the phone:
+ * scripts/rnd_narrator.gd Remote.without_names.
  */
 function withoutNames(line, names) {
-  const own = names.filter((n) => /\p{L}/u.test(n)).sort((a, b) => b.length - a.length)
+  const own = names.filter((n) => /^\S+$/u.test(n) && /\p{L}/u.test(n) && /\p{N}/u.test(n)).sort((a, b) => b.length - a.length)
     .map((n) => n.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"));
   if (own.length === 0) return line;
-  return line.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(?:${own.join("|")})(?![\\p{L}\\p{M}\\p{N}_])`, "gu"), " ");
+  return line.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(?:${own.join("|")})(?![\\p{L}\\p{M}\\p{N}_])`, "gu"), "\x01");
 }
 
 // What may stand right before and right after the damage for it to be the whole number, and what turns
@@ -106,6 +108,8 @@ const AFTER = /^(?:$|[\s.,!?;:)"'”’»\]…—])/u;
 const SCALED = /^[\s\p{Z}]*(?:[\p{Sm}*\/^%‰]|(?:hundred|thousand|million|billion|dozen|score|percent|times|point|and (?:a|one) (?:half|third|quarter))\b)/iu;
 // The same claim in words ("twelve damage"): the dice speak in digits, so it is never needed.
 const IN_WORDS = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|half|double|triple)(?:[\s-]+\p{L}+){0,2}[\s-]+(?:damage|points?|health|hp)\b/iu;
+// A hero's name standing where the damage would ("takes x14", "x14 damage"): nobody can tell which it is.
+const NAME_AS_DAMAGE = /\b(?:takes?|taking|loses?|losing|suffers?|deals?|dealing|for|by|costs?|minus|plus)[\s\p{Z}]+\x01|\x01[\s\p{Z}\p{Pd}]*(?:(?:more|extra|full|whole|total|points?[\s\p{Z}]+of|hit|bone|cold|fire)[\s-]+)*(?:damage|points?|health|hp)\b/iu;
 
 /**
  * True when the line makes a number up. It may state ONE number, once: the damage the dice gave, whole,
@@ -115,7 +119,7 @@ const IN_WORDS = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|t
  */
 export function madeUpNumber(line, facts) {
   const bare = withoutNames(line, [facts.who, facts.target]);
-  if (IN_WORDS.test(bare)) return true;
+  if (IN_WORDS.test(line) || NAME_AS_DAMAGE.test(bare)) return true;
   const runs = [...bare.matchAll(/\p{N}+/gu)];        // any script's digits: ９, ٩, ⑫, ½
   if (runs.length === 0) return false;
   if (runs.length > 1 || facts.dmg === 0 || runs[0][0] !== String(facts.dmg)) return true;

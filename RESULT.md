@@ -19,18 +19,21 @@ one build box), **browser** (a desktop browser on the build box), **device** (a 
   a server whose calls cost anything, `DM_LEDGER_NEW=yes` makes the first one and only the first one,
   every field must be there, one server per file (lock taken before the file is read, checked before
   every write), and each count is flushed to the disk before its call. Real processes, killed and
-  raced: `server/ledger_restart.test.mjs`.
+  raced: `server/ledger_restart.test.mjs`. **Second round** (review of `4a7a190`): the free mock needs
+  `DM_LEDGER_NEW` too, free / pretend / paid money never share a file, an older copy put back locks
+  (`<ledger>.mark`), hard links are refused, and a month must be a real month.
 - **One number, once.** A narrated line may state only the damage, whole, in plain digits: no `4.4`,
   `-4`, `4%`, `９`, "twelve damage", and a hero's name excuses only its own digits. One list of cases
-  for server and phone: `server/line_cases.json`.
+  for server and phone: `server/line_cases.json`. Second round: only a one-word name like "Bo2" is
+  excused, and not where the damage would stand (a hero called "takes 14" or "x14").
 - **Lines on their way survive a restart** (`Table.snapshot` `pending`): spoken once, in order, in the
-  built-in words. **A late answer can't reach the next session**: on `7d5ea58` it put the old table on
+  built-in words. An answer that arrived but waits its turn is saved too. **A late answer can't reach the next session**: on `7d5ea58` it put the old table on
   the new one's screen (`Table.close`, called by `Net.stop`).
 - **Bot**: `LIVE DM KILLED PASS` kills the real server mid-fight; `REAL BLOW PASS` takes a blow the
   host rolled, in first person; `TV BLOW PASS` reads one off the table screen; `FIGHT FEEL PASS` no
   longer counts the staged blow.
 - **Proof**: `docs/proof/review_fixes_pr2_2026-12-22.txt`. **Not proven**: a power cut, two servers on
-  two different files, a real phone, TV or Safari. A number in words that isn't about damage ("two
+  two different files, an older ledger put back together with its older mark, a real phone, TV or Safari. A number in words that isn't about damage ("two
   skeletons") is allowed on purpose.
 
 ## A. After the scope lock (Dec 21 2026)

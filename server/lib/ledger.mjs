@@ -16,6 +16,9 @@
 // One server per ledger file, enforced: claimLedger() takes `<file>.lock` before the file is read, and
 // a second server on the same file refuses to start. Two servers on two FILES would each allow the
 // full cap: nothing here can see that, so give them one path.
+// Each write also bumps a number kept beside the ledger in `<file>.mark`: an older copy put back later
+// is behind the mark, and locks. (Putting BOTH old files back can't be told from the truth.)
+// Free, pretend and real money never share a file: each ledger remembers its `kind`.
 // A missing file is not a fresh start. Only DM_LEDGER_NEW=yes makes a new ledger, and only where
 // there is none (dm_server.mjs start).
 
@@ -38,6 +41,11 @@ export function capFor(requestedUsd) {
   return Math.min(HARD_CAP_MICRO, Math.floor(n * 1_000_000));
 }
 
+/** What a provider's calls are made of. A ledger of one kind is never read as another. */
+export function kindOf(providerName) {
+  return { mock: "free", "mock-metered": "pretend" }[providerName] ?? "paid";
+}
+
 /** One path per file, however it was written (relative, through a link). */
 function realFile(file) {
   if (fs.existsSync(file)) return fs.realpathSync(file);
@@ -53,6 +61,22 @@ function alive(pid) {
   } catch (e) {
     return e.code !== "ESRCH";           // no permission to signal it = it exists
   }
+}
+
+/** Replace `to` with `text`, on the disk before this returns. A power cut leaves the old or the new
+ *  file, never an empty one. */
+function putFile(to, text) {
+  const tmp = to + ".tmp";
+  const fd = fs.openSync(tmp, "w");
+  try {
+    fs.writeSync(fd, text);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(tmp, to);
+  const at = fs.openSync(path.dirname(to), "r");
+  try { fs.fsyncSync(at); } finally { fs.closeSync(at); }
 }
 
 /** Write `text` so that `to` either appears whole or not at all, and never replaces what is there. */
@@ -78,6 +102,8 @@ function linkNew(to, text) {
  */
 export function claimLedger(file) {
   const real = realFile(file);
+  // A hard link is a second name for the same file that no path can show: its lock would be another one.
+  if (fs.existsSync(real) && fs.statSync(real).nlink > 1) throw new Error(`The ledger ${real} has a second name (a hard link). Remove the other one: two servers could each spend the full cap.`);
   const lock = real + ".lock";
   const me = JSON.stringify({ pid: process.pid, host: os.hostname(), id: randomUUID() });
   const read = () => { try { return fs.readFileSync(lock, "utf8"); } catch { return null; } };
@@ -118,14 +144,17 @@ export class Ledger {
    * @param {object} o
    * @param {string|null} o.file  where the count is kept; null = memory only (tests, mock runs)
    * @param {number} o.capMicro   already clamped by capFor()
+   * @param {string} [o.kind]     free, pretend or paid (kindOf); a file of another kind locks
    * @param {() => Date} [o.now]
    * @param {() => boolean} [o.mine]  still the only server on this file? (claimLedger); asked before every write
    */
-  constructor({ file = null, capMicro = HARD_CAP_MICRO, now = () => new Date(), mine = () => true } = {}) {
+  constructor({ file = null, capMicro = HARD_CAP_MICRO, kind = "", now = () => new Date(), mine = () => true } = {}) {
     this.file = file;
     this.capMicro = Math.max(0, Math.min(HARD_CAP_MICRO, Math.floor(capMicro)));
     this.now = now;
     this.mine = mine;
+    this.kind = kind;
+    this.seq = 0;                       // counts every write; the mark beside the file holds the last one
     this.locked = "";
     this.month = monthKey(now());
     this.spent = 0;
@@ -140,9 +169,12 @@ export class Ledger {
     if (!this.file || !fs.existsSync(this.file)) return;
     try {
       const d = JSON.parse(fs.readFileSync(this.file, "utf8"));
-      const ok = typeof d.month === "string" && /^\d{4}-\d{2}$/.test(d.month) &&
-        ["spent", "held", "calls", "refused"].every((k) => Number.isSafeInteger(d[k]) && d[k] >= 0);
+      const ok = typeof d.month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(d.month) &&
+        typeof d.kind === "string" && ["seq", "spent", "held", "calls", "refused"].every((k) => Number.isSafeInteger(d[k]) && d[k] >= 0);
       if (!ok) throw new Error("ledger fields are not what this server writes");
+      if (d.kind !== this.kind) throw new Error(`it counts ${d.kind || "unnamed"} money, not ${this.kind || "unnamed"}`);
+      if (d.seq < this._mark()) throw new Error("it is older than the last count written here");
+      this.seq = d.seq;
       this.month = d.month;
       // Holds left open by a crash may have been billed: count them.
       this.spent = d.spent + d.held;
@@ -152,6 +184,13 @@ export class Ledger {
     } catch (e) {
       this.locked = "ledger unreadable: " + e.message;
     }
+  }
+
+  /** The last write this ledger's neighbour remembers. A ledger without its mark can't be trusted either. */
+  _mark() {
+    const text = fs.readFileSync(this.file + ".mark", "utf8").trim();
+    if (!/^\d+$/.test(text)) throw new Error("its mark cannot be read");
+    return Number(text);
   }
 
   _held() {
@@ -167,20 +206,13 @@ export class Ledger {
       return false;
     }
     try {
-      const tmp = this.file + ".tmp";
+      this.seq += 1;
+      const text = JSON.stringify({ kind: this.kind, seq: this.seq, month: this.month, spent: this.spent, held: this._held(), calls: this.calls, refused: this.refused });
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      // On the disk before the rename, and the rename on the disk before the call: a power cut leaves
-      // the old count or the new one, never an empty file and never a call nobody counted.
-      const fd = fs.openSync(tmp, "w");
-      try {
-        fs.writeSync(fd, JSON.stringify({ month: this.month, spent: this.spent, held: this._held(), calls: this.calls, refused: this.refused }));
-        fs.fsyncSync(fd);
-      } finally {
-        fs.closeSync(fd);
-      }
-      fs.renameSync(tmp, this.file);
-      const at = fs.openSync(path.dirname(this.file), "r");
-      try { fs.fsyncSync(at); } finally { fs.closeSync(at); }
+      // The count first, then its mark: a crash between the two leaves a ledger AHEAD of its mark, which
+      // is fine. Both are on the disk before the call they pay for.
+      putFile(this.file, text);
+      putFile(this.file + ".mark", String(this.seq));
       return true;
     } catch (e) {
       this.locked = "ledger cannot be written: " + e.message;

@@ -63,13 +63,14 @@ class Remote extends RefCounted:
 	## Lines from somewhere this phone does not control are cleaned before the table sees them: at
 	## most `most` short lines, and no number the rules did not hand over (a model that writes
 	## "takes 12 damage" when the dice said 4 has made it up, so that line is dropped).
-	## The line with the heroes' names blanked, for the NUMBER check only: digits inside a hero's own
-	## name ("Bo2") are not a made-up number. Whole names only, longest first, and a name with no
-	## letter in it ("12") excuses nothing. Same rule as the server (server/lib/prompt.mjs withoutNames).
+	## The line with a hero's own digits taken out of the way, for the NUMBER check only: "Bo2" is not a
+	## made-up number. Only a name that is ONE word with letters and digits in it is excused ("Bo 2" and
+	## "takes 14" are not: their number stands alone, and in a line it reads as a claim), only as a whole
+	## word, longest first. A mark is left in its place, so the check can see where it stood. Same rule as
+	## the server (server/lib/prompt.mjs withoutNames).
 	static func without_names(line: String, names: Array) -> String:
-		var letter := RegEx.new()
-		letter.compile("\\p{L}")
-		var own: Array = names.filter(func(n: String) -> bool: return letter.search(n) != null)
+		var own: Array = names.filter(func(n: String) -> bool:
+			return _finds("^\\S+$", n) and _finds("\\p{L}", n) and _finds("\\p{N}", n))
 		if own.is_empty():
 			return line
 		own.sort_custom(func(a: String, b: String) -> bool: return a.length() > b.length())
@@ -81,7 +82,7 @@ class Remote extends RefCounted:
 			parts.append(text)
 		var whole := RegEx.new()
 		whole.compile("(?<![\\p{L}\\p{M}\\p{N}_])(?:%s)(?![\\p{L}\\p{M}\\p{N}_])" % "|".join(parts))
-		return whole.sub(line, " ", true)
+		return whole.sub(line, char(1), true)
 
 	## What may stand right before and after the damage for it to be the whole number, and what turns it
 	## into another one. Same patterns as the server's (server/lib/prompt.mjs).
@@ -90,6 +91,9 @@ class Remote extends RefCounted:
 	const AFTER := "^(?:$|[\\s\\p{Z}.,!?;:)\"'”’»\\]…—])"
 	const SCALED := "(?i)^[\\s\\p{Z}]*(?:[\\p{Sm}*/^%‰]|(?:hundred|thousand|million|billion|dozen|score|percent|times|point|and (?:a|one) (?:half|third|quarter))\\b)"
 	const IN_WORDS := "(?i)\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|half|double|triple)(?:[\\s-]+\\p{L}+){0,2}[\\s-]+(?:damage|points?|health|hp)\\b"
+
+	## A hero's name standing where the damage would ("takes x14", "x14 damage"): nobody can tell which it is.
+	const NAME_AS_DAMAGE := "(?i)\\b(?:takes?|taking|loses?|losing|suffers?|deals?|dealing|for|by|costs?|minus|plus)[\\s\\p{Z}]+\\x01|\\x01[\\s\\p{Z}\\p{Pd}]*(?:(?:more|extra|full|whole|total|points?[\\s\\p{Z}]+of|hit|bone|cold|fire)[\\s-]+)*(?:damage|points?|health|hp)\\b"
 
 	static func _finds(pattern: String, text: String) -> bool:
 		var re := RegEx.new()
@@ -101,7 +105,7 @@ class Remote extends RefCounted:
 	## other numbers. Same rule as the server (server/lib/prompt.mjs madeUpNumber).
 	static func made_up_number(line: String, ctx: Dictionary) -> bool:
 		var bare := without_names(line, [str(ctx.get("who", "")), str(ctx.get("target", ""))])
-		if _finds(IN_WORDS, bare):
+		if _finds(IN_WORDS, line) or _finds(NAME_AS_DAMAGE, bare):
 			return true
 		var digits := RegEx.new()
 		digits.compile("\\p{N}+")                  # any script's digits: ９, ٩, ⑫, ½

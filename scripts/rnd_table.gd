@@ -171,7 +171,10 @@ func _ask(voice: RefCounted, beat: String, ctx: Dictionary, persona: String, vis
 	voice.narrate(beat, ctx, persona, func(lines: Array):
 		slot.lines = lines
 		slot.ready = true
-		_speak())
+		_speak()
+		# Still waiting behind an earlier line: nothing to show yet, but the saved table should have it.
+		if not _closed and not _narrating and not _slots.is_empty():
+			changed.emit())
 
 
 ## Say every line whose turn has come. Lines that arrive late get their own update to every seat.
