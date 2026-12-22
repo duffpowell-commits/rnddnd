@@ -21,6 +21,7 @@ func go() -> void:
 	env.environment.background_mode = Environment.BG_COLOR
 	env.environment.background_color = Color("2a2a30")
 	root.add_child(env)
+	Town.light = OS.get_environment("LOW") == "1"
 	Town.set_fill(0.42)
 	var key := SpotLight3D.new()
 	key.light_color = Color("ffd6a4")

@@ -6,8 +6,8 @@ const Town = preload("res://scripts/rnd_town.gd")
 const Rules = preload("res://scripts/rnd_rules.gd")
 const S := Vector2i(1056, 1200)                                     # four times the shipped size
 ## where the picture looks (height), how tall a slice of the world it shows, a nudge sideways, a turn of the hero
-const FRAME := {"knight": [1.60, 1.02, 0.02, 6.0], "mage": [1.55, 1.32, -0.05, 4.0], "rogue": [1.50, 1.02, 0.03, 0.0],
-	"barbarian": [1.72, 1.42, 0.10, -4.0], "bard": [1.60, 1.06, 0.03, -8.0]}
+const FRAME := {"knight": [1.51, 1.24, 0.0, 6.0], "mage": [1.55, 1.32, -0.05, 4.0], "rogue": [1.50, 1.02, 0.03, 0.0],
+	"barbarian": [1.70, 1.60, 0.05, -4.0], "bard": [1.60, 1.06, 0.03, -8.0]}
 
 
 func _initialize() -> void:

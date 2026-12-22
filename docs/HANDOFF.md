@@ -1,5 +1,9 @@
 # Handoff: rnddnd (newest first)
 
+**Dec 22 2026, faces you can tell apart and hands that hold on (Vig's review: "Similar faces and awkward weapon grips"), branch
+`claude/rnddnd-faces-2` on top of the hands:** each hero has their own skull, jaw, nose, brow and expression; the bard is the same man,
+less cross. Every carrying hand closes round its piece in every move; the knight, mage and barbarian have new pick-screen grips.
+
 **Dec 22 2026, new hands (Duff, playing on his phone: "Hands are pretty bony looking"), branch `claude/rnddnd-hands`
 on top of the faces:** one real fist per hero (`tools/town/src/hands.py`) round separate weapons, blades seated in their
 guards, bottles and the alcove whole in the light set, no more flat brown patches (the dirt plane sat above the dips in the

@@ -49,6 +49,11 @@ A browser, or LOW graphics, gets `assets/models/town_lo/`: the same pieces, ligh
   not live 3D, so the lobby costs an old phone nothing. After changing a body or a pose, run
   `pick_pictures.gd -- /tmp`, shrink each `pick_<hero>.png` to 264 x 300 and save it as `assets/ui/rnddnd_ui_hero_<hero>_v1.webp`.
 
+- A face is one row of numbers in `tools/town/src/people.py` (jaw, chin, cheek, nose, brow, mouth) plus `fit` (wider, longer). Look at
+  all five side by side before changing one: `tools/town/heads.gd` (`LOW=1` for the light set).
+- A carrying hand closes round its piece in every clip: `close_grip()` in `tools/town/poses.gd`, run by `pack_bodies.gd` and
+  `add_poses.gd`. The piece's grip sits at `Town.GRIP_AT`. `tools/town/grip_shots.gd` shows every hand up close.
+
 ## Rebuild a piece
 pip: numpy scipy scikit-image numba trimesh embreex fast-simplification xatlas pillow. `export TOWN_OUT=/some/folder/`
 1. `cd tools/town/src && python3 cellar.py wall0 1024` (also `held.py`, `hands.py`, `drown.py`, `bard.py`; bodies then need `skin.py`).
