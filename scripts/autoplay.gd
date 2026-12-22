@@ -1154,7 +1154,7 @@ func _table_checks() -> void:
 	var pick: Node = game.find_child("HeroPick", true, false)
 	var bo_cls: String = str(net.table.state.actors[str(bo.client.view.you)].cls)
 	var bo_btn: Button = game.find_child("Hero_" + bo_cls, true, false)
-	_check(pick != null and pick.get_child_count() == 5 and bo_btn != null and bo_btn.disabled and bo_btn.get_node("Col/Who").text == "Bo",
+	_check(pick != null and pick.get_child_count() == 5 and bo_btn != null and bo_btn.disabled and bo_btn.get_node("Col/Who").text == "TAKEN" and bo_btn.get_node("Col/Holder").text == "Bo",
 		"HERO PICK PASS (five heroes in the lobby; Bo's %s shows his name and can't be taken)" % bo_cls)
 	var faces := {}
 	if pick != null:
@@ -1534,6 +1534,8 @@ func _remote_checks() -> void:
 		await _frames(12)
 		tiles.append_array(_hero_tiles(game))
 		if ts == 3:
+			if not await _show_tiles(game):
+				tiles.append("HUGE, high contrast: the tiles' words don't fit on screen together")
 			await _shot("hero_pick_high_contrast_huge")
 		st.set_value("high_contrast", false)
 		await _frames(12)
@@ -1545,6 +1547,9 @@ func _remote_checks() -> void:
 			await _shot("remote_lobby_full")
 		elif ts == 3:
 			await _shot("remote_lobby_full_huge")
+			if not await _show_tiles(game):
+				tiles.append("HUGE: the tiles' words don't fit on screen together")
+			await _shot("hero_pick_huge")
 	st.set_value("text_size", size_was)
 	st.set_value("high_contrast", hc_was)
 	await _frames(10)
@@ -1730,13 +1735,45 @@ func _hero_tiles(game: Node) -> PackedStringArray:
 	var pick: Node = game.find_child("HeroPick", true, false)
 	if pick == null or pick.get_child_count() != 5:
 		return PackedStringArray(["no hero pick"])
-	var yours := 0
-	for b: Button in pick.get_children():
+	# Who has whom comes from the table itself, not from what the tiles were told.
+	var table: Dictionary = get_node("/root/Net").table.state.actors
+	var held := {}
+	for id in table:
+		if str(table[id].get("kind", "")) == "pc":
+			held[str(table[id].cls)] = "YOU" if id == game.me() else str(table[id].name)
+	for h in Rules.HEROES:
+		var b := pick.get_node_or_null("Hero_" + str(h.cls)) as Button
+		if b == null:
+			out.append("no tile for the %s" % h.cls)
+			continue
 		out.append_array(HeroTile.faults(b))
-		yours += 1 if bool(b.get_meta("mine")) else 0
-	if yours != 1:
-		out.append("%d tiles say YOU" % yours)
+		var word: String = b.get_node("Col/Who").text
+		var said: String = b.get_node("Col/Holder").text if b.has_node("Col/Holder") else word
+		var want: String = held.get(str(h.cls), "FREE")
+		if said != want or (want not in ["YOU", "FREE"] and word != "TAKEN"):
+			out.append("%s says %s / %s, the table says %s" % [h.cls, word, said, want])
+	if held.size() != 4:
+		out.append("%d heroes are taken, not 4" % held.size())
 	return out
+
+
+## Scroll the lobby until every hero tile's words are on screen, for a picture. False when they can't all fit.
+func _show_tiles(game: Node) -> bool:
+	var pick: Control = game.find_child("HeroPick", true, false)
+	var n: Node = pick
+	while n != null and not n is ScrollContainer:
+		n = n.get_parent()
+	if n == null:
+		return false
+	var sc := n as ScrollContainer
+	sc.scroll_vertical += int(pick.get_global_rect().end.y - sc.get_global_rect().end.y) + 8
+	await _frames(4)
+	var seen := sc.get_global_rect().grow(1.0)
+	for b in pick.get_children():
+		for l in b.get_node("Col").get_children():
+			if l is Label and not seen.encloses((l as Label).get_global_rect()):
+				return false
+	return true
 
 
 func _lobby_fit(game: Node) -> String:

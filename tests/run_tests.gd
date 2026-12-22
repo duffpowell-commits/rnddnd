@@ -1642,7 +1642,7 @@ func test_hero_tiles_say_who_has_whom() -> void:
 				row.size = Vector2(w * 5.0 + 60.0, 900.0)
 				root.add_child(row)
 				for h in Rules.HEROES:
-					var b: Button = HeroTile.make(h, {"mage": long, "rogue": "WWWWWWWWWWWWWW"}.get(h.cls, ""), h.cls == "bard", func(): pass)
+					var b: Button = HeroTile.make(h, {"mage": long, "rogue": "WWWWWWWWWWWWWW", "knight": "YOU", "barbarian": "FREE"}.get(h.cls, "") if hc or ts != 1 else {"mage": long, "rogue": "WWWWWWWWWWWWWW"}.get(h.cls, ""), h.cls == "bard", func(): pass)
 					b.custom_minimum_size.x = w
 					HeroTile.fit(b, w)
 					row.add_child(b)
@@ -1652,8 +1652,11 @@ func test_hero_tiles_say_who_has_whom() -> void:
 					for f in HeroTile.faults(b):
 						check(false, "%s (text size %d, high contrast %s, %d wide)" % [f, ts, hc, w])
 					if str(b.get_meta("holder")) == long and w >= 146.0:
-						check((b.get_node("Col/Who") as Label).get_line_count() == 1, "a 14-letter name isn't split on a phone's tile (text size %d, %d wide)" % [ts, w])
+						check((b.get_node("Col/Holder") as Label).get_line_count() == 1, "a 14-letter name isn't split on a phone's tile (text size %d, %d wide)" % [ts, w])
 				check(row.get_child_count() == 5 and row.get_children().filter(func(b): return b.get_node("Col/Who").text == "YOU").size() == 1, "five heroes, one of them yours")
+				if row.get_node("Hero_knight").disabled:              # two players who named themselves YOU and FREE
+					check(row.get_node("Hero_knight/Col/Who").text == "TAKEN" and row.get_node("Hero_knight/Col/Holder").text == "YOU"
+						and row.get_node("Hero_barbarian/Col/Who").text == "TAKEN" and row.get_node("Hero_barbarian/Col/Holder").text == "FREE", "a player's name never passes for the tile's own word")
 				row.free()
 	st.values = was
 
