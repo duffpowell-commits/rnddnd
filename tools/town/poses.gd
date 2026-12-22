@@ -2,19 +2,21 @@ extends RefCounted
 ## One standing pose per hero, for the pick screen. Written as where the hips, feet and hands go; the arms and legs are
 ## solved to reach. pack_bodies.gd bakes each into its body as the looping clip "Pose" (a slow breath, hands and feet still).
 ## Space: the body's own, metres, feet on y = 0, facing +Z, the hero's right hand at -X. Angles in degrees.
-## A hand is [palm centre (for a fist: the middle of what it holds), where the knuckles point, where the palm faces, which way the elbow goes, curl of fingers, of thumb].
+## A hand is [palm centre, where the knuckles point, where the palm faces, which way the elbow goes, curl of fingers, of thumb].
+## Or, for a hand on the piece: ["shaft" or "knob", height on the piece (its own metres, from the grip), knuckles, palm, elbow]. The hand
+## is then turned square to the shaft, set down on it, and closed until its skin meets it (grip.gd).
 const POSES := {
 	"knight": {                                                      # a fist round the grip, the other hand over the pommel, weight on the right leg
 		"hips": Vector3(-0.045, -0.022, 0.0), "hips_turn": Vector3(0, -8, 3.5),
 		"back": Vector3(-1.5, 4, -3.0), "neck": Vector3(-4, 10, 2), "head": Vector3(-3, 10, 3),
 		"foot_r": [Vector3(-0.115, 0.082, -0.02), -14.0], "foot_l": [Vector3(0.150, 0.082, 0.110), 32.0],
-		"hand_r": [Vector3(0.0, 0.905, 0.285), Vector3(0.92, -0.10, 0.36), Vector3(0.36, 0.0, -0.92), Vector3(-1.0, -0.35, -0.35), 82.0, 40.0],
-		"hand_l": [Vector3(0.006, 0.998, 0.290), Vector3(-0.55, -0.22, 0.80), Vector3(0.0, -1.0, -0.2), Vector3(1.0, -0.25, -0.35), 52.0, 16.0]},
+		"hand_r": ["shaft", -0.022, Vector3(0.92, -0.10, 0.36), Vector3(0.36, 0.0, -0.92), Vector3(-1.0, -0.35, -0.35)],
+		"hand_l": ["knob", 0.0, Vector3(-0.55, -0.22, 0.80), Vector3(0.0, -1.0, -0.2), Vector3(1.0, -0.25, -0.35)]},
 	"mage": {                                                        # leans on the staff, offers the other hand
 		"hips": Vector3(-0.035, -0.012, 0.0), "hips_turn": Vector3(0, 6, 3.0),
 		"back": Vector3(3.0, 3, 3.0), "neck": Vector3(2, 4, -2), "head": Vector3(-2, 6, -7),
 		"foot_r": [Vector3(-0.110, 0.082, 0.03), -18.0], "foot_l": [Vector3(0.120, 0.082, -0.03), 24.0],
-		"hand_r": [Vector3(-0.383, 1.081, 0.226), Vector3(0.10, 0.10, 0.95), Vector3(1, 0, -0.1), Vector3(-0.7, -0.8, -0.2), 72.0, 34.0],
+		"hand_r": ["shaft", 0.365, Vector3(0.10, 0.10, 0.95), Vector3(1, 0, -0.1), Vector3(-0.7, -0.8, -0.2)],
 		"hand_l": [Vector3(0.330, 1.010, 0.290), Vector3(0.45, 0.10, 0.85), Vector3(0.05, 1.0, 0.1), Vector3(0.5, -0.9, -0.35), 16.0, 6.0]},
 	"rogue": {                                                       # low and side-on, a hand to the mask, the knife out of sight
 		"hips": Vector3(-0.030, -0.110, -0.03), "hips_turn": Vector3(5, -56, 0),
@@ -26,8 +28,8 @@ const POSES := {
 		"hips": Vector3(0.050, -0.015, 0.0), "hips_turn": Vector3(-3, 8, -4.0),
 		"back": Vector3(1.5, -3, 2.5), "neck": Vector3(8, -6, 0), "head": Vector3(-6, -8, 4),
 		"foot_r": [Vector3(-0.215, 0.082, 0.090), -30.0], "foot_l": [Vector3(0.150, 0.082, -0.01), 18.0],
-		"hand_r": [Vector3(-0.430, 1.307, -0.068), Vector3(0.10, 0.95, 0.20), Vector3(0.05, -0.20, 0.95), Vector3(-0.75, -0.80, 0.25), 78.0, 38.0],
-		"hand_l": [Vector3(0.340, 1.384, -0.077), Vector3(-0.10, 0.95, 0.20), Vector3(-0.05, -0.20, 0.95), Vector3(0.75, -0.80, 0.25), 78.0, 38.0]},
+		"hand_r": ["shaft", -0.335, Vector3(0.10, 0.95, 0.20), Vector3(0.05, -0.20, 0.95), Vector3(-0.75, -0.80, 0.25)],
+		"hand_l": ["shaft", 0.310, Vector3(-0.10, 0.95, 0.20), Vector3(-0.05, -0.20, 0.95), Vector3(0.75, -0.80, 0.25)]},
 	"bard": {                                                        # hip out, the lute across the belly, head down to the strings
 		"hips": Vector3(0.050, -0.022, 0.0), "hips_turn": Vector3(-2, 14, -5.0),
 		"back": Vector3(2.0, -3, 3.5), "neck": Vector3(8, 6, -4), "head": Vector3(7, 10, -9),
@@ -36,6 +38,7 @@ const POSES := {
 		"hand_l": ["lute", Vector3(0.012, 0.150, -0.012), Vector3(-0.75, 0.25, 0.55), Vector3(0.45, 0.1, 0.9), Vector3(0.6, -1.0, 0.1), 52.0, 8.0]},
 }
 const Town = preload("res://scripts/rnd_town.gd")
+const Grip = preload("res://tools/town/grip.gd")
 const BREATH := 3.6
 
 
@@ -47,9 +50,10 @@ static func add(cls: String, sk: Skeleton3D, lib: AnimationLibrary) -> void:
 	a.length = BREATH
 	a.loop_mode = Animation.LOOP_LINEAR
 	var keys := 8
+	var holds := _holds(cls, sk)
 	for k in keys + 1:
 		var t := BREATH * k / keys
-		var got := solve(cls, sk, 0.5 - 0.5 * cos(TAU * k / keys))
+		var got := solve(cls, sk, 0.5 - 0.5 * cos(TAU * k / keys), holds)
 		for i in sk.get_bone_count():
 			var p := NodePath("Skeleton3D:" + sk.get_bone_name(i))
 			if sk.get_bone_name(i) == "pelvis":
@@ -70,18 +74,16 @@ static func add(cls: String, sk: Skeleton3D, lib: AnimationLibrary) -> void:
 
 ## Closes the hand that carries something, in every clip that isn't a pose: the walk and idle clips were made for empty
 ## hands, so a staff or an axe hung beside open fingers (Vig's review, Dec 22 2026: "awkward weapon grips").
-const GRIP := {"mage": [80.0, 40.0], "barbarian": [80.0, 40.0], "rogue": [82.0, 40.0], "knight": [82.0, 40.0], "bard": [82.0, 40.0], "footman": [82.0, 40.0]}
-
-
+## Each body, in each set, is closed on its own piece: the skin and the handle differ a little between the two.
 static func close_grip(cls: String, sk: Skeleton3D, lib: AnimationLibrary) -> void:
-	if not GRIP.has(cls):
+	var piece := str(Town.HOLDS.get(cls, ""))
+	if piece == "":
 		return
 	var turns := {}
-	for f in ["index", "middle", "ring", "pinky"]:
+	var bends := _carry(piece, sk)
+	for f: String in bends:
 		for q in 3:
-			turns["%s_0%d_r" % [f, q + 1]] = finger(f, q, GRIP[cls][0], 1.0)
-	for q in 3:
-		turns["thumb_0%d_r" % (q + 1)] = thumb(q, GRIP[cls][1], 1.0)
+			turns["%s_0%d_r" % [f, q + 1]] = Grip.joint(f, q, bends[f], 1.0)
 	for clip in lib.get_animation_list():
 		if clip == "Pose":
 			continue
@@ -96,6 +98,58 @@ static func close_grip(cls: String, sk: Skeleton3D, lib: AnimationLibrary) -> vo
 			t = a.add_track(Animation.TYPE_ROTATION_3D)
 			a.track_set_path(t, path)
 			a.rotation_track_insert_key(t, 0.0, (up.inverse() * (turns[n] as Basis) * sk.get_bone_global_rest(i).basis).get_rotation_quaternion())
+
+
+## The bends of a right hand round the piece it carries.
+static func _carry(piece: String, sk: Skeleton3D) -> Dictionary:
+	var at := Transform3D(Basis(Vector3.RIGHT, PI / 2.0), sk.get_bone_global_rest(sk.find_bone("hand_r")).origin + Town.grip_at(piece))
+	return Grip.close(sk.get_parent(), "r", Grip.shaft(piece), at)
+
+
+## Where each hand that is on the pose's piece goes, and its bends: {side: [turn, wrist, bends]}. Neither moves with the breath.
+static func _holds(cls: String, sk: Skeleton3D) -> Dictionary:
+	var out := {}
+	var prop := Town.pose_prop(cls)
+	for sd in ["r", "l"]:
+		var h: Array = POSES[cls]["hand_" + sd]
+		var outward := Vector3(-1, 0, 0) if sd == "r" else Vector3(1, 0, 0)
+		if not (h[0] is String and h[0] in ["shaft", "knob"]):
+			if prop.is_empty() and sd == "r":                        # he carries it as he does in play
+				out[sd] = [null, null, _carry(str(Town.HOLDS[cls]), sk)]
+			continue
+		var at: Transform3D = prop[1]
+		var scale := at.basis.get_scale().x
+		var held: Grip.Held = Grip.shaft(prop[0]) if h[0] == "shaft" else Grip.pommel(prop[0])
+		var hand := _pair(outward, Vector3.DOWN, h[2], h[3])
+		var mid: Vector3
+		var off: Vector3
+		if h[0] == "shaft":
+			var y: float = h[1] * Grip.MM
+			mid = at * (held.middle(Vector3(0, y, 0)) / Grip.MM)
+			var along: Vector3 = (at * (held.middle(Vector3(0, y + 40.0, 0)) / Grip.MM) - at * (held.middle(Vector3(0, y - 40.0, 0)) / Grip.MM)).normalized()
+			if along.dot(hand * Vector3.BACK) < 0.0:                 # toward the thumb
+				along = -along
+			var palm: Vector3 = ((h[3] as Vector3) - along * along.dot(h[3])).normalized()
+			hand = Basis(along.cross(palm), palm, along) * Basis(Vector3.BACK.cross(Vector3.DOWN), Vector3.DOWN, Vector3.BACK).inverse()
+			off = Town.grip_at(prop[0], scale)
+			off.z = 0.0                                              # how far along the shaft is the pose's own choice
+		else:
+			mid = at * (held.knob / Grip.MM)
+			off = Vector3(KNOB_X, -KNOB, 0)
+		off.x *= -outward.x
+		var rest := sk.get_bone_global_rest(sk.find_bone("hand_" + sd))
+		var wrist: Vector3
+		var there: Transform3D                                       # the piece, seen from a hand at rest
+		for i in 4:                                                  # set the open palm down on it: no deeper than skin gives, no higher
+			wrist = mid - hand * off
+			there = Transform3D(Basis(), rest.origin) * Transform3D(hand, wrist).affine_inverse() * at
+			off.y -= (-1.0 - Grip.palm_gap(sk.get_parent(), sd, held, there)) / Grip.MM
+		out[sd] = [hand, wrist, Grip.close(sk.get_parent(), sd, held, there)]
+	return out
+
+
+const KNOB_X := -0.084                                # under the roots of the fingers, so they go round it and not past it
+const KNOB := 0.036                                   # the palm on top of a pommel: half of it, and the palm's own thickness
 
 
 ## How far one joint of a finger or the thumb turns past the one before it. sign: 1 right hand, -1 left.
@@ -124,7 +178,7 @@ static func _frame(a: Vector3, b: Vector3) -> Basis:
 
 
 ## Local transforms for every bone. breath 0..1.
-static func solve(cls: String, sk: Skeleton3D, breath: float) -> Array:
+static func solve(cls: String, sk: Skeleton3D, breath: float, holds: Dictionary) -> Array:
 	var s: Dictionary = POSES[cls]
 	var rest: Array[Transform3D] = []
 	for i in sk.get_bone_count():
@@ -157,7 +211,10 @@ static func solve(cls: String, sk: Skeleton3D, breath: float) -> Array:
 		var h: Array = s["hand_" + sd]
 		var fr := Transform3D()
 		var k := 0
-		if h[0] is String:                                           # measured from the head or from the lute, not from the floor
+		var on: bool = holds.has(sd) and holds[sd][0] != null
+		if on:
+			k = 1
+		elif h[0] is String:                                         # measured from the head or from the lute, not from the floor
 			k = 1
 			if h[0] == "head":
 				var hd: int = id.call("Head")
@@ -169,33 +226,34 @@ static func solve(cls: String, sk: Skeleton3D, breath: float) -> Array:
 		if k == 1 and h[0] == "head":
 			knuckles = fr.basis * knuckles
 			palm = fr.basis * palm
-		var hand := _pair(out, Vector3.DOWN, knuckles, palm)
+		var hand: Basis = holds[sd][0] if on else _pair(out, Vector3.DOWN, knuckles, palm)
 		var iu: int = id.call("upperarm_" + sd)
 		var il: int = id.call("lowerarm_" + sd)
 		var ih: int = id.call("hand_" + sd)
 		place.call(iu, back)
 		var a: Vector3 = g[iu].origin
-		var w: Vector3 = fr * (h[k] as Vector3) - hand * (out * -Town.GRIP_AT.x + Vector3.DOWN * -Town.GRIP_AT.y if float(h[k + 4]) > 60.0 else out * 0.078 + Vector3.DOWN * 0.030)
+		var w: Vector3 = holds[sd][1] if on else fr * (h[k] as Vector3) - hand * (out * 0.078 + Vector3.DOWN * 0.030)
 		var j := _joint(a, w, (rest[il].origin - rest[iu].origin).length(), (rest[ih].origin - rest[il].origin).length(), h[k + 3])
+		if on and w.distance_to(j[1]) > 0.0005:
+			push_error("%s's %s arm is %.0f mm short of what it holds" % [cls, sd, w.distance_to(j[1]) * 1000.0])
 		w = j[1]
-		var bend: Vector3 = (w - j[0]).normalized()
-		place.call(iu, _pair(out, Vector3.BACK, j[0] - a, bend))
+		var fore: Vector3 = (w - j[0]).normalized()
+		place.call(iu, _pair(out, Vector3.BACK, j[0] - a, fore))
 		# the forearm shares the wrist's twist, so the sleeve doesn't wring
 		var thumb := hand * Vector3.BACK
-		var calm: Basis = _pair(out, Vector3.BACK, bend, turn[iu] * Vector3.BACK)
-		var wrung: Basis = _pair(out, Vector3.BACK, bend, thumb)
+		var calm: Basis = _pair(out, Vector3.BACK, fore, turn[iu] * Vector3.BACK)
+		var wrung: Basis = _pair(out, Vector3.BACK, fore, thumb)
 		place.call(il, Basis(calm.get_rotation_quaternion().slerp(wrung.get_rotation_quaternion(), 0.55)))
 		place.call(ih, hand)
 		var sign := 1.0 if sd == "r" else -1.0
-		for f in ["index", "middle", "ring", "pinky"]:
+		for f in Grip.FINGERS:
 			var b := hand
 			for q in 3:
-				b = b * finger(f, q, h[k + 4], sign)
+				if holds.has(sd):
+					b = b * Grip.joint(f, q, holds[sd][2][f], sign)
+				else:
+					b = b * (thumb(q, h[k + 5], sign) if f == "thumb" else finger(f, q, h[k + 4], sign))
 				place.call(id.call("%s_0%d_%s" % [f, q + 1, sd]), b)
-		var tb := hand
-		for q in 3:
-			tb = tb * thumb(q, h[k + 5], sign)
-			place.call(id.call("thumb_0%d_%s" % [q + 1, sd]), tb)
 		var ft: Array = s["foot_" + sd]
 		var it: int = id.call("thigh_" + sd)
 		var ic: int = id.call("calf_" + sd)
