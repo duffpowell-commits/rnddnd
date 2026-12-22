@@ -16,6 +16,7 @@ const Narrator = preload("res://scripts/rnd_narrator.gd")
 const LOCAL_PEER := 0                           # the host phone's own screen; network peers start at 1
 
 signal outbox(peer: int, msg: Dictionary)
+signal acted                                    # somebody made a move (not the table passing a turn by itself)
 signal changed                                  # state moved: the host saves a checkpoint
 
 var state: Dictionary = {}
@@ -77,6 +78,7 @@ func handle(peer: int, msg: Dictionary) -> void:
 			outbox.emit(peer, {"t": "ack", "id": str(a.get("id", "")), "ok": res.ok, "err": res.err})
 			if res.ok and not res.dup:
 				_after_change()
+				acted.emit()
 
 
 func _hello(peer: int, msg: Dictionary) -> void:

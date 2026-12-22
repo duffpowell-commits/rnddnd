@@ -211,16 +211,22 @@ The same Worker now also holds one **table room** per open table (`lib/relay.mjs
 - **Host silence**: the host says `{"t":"beat"}` every 3 s. A host whose line closed, or whose line is
   open but has said nothing for 8 s (a frozen phone), counts as away: the seats are told, and app
   phones may ask to take over. If it speaks again before 20 s it keeps the table. A beat is not
-  play: idle rooms still close after 30 min.
+  play: idle rooms still fall asleep after 30 min.
+- **Asleep**: after 30 min with no play everyone is hung up with 4002. If the host's line was open, only
+  that host (its key) opens the room again, and its phone does so when somebody makes a move at its
+  table (`rnd_table.gd` `acted`). Until then seats and takeovers are refused with 4002, and seats stop
+  knocking (`rnd_guest.gd` `hung_up`). If the host's line was already gone, a phone that joins again
+  may still take the table over.
 - **Handoff**: when the host has been silent for 20 s, the room picks the strongest phone that
   asked (same rule as `scripts/rnd_election.gd`), gives it the checkpoint and a new host key, and
   the old key stops working. The other seats are asked to say hello again to the new host.
 - **Limits**: 8 KB per seat message, 40-message burst then 4 a second per seat, 512 KB per host
-  message, idle rooms close after 30 min. Node copy: `RELAY_HANDOFF_S` (the bot uses 3 s),
+  message, rooms fall asleep after 30 min with no play. Node copy: `RELAY_HANDOFF_S` (the bot uses 3 s),
+  `RELAY_IDLE_S`,
   `RELAY_TABLES_PER_DAY`.
 - **Cost**: no AI call of its own; the cap is untouched. Cloudflare free plan (100,000 Durable Object
   requests and 13,000 GB-s a day; incoming WebSocket messages bill 20:1). Rooms do not use
   WebSocket hibernation yet: a room is billed for duration while phones are connected, which the
   free daily allowance covers at this game's size (estimate, not measured).
-- Tests: `node --test --test-reporter=tap server/relay.test.mjs` (26, two table runs through real sockets);
+- Tests: `node --test --test-reporter=tap server/relay.test.mjs` (28, two table runs through real sockets);
   `python3 server/mutation_check.py` now breaks the relay's guards too.

@@ -17,8 +17,9 @@ var _ws: WebSocketPeer
 var _url := ""
 var _was_open := false
 var _retry := 0.0
+const ASLEEP := "THE TABLE FELL ASLEEP\nJoin again when the host plays on."
+var direct := false                         # on the host's own Wi-Fi: this seat times the host's silence itself
 var _silent := 0.0                          # seconds since the host's last word on an open line
-var _beats := false                         # this host sends heartbeats, so silence means something
 var _lost_at := -1                          # msec when this seat last lost its host (line down, or the room said so)
 
 
@@ -49,6 +50,18 @@ func _dial() -> void:
 	_ws.connect_to_url(_url)
 
 
+## The line closed. A table that fell asleep (rnd_relay.gd: 30 minutes with no play) is not a lost
+## host: this seat stops knocking and never asks to take it over. Any other close: knock again.
+func hung_up(code: int) -> void:
+	if code == 4002:
+		refusal = ASLEEP
+		status = "refused"
+		_lost_at = -1
+		status_changed.emit()
+	elif _lost_at < 0:
+		_lost_at = Time.get_ticks_msec()
+
+
 ## Seconds this seat has been without its host (0 while the host answers).
 func host_gone_for() -> float:
 	return 0.0 if _lost_at < 0 else (Time.get_ticks_msec() - _lost_at) / 1000.0
@@ -58,8 +71,6 @@ func host_gone_for() -> float:
 func heard(msg: Dictionary) -> void:
 	var t := str(msg.get("t", ""))
 	_silent = 0.0
-	if t == "beat":
-		_beats = true
 	if t in ["host_away", "host_moved"]:                     # a remote seat: the room says the host is gone
 		if _lost_at < 0:
 			_lost_at = Time.get_ticks_msec()
@@ -71,10 +82,10 @@ func heard(msg: Dictionary) -> void:
 
 
 ## A frozen host phone (asleep, app in the background) keeps its line open and just stops talking.
-## A host at the same Wi-Fi sends a heartbeat (rnd_host.gd), so its silence is counted here; a far
-## seat is told by the room instead. A long frame counts little: it means THIS phone was asleep.
+## A host at the same Wi-Fi sends a heartbeat (rnd_host.gd), so its silence is counted here, from the
+## moment the line opens; a far seat is told by the room instead. A long frame counts little: it means THIS phone was asleep.
 func listen_for(dt: float) -> void:
-	if not _beats:
+	if not direct:
 		return
 	_silent += minf(dt, 0.5)
 	if _silent >= QUIET_AFTER and _lost_at < 0:
@@ -103,7 +114,6 @@ func _process(dt: float) -> void:
 			status = "online"
 			_lost_at = -1
 			_silent = 0.0
-			_beats = false
 			client.hello()                                         # with the seat key when we have one
 			status_changed.emit()
 		while _ws.get_available_packet_count() > 0:
@@ -112,8 +122,9 @@ func _process(dt: float) -> void:
 				heard(msg)
 		listen_for(dt)
 	elif st == WebSocketPeer.STATE_CLOSED and status != "refused":
-		if _lost_at < 0:
-			_lost_at = Time.get_ticks_msec()
+		hung_up(_ws.get_close_code())
+		if status == "refused":
+			return
 		if status != "reconnecting":
 			status = "reconnecting"
 			status_changed.emit()

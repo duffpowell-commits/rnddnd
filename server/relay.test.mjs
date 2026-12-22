@@ -124,7 +124,7 @@ test("idle rooms close after 30 minutes; the checkpoint is deleted 24 hours afte
   r.room.message(h, JSON.stringify({ t: "save", data: "x" }));
   r.at(LIMITS.idleMs + 1000);
   r.room.tick();
-  assert.equal(h.closed?.code, 4001, "idle: everyone is hung up");
+  assert.equal(h.closed?.code, 4002, "idle: everyone is hung up, and told the table is asleep, not over");
   assert.equal(r.room.checkpoint(), "x", "the save is kept for a while");
   r.at(LIMITS.saveKeepMs);
   r.room.tick();
@@ -259,7 +259,7 @@ test("a host with nothing to say keeps its table by its heartbeat, which writes 
     r.room.message(h, JSON.stringify({ t: "beat" }));
     r.room.tick();
   }
-  assert.equal(h.closed?.code, 4001, "a forgotten table still closes after 30 minutes with no play");
+  assert.equal(h.closed?.code, 4002, "a forgotten table still closes after 30 minutes with no play");
 });
 
 test("a host that was only quiet for a moment keeps the table", () => {
@@ -307,6 +307,49 @@ test("the room's own alarm clock notices a frozen host, also a second time (Clou
   const { c } = claim(r, "bbb", 9);
   due = r.room.tick();
   run(LIMITS.handoffMs);
+  assert.equal(c.got[0]?.t, "you_host");
+});
+
+test("a table that fell asleep stays asleep until its own host wakes it: no seat revives it, no phone takes it", () => {
+  const { r, h } = handoffRig();
+  const app = r.sock("app");
+  r.room.attach(app, { as: "seat" });
+  r.at(LIMITS.idleMs + 1000);
+  r.room.message(h, JSON.stringify({ t: "beat" }));             // the host phone is on, its table just isn't played
+  r.room.tick();
+  assert.equal(h.closed?.code, 4002);
+  assert.equal(app.closed?.code, 4002);
+  r.room.detach(h);
+  r.room.detach(app);
+  const sleptAt = r.room.meta.lastAt;
+  for (let i = 0; i < 40; i++) {                                 // a phone that keeps knocking for a minute
+    r.at(1500);
+    const again = r.room.attach(r.sock("again" + i), { as: "seat" });
+    assert.deepEqual([again.ok, again.code], [false, 4002]);
+    r.room.tick();
+  }
+  assert.equal(r.room.meta.lastAt, sleptAt, "knocking is not play");
+  const { c, res } = claim(r, "bbb", 9);
+  assert.deepEqual([res.ok, res.code], [false, 4002], "the host is still there, on its own phone: nobody takes the table");
+  r.at(LIMITS.handoffMs + LIMITS.claimWindowMs);
+  r.room.tick();
+  assert.equal(c.got.length, 0);
+  const woken = new Room({ store: r.store, rand, now: r.now, send: (s, t) => s.got.push(JSON.parse(t)), close: () => {} });
+  assert.equal(woken.attach(r.sock("x"), { as: "seat" }).code, 4002, "a server restart doesn't wake it either");
+  assert.equal(host(r).closed, null, "the same host, with its key, wakes it");
+  const back = r.sock("back");
+  assert.equal(r.room.attach(back, { as: "seat" }).ok, true);
+  assert.deepEqual(claim(r, "bbb", 9).c.got, [{ t: "host_here" }]);
+});
+
+test("a table whose host line was already gone can still be taken over later", () => {
+  const { r, h } = handoffRig();
+  r.room.detach(h);
+  r.at(LIMITS.idleMs + 1000);
+  r.room.tick();
+  const { c } = claim(r, "bbb", 9);
+  r.at(LIMITS.claimWindowMs);
+  r.room.tick();
   assert.equal(c.got[0]?.t, "you_host");
 });
 

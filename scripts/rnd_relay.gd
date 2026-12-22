@@ -29,7 +29,7 @@ var invites: bool:                    # the table's own switch, so its save and 
 	set(on): table.invites = on
 var beat_every := 3.0                 # seconds between "still here"s: the room counts a silent host as gone
 var _beat := 0.0
-var status := "off"                   # off, opening, online, reconnecting, not_host, failed
+var status := "off"                   # off, opening, online, reconnecting, asleep, not_host, failed
 var save_every := 0.5                 # seconds between checkpoints while the table moves
 var redial_after := 2.0
 var saves_sent := 0
@@ -70,10 +70,9 @@ static func seat_url(http_base: String, table_code: String) -> String:
 ## Open (code == "") or rejoin (code and key from a save or a takeover) the table's room.
 func start(server: String, t: RefCounted, h: Node, room_code := "", room_key := "", heir_key := "") -> void:
 	base = server.strip_edges().trim_suffix("/")
-	table = t
+	watch(t)
 	host = h
 	heir = heir_key
-	table.changed.connect(func(): _dirty = true)
 	if room_code != "":
 		code = room_code
 		key = room_key
@@ -117,6 +116,21 @@ func _dial() -> void:
 	_meta_sent = ""
 	if _ws.connect_to_url("%s/v1/table/%s?as=host&key=%s" % [ws_base(base), code, key]) != OK:
 		status = "reconnecting"
+
+
+## The table this room is for: its checkpoints go out when it changes, and a sleeping room is opened
+## again when somebody makes a move at it.
+func watch(t: RefCounted) -> void:
+	table = t
+	table.changed.connect(func(): _dirty = true)
+	table.acted.connect(_play_on)
+
+
+func _play_on() -> void:
+	if status == "asleep":
+		status = "reconnecting"
+		status_changed.emit()
+		_dial()
 
 
 func online() -> bool:
@@ -260,6 +274,11 @@ func _process(dt: float) -> void:
 		if _ws.get_close_code() == 4003:                     # another phone holds the table now
 			_ws = null
 			status = "not_host"
+			status_changed.emit()
+			return
+		if _ws.get_close_code() == 4002:                     # nobody played for 30 minutes: see _play_on
+			_ws = null
+			status = "asleep"
 			status_changed.emit()
 			return
 		if _ws.get_close_code() == 4004 or _ws.get_close_code() == 4001:

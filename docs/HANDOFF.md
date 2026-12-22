@@ -27,13 +27,18 @@ scope contract (Google Doc "rnddnd — Slice 2 Scope Contract", locked 10:36 AM 
 - Dec 22, PR #4 review fixes: (1) a FROZEN host phone (line open, nothing said) is replaced like a dead
   one: the host beats every 3 s to its room (`rnd_relay.gd`) and to Wi-Fi phones (`rnd_host.gd`), the room
   calls it away after 8 s (`relay.mjs` `quiet`) and hands over 20 s after its last word, hanging up on it
-  with 4003; if it speaks in time it keeps the table (`host_awake`). A phone that is only in the
+  with 4003 (Wi-Fi phones time the silence themselves from the moment their line opens, `rnd_guest.gd`
+  `direct`); if it speaks in time it keeps the table (`host_awake`). A phone that is only in the
   background counts as silent too. (2) The invite switch lives on the table (`rnd_table.gd` `invites`) and in its
-  checkpoint, so a closed table stays closed on the next host and after reopening a save; a NEW
+  checkpoint, so a closed table stays closed on the next host; a NEW
   table opens with invites on. (3) One question for both doors: `rnd_table.gd` `seat_by_key` (key AND
   role); `rnd_relay.gd` `admits` asks it. Also: the lobby redraws when a phone goes away or comes back
   (`game.gd` `_on_view`), and the Node server survives a phone vanishing mid-refusal. Autoplay: FROZEN HOST,
-  LOBBY PRESENCE, CLOSED TABLE HANDOFF; LOBBY FIT really scrolls to START; `RESOLUTION=540x1170`.
+  LOBBY PRESENCE, CLOSED TABLE HANDOFF, SLEEPING TABLE, TABLE WAKES; LOBBY FIT really scrolls to START; `RESOLUTION=540x1170`.
+- Dec 22, second review: a table nobody played for 30 minutes falls ASLEEP (close code 4002): seats stop
+  knocking and say so, no phone may take it over, and only its own host opens it again, by a move at its
+  table (`rnd_table.gd` `acted` -> `rnd_relay.gd` `_play_on`). The bot's second server sleeps after 4 s
+  (`RELAY_IDLE_S`). The local save still skips the lobby, so a host app restarted in the lobby starts over.
 - Not done / not checked: real phones; deploy (and then `rnddnd/dm_server_url` in project.godot,
   which also turns on the live DM); an Android link that opens the app (the link opens the browser
   build; app users type the code); rooms don't hibernate yet; a modified client could claim to be

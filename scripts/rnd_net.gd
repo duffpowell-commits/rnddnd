@@ -233,6 +233,8 @@ func _on_relay_status() -> void:
 			save.clear()
 		join_remote(code, my_role, who, base, tok)
 		return
+	if relay != null and relay.status == "asleep":
+		publish()                                                  # the lobby stops showing a code that lets nobody in
 	status_changed.emit()
 
 
@@ -312,7 +314,7 @@ func _checkpoint() -> void:
 
 ## Join a table as a guest. `session` lets this device find its old seat key (rejoin).
 func join(ip: String, port: int, role: String, player_name: String, session := "") -> void:
-	_join_url("ws://%s:%d" % [ip, port], role, player_name, Client.recall(session, role))
+	_join_url("ws://%s:%d" % [ip, port], role, player_name, Client.recall(session, role), true)
 
 
 ## Join a table from anywhere, through the server, by its 6-letter code (slice 2).
@@ -328,12 +330,13 @@ func join_remote(code: String, role: String, player_name: String, base := "", to
 		Client.remember("code:" + c, role, tok)
 
 
-func _join_url(url: String, role: String, player_name: String, token: String) -> void:
+func _join_url(url: String, role: String, player_name: String, token: String, direct := false) -> void:
 	stop()
 	mode = "guest"
 	my_role = role
 	guest = Guest.new()
 	guest.name = "TableGuest"
+	guest.direct = direct
 	add_child(guest)
 	client = guest.client
 	status = "connecting"
@@ -384,6 +387,8 @@ func _claim_tick() -> void:
 	if st == WebSocketPeer.STATE_CLOSED:
 		if _claim_ws.get_close_code() == 4003:                  # the room says this phone is no heir
 			_claim_done(false, 1e9)
+		elif _claim_ws.get_close_code() == 4002:                # asleep: its own host is still there
+			_claim_done(false, 60.0)
 		else:
 			_claim_done(false)
 

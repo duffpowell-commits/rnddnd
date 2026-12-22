@@ -26,6 +26,8 @@
 //   DM_API_KEY      a live provider's key. Read only by that provider. Never logged or returned.
 //   RELAY_HANDOFF_S seconds of host silence before another phone may take over (default 20, Duff's
 //                   lock). The CI autoplay bot sets it shorter so the run stays short.
+//   RELAY_IDLE_S    seconds with no play before a table falls asleep (default 1800); the bot's second
+//                   server sets 4
 //   RELAY_TABLES_PER_DAY  how many tables may open in a day (default 50)
 //
 // Remote play (slice 2, lib/relay.mjs): POST /v1/table opens a table room -> {code, host_key};
@@ -294,7 +296,7 @@ export function start(env = process.env) {
   const log = (what, extra = {}) => console.log(JSON.stringify({ at: new Date().toISOString(), what, ...extra }));
   const handoff = Number(env.RELAY_HANDOFF_S ?? 20);
   const relay = createRelay({ log, perDay: Number(env.RELAY_TABLES_PER_DAY ?? 50),
-    limits: { ...LIMITS, handoffMs: Number.isFinite(handoff) && handoff > 0 ? Math.round(handoff * 1000) : LIMITS.handoffMs } });
+    limits: { ...LIMITS, idleMs: Number(env.RELAY_IDLE_S) > 0 ? Math.round(Number(env.RELAY_IDLE_S) * 1000) : LIMITS.idleMs, handoffMs: Number.isFinite(handoff) && handoff > 0 ? Math.round(handoff * 1000) : LIMITS.handoffMs } });
   const server = http.createServer(createApp({ provider, ledger, tablePass: String(env.DM_TABLE_PASS ?? ""), log, relay }));
   server.on("upgrade", (req, socket) => relay.upgrade(req, socket));
   server.on("close", () => relay.stop());

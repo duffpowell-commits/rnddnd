@@ -26,6 +26,9 @@
 //                              (a close right behind a message can lose the message on some clients).
 //                              An answered claim that stays open is closed after 10 s.
 //
+// Close codes the phones act on: 4001 the session ended, 4002 the table is asleep (30 minutes with no
+// play: seats stop knocking, and only its own host wakes it), 4003 not the host (any more).
+//
 // Pure logic: no web plumbing, no timers. worker.mjs (Cloudflare) and dm_server.mjs (Node) wrap
 // it; tests drive it with fake sockets and a fake clock.
 
@@ -118,7 +121,7 @@ export class Room {
     if (this.meta && !this._expired()) return false;
     this._forget();
     const t = this.now();
-    this.meta = { code, hostKey, heir: "", open: true, phase: "lobby", lastAt: t, hostGoneAt: t, savedAt: 0 };
+    this.meta = { code, hostKey, heir: "", open: true, phase: "lobby", lastAt: t, hostGoneAt: t, savedAt: 0, asleep: false };
     this._save();
     return true;
   }
@@ -153,6 +156,8 @@ export class Room {
     if (!this.live()) return { ok: false, code: 4004, why: "no such table" };
     const t = this.now();
     const as = String(p.as ?? "");
+    // Its host may still be sitting at its phone: no seat's knock revives it, no phone takes it over.
+    if (this.meta.asleep && as !== "host") return { ok: false, code: 4002, why: "asleep" };
     if (as === "host") {
       if (!same(p.key, this.meta.hostKey)) return { ok: false, code: 4003, why: "not_host" };
       if (this.host) this._hangup(this.host, 4005, "replaced");            // the same phone redialed
@@ -161,6 +166,7 @@ export class Room {
       this.quiet = false;
       this.socks.set(sock, { kind: "host", at: t });
       this.meta.hostGoneAt = null;
+      this.meta.asleep = false;
       this.meta.lastAt = t;
       this._save();
       for (const [s, info] of this.socks) {                                  // seats that waited for a host
@@ -197,6 +203,8 @@ export class Room {
       const id = String(p.id ?? "").replace(/[^0-9a-z]/gi, "").slice(0, 24) || "x";
       const name = String(p.name ?? "").replace(/[^\p{L}\p{N} '\-]/gu, "").slice(0, 14);
       this.socks.set(sock, { kind: "claim", at: t, id, score, name });
+      this.meta.lastAt = t;                                                  // the table goes on: don't call it idle
+      this._save();
       return { ok: true };
     }
     return { ok: false, code: 4000, why: "as=host|seat|claim" };
@@ -317,7 +325,11 @@ export class Room {
       if (i.kind === "answered" && t - i.at >= this.L.answeredMs) this._hangup(s, 4000, "answered");
     }
     if (t - this.meta.lastAt > this.L.idleMs && this.socks.size > 0) {
-      for (const s of [...this.socks.keys()]) this._hangup(s, 4001, "idle");
+      // A host whose line is open is still there on its own phone: the table sleeps until that host
+      // plays on. A host already gone can still be replaced, by a phone whose player joins again.
+      if (this.host) this.meta.asleep = true;
+      this._save();
+      for (const s of [...this.socks.keys()]) this._hangup(s, 4002, "asleep");
     }
     if (this._hostHere() && t - this.heardAt >= this.quietMs) {
       this._hostGone(this.heardAt);

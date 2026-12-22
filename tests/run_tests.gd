@@ -1206,8 +1206,16 @@ func test_rnd_a_seat_notices_a_host_that_went_silent_with_the_line_open() -> voi
 	var g: Node = Guest.new()
 	for i in 200:
 		g.listen_for(0.1)
-	check(g.host_gone_for() == 0.0 and g._lost_at < 0, "a host that never sent a heartbeat is not judged by one")
+	check(g.host_gone_for() == 0.0 and g._lost_at < 0, "a far seat doesn't time its host: its room does")
+	# On the same Wi-Fi nobody else can tell it. A host may freeze before its first heartbeat, so the
+	# wait starts with the line, not with a heartbeat (second review of PR #4).
+	g.direct = true
+	g.heard({"t": "welcome", "seat": "s2", "token": "k", "role": "player", "session": ""})
+	for i in int(g.QUIET_AFTER / 0.1) + 2:
+		g.listen_for(0.1)
+	check(g._lost_at >= 0, "a host that froze before its first heartbeat counts as gone")
 	g.heard({"t": "beat"})
+	check(g._lost_at < 0, "until it speaks")
 	for i in int(g.QUIET_AFTER / 0.1) - 2:
 		g.listen_for(0.1)
 	check(g._lost_at < 0, "a short silence is nothing")
@@ -1227,6 +1235,33 @@ func test_rnd_a_seat_notices_a_host_that_went_silent_with_the_line_open() -> voi
 	g.heard({"t": "host_awake"})
 	check(g._lost_at < 0, "and hears when the quiet host woke up")
 	g.free()
+
+
+## Second review of PR #4: a table nobody played for 30 minutes is hung up on, but its host may
+## still be sitting there. The seats must stop knocking, and only a move at the host's table reopens it.
+func test_rnd_a_sleeping_table_waits_for_its_host_to_play_on() -> void:
+	var g: Node = Guest.new()
+	g.hung_up(1006)
+	check(g.status != "refused" and g._lost_at >= 0, "a line that just dropped keeps knocking")
+	g.hung_up(4002)
+	check(g.status == "refused" and g.refusal == g.ASLEEP and g._lost_at < 0, "a sleeping table: this seat stops knocking, says why, and never asks to take over")
+	g.free()
+	var rig := Rig.new(2108)
+	var a: RefCounted = rig.join("player", "A")
+	var b: RefCounted = rig.join("player", "B")
+	a.act({"t": "start"})
+	a.act({"t": "hand", "item": "blade"})
+	b.act({"t": "hand", "item": "torch"})
+	var relay: Node = Relay.new()
+	relay.watch(rig.table)
+	relay.status = "asleep"
+	rig.table.changed.emit()
+	check(relay.status == "asleep", "the table passing a turn by itself wakes nothing")
+	a.act({"t": "no-such-move"})
+	check(relay.status == "asleep", "nor does a refused move")
+	a.act({"t": "listen"})
+	check(relay.status == "reconnecting", "somebody plays on: the host asks for its room again")
+	relay.free()
 
 
 func test_rnd_only_app_players_and_the_dm_learn_the_heir_key() -> void:

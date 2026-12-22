@@ -1556,6 +1556,8 @@ func _remote_checks() -> void:
 	get_tree().reload_current_scene()
 	await _frames(10)
 
+	await _sleeping_table_checks()
+
 	# ---- 2. Someone else's phone hosts, this phone sits at it on the Wi-Fi, a friend far away
 	# joins through the server; then the host phone dies mid-session.
 	var first: Node = Host.new()
@@ -1676,6 +1678,67 @@ func _remote_checks() -> void:
 	net.beat_every = 3.0
 
 
+## Second review of PR #4 (Dec 22): nobody plays for a while, so the server hangs up on a table whose
+## host phone is still on. This phone, an app seat far away that could take tables over, must stop
+## knocking and leave the table alone; when the host plays on, it joins again and has its seat back.
+func _sleeping_table_checks() -> void:
+	var url := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--idle-test-url="):
+			url = a.trim_prefix("--idle-test-url=")
+	if url == "":
+		_check(false, "SLEEPING TABLE PASS (no --idle-test-url given: tools/autoplay.sh starts that server)")
+		return
+	var net: Node = get_node("/root/Net")
+	var save: Node = get_node("/root/Save")
+	var url_was: String = net.dm_url
+	net.dm_url = url
+	var first: Node = Host.new()
+	add_child(first)
+	first.lan_port = net.lan_port + 7                              # not on this phone's Wi-Fi
+	first.open(Table.open(20261225, {}, false), 8398, 8399)
+	var rel: Node = Relay.new()
+	rel.beat_every = net.beat_every
+	add_child(rel)
+	first.relay = rel
+	rel.opened.connect(func(c: String): first.table.remote = {"code": c, "heir": "autoplay-heir-3"})
+	rel.start(url, first.table, first, "", "", "autoplay-heir-3")
+	var pat: Node = _host_seat(first, "Pat")
+	await _until(func(): return rel.online(), 10.0)
+	var code: String = str(rel.code)
+	net.join_remote(code, "player", "Me")
+	get_tree().change_scene_to_file("res://scenes/game.tscn")
+	await _wait_scene("Game")
+	var game := get_tree().current_scene
+	var sat: bool = await _until(func(): return game.view.has("heir") and net.client.seat != "", 10.0)
+	var seat: String = str(net.client.seat)
+	var took_was: int = net.took_over
+	var slept: bool = await _until(func(): return rel.status == "asleep" and net.status == "refused", 20.0)
+	await _frames(6)
+	var told: bool = game.banner != null and "ASLEEP" in game.banner.text and _words_fit(game.banner)
+	await _shot("table_asleep")
+	# Longer than it takes to ask for a table and get it on this server (2 s + 3 s).
+	await get_tree().create_timer(8.0).timeout
+	_check(sat and slept and told and net.mode == "guest" and net.took_over == took_was and net._claim_ws == null and rel.status == "asleep" and first.table != null,
+		"SLEEPING TABLE PASS (nobody played, so the table fell asleep with its host still on; this far app phone says so, stopped knocking and did not take the table: \"%s\")" % game.banner.text.replace("\n", " "))
+	pat.client.act({"t": "tone", "tone": "grim"})
+	var woke: bool = await _until(func(): return rel.online(), 8.0)
+	net.join_remote(code, "player", "Me")
+	var back: bool = await _until(func(): return net.status == "online" and str(net.client.seat) == seat and int(first.table.seats[seat].peer) >= 0, 10.0)
+	_check(woke and back and first.table.seats.size() == 2, "TABLE WAKES PASS (the host played on and its room opened again; this phone joined by the same code and has its own seat back)")
+	pat.queue_free()
+	rel.stop()
+	rel.queue_free()
+	first.close()
+	first.queue_free()
+	net.dm_url = url_was
+	net.stop()
+	save.clear()
+	get_tree().change_scene_to_file("res://scenes/title.tscn")
+	await _wait_scene("Title")
+	await _frames(10)
+
+
 ## PR #4 review (Dec 22): the host phone FREEZES in the lobby (asleep, not dead: every line stays
 ## open, nobody hangs up) after its host closed remote invites. This phone still takes the table
 ## over, and the closed table stays closed: no stranger, and no known key in another role.
@@ -1695,6 +1758,8 @@ func _frozen_host_checks(url: String) -> void:
 	rel.start(url, first.table, first, "", "", "autoplay-heir-2")
 	var pat: Node = _host_seat(first, "Pat")
 	await _until(func(): return rel.online(), 10.0)
+	first.beat_every = 1000.0                                      # it will freeze before its first heartbeat to this phone
+	first._beat = 1000.0
 	var far: Node = _remote_guest(url, str(rel.code), "player", "Far")
 	await _click("PLAY WITH FRIENDS")
 	await _frames(5)
