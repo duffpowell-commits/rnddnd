@@ -68,7 +68,7 @@ static func make(h: Dictionary, holder: String, mine: bool, on_press: Callable) 
 
 ## Lay a tile out for a width: names shrink to stay on one line; a player's name too wide even then wraps and is
 ## never cut, and the tile grows as tall as its words need.
-static func fit(b: Button, w: float) -> void:
+static func fit(b: Button, w: float, picture := PICTURE) -> void:
 	var col := b.get_node_or_null("Col") as VBoxContainer
 	if col == null or w < 40.0:
 		return
@@ -79,7 +79,8 @@ static func fit(b: Button, w: float) -> void:
 	_one_line(col.get_node("Who"), UI.font_size(13 if taken else 15) + (0 if bool(b.get_meta("mine")) else 2), 11, inner - 2.0)
 	if taken:
 		_one_line(col.get_node("Holder"), UI.font_size(15) + 2, 13, inner - 2.0)
-	var need := PICTURE + float(col.get_theme_constant("separation")) * float(col.get_child_count() - 1)
+	(col.get_node("Picture") as Control).custom_minimum_size.y = picture
+	var need := picture + float(col.get_theme_constant("separation")) * float(col.get_child_count() - 1)
 	for l in _words(b):
 		var f := l.get_theme_font("font")
 		var s := l.get_theme_font_size("font_size")

@@ -266,6 +266,7 @@ jobs:
       - name: Check the APK can update itself
         run: |
           AAPT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt
+          AAPT=$AAPT python3 tools/check_orientation.py build/android/$APK webclient/index.html      # rnddnd: widescreen
           $AAPT dump badging build/android/$APK | grep -E "^package:"
           WANT=$(python3 tools/check_package.py | sed -n 's/^declared package: \([^ ]*\).*/\1/p')
           $AAPT dump badging build/android/$APK | grep -q "^package: name='$WANT'" || { echo "APK package is not $WANT"; exit 1; }

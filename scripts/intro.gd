@@ -23,7 +23,7 @@ func _ready() -> void:
 	add_child(bg)
 	text = UI.label("", 30)
 	text.set_anchors_preset(Control.PRESET_CENTER)
-	text.custom_minimum_size = Vector2(440, 0)
+	text.custom_minimum_size = Vector2(440 if not UI.is_wide(self) else 760, 0)
 	text.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	text.grow_vertical = Control.GROW_DIRECTION_BOTH
 	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -31,8 +31,8 @@ func _ready() -> void:
 	var skip := UI.button("SKIP", done)
 	skip.anchor_left = 1.0
 	skip.anchor_right = 1.0
-	skip.offset_left = -170
-	skip.offset_right = -24
+	skip.offset_left = -146 - UI.edge(self)
+	skip.offset_right = -UI.edge(self)
 	skip.offset_top = 28
 	skip.offset_bottom = 28 + UI.MIN_TOUCH
 	add_child(skip)

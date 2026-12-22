@@ -52,6 +52,10 @@ var hud: Control
 var banner: Label
 var order_label: Label                    # phones: the turn order on its own line under the top bar
 var _pause_btn: Button
+var held_wide := false                     # a phone (or a laptop) held sideways, not the TV: thumbs work the two lower corners
+var _edge := 24.0                          # how far in from the sides the controls sit (UI.edge: clear of the camera hole)
+var _top := 30.0
+var corners: Array[Control] = []           # the two thumb clusters of a sideways phone, left then right
 var say_label: Label
 var whisper_label: Label
 var dice_box: PanelContainer
@@ -195,6 +199,8 @@ func _on_view() -> void:
 			rv.mode = "top"
 	else:
 		rv.mode = "top"
+		if size.x > size.y and role() in ["player", "dm"] and phase in ["lobby", "opening"]:
+			rv.mode = "show"                                       # held sideways: the cards sit over the cellar itself
 	_layout("%s|%s|%s|%s|%s|%s" % [role(), phase, _settings.get_value("left_handed"), size.x > size.y, map_open,
 		("%d%s%s%s%d%s" % [view.get("seats", []).size(), view.get("persona", ""), view.get("live", false), view.get("tone", ""),
 			view.get("join", {}).hash(), str(_hero_classes()) + str(_net.relay != null and _net.relay.online())]) if phase == "lobby" else "0"])
@@ -219,26 +225,33 @@ func _layout(sig: String) -> void:
 	act_btn = null
 	end_btn = null
 	map_btn = null
+	corners = []
 	var left: bool = _settings.get_value("left_handed")
 	var wide := size.x > size.y
+	held_wide = wide and role() != "tv"
+	_edge = UI.edge(self) if held_wide else 24.0
+	_top = 14.0 if held_wide else 30.0
 	var pause_btn := UI.button("PAUSE", pause)
 	pause_btn.name = "Pause"
 	_pause_btn = pause_btn
 	_corner(pause_btn, left, 150)
 	var legend := ControlsLegend.make(["pause"])
 	legend.name = "Legend"
-	legend.top = 30 + UI.MIN_TOUCH + 12
+	legend.top = _top + UI.MIN_TOUCH + 12
 	hud.add_child(legend)
 	banner = UI.label("", 21, UI.ACCENT)
 	banner.anchor_right = 1.0
-	banner.offset_left = 190
-	banner.offset_right = -190
-	banner.offset_top = 30
-	banner.offset_bottom = 30 + UI.MIN_TOUCH
+	banner.offset_left = 166 + _edge
+	banner.offset_right = -166 - _edge
+	banner.offset_top = _top
+	banner.offset_bottom = _top + UI.MIN_TOUCH
 	banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if held_wide:                                                  # it stands on the room itself
+		banner.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
+		banner.add_theme_constant_override("outline_size", 9)
 	hud.add_child(banner)
-	if not wide:
+	if not wide or (held_wide and role() == "dm"):
 		# Dec 22 fix: the turn order used to wrap inside the banner and hide behind the story card.
 		# On a phone it gets its own line in the gap above that card, cut with "..." if it is long.
 		order_label = UI.label("", 16, UI.DIM)
@@ -249,15 +262,15 @@ func _layout(sig: String) -> void:
 		order_label.anchor_right = 1.0
 		order_label.offset_left = 24
 		order_label.offset_right = -24
-		order_label.offset_top = 30 + UI.MIN_TOUCH + 8
-		order_label.offset_bottom = 30 + UI.MIN_TOUCH + 44
+		order_label.offset_top = _top + UI.MIN_TOUCH + (8 if not wide else 0)
+		order_label.offset_bottom = _top + UI.MIN_TOUCH + (44 if not wide else 28)
 		order_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		order_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		order_label.visible = false
 		hud.add_child(order_label)
 	toast = UI.label("", 20, UI.key("warn"))
 	toast.anchor_right = 1.0
-	toast.offset_top = 30 + UI.MIN_TOUCH + 8
+	toast.offset_top = _top + UI.MIN_TOUCH + (8 if not held_wide else 76)
 	toast.offset_bottom = toast.offset_top + 40
 	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(toast)
@@ -329,7 +342,17 @@ func _layout(sig: String) -> void:
 	dice_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dcol.add_child(dice_label)
 	hud.add_child(dice_box)
-	if wide:                                                       # TV / laptop: top-left corner, off the map
+	if held_wide:                                                  # low in the middle, between the thumbs
+		var half := minf(290.0, size.x * 0.5 - _edge - CORNER_R - 12.0)
+		dice_box.anchor_left = 0.5
+		dice_box.anchor_right = 0.5
+		dice_box.anchor_top = 1.0
+		dice_box.anchor_bottom = 1.0
+		dice_box.offset_left = -half
+		dice_box.offset_right = half
+		dice_box.offset_bottom = -14
+		dice_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	elif wide:                                                     # the TV: top-left corner, off the map
 		dice_box.offset_left = 24
 		dice_box.offset_right = 24 + (640 if big else 500)
 		dice_box.offset_top = 130
@@ -368,7 +391,15 @@ func _layout(sig: String) -> void:
 	bottom.add_theme_constant_override("separation", 14 if solid else UI.GAP)
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	deck.add_child(bottom)
-	if wide:                                                       # TV / laptop: controls in a column on the right
+	if held_wide:                                                  # cards fill the width under the top bar
+		deck.anchor_top = 0.0
+		deck.offset_top = _top + UI.MIN_TOUCH + 8
+		deck.offset_left = _edge
+		deck.offset_right = -_edge
+		deck.offset_bottom = -14
+		ds.set_content_margin_all(0)
+		bottom.alignment = BoxContainer.ALIGNMENT_END
+	elif wide:                                                     # the TV: its one card in a column on the right
 		deck.anchor_left = 1.0
 		deck.offset_left = -584
 	if phase == "lobby":
@@ -383,8 +414,9 @@ func _layout(sig: String) -> void:
 	# Talk card sits above the bottom controls on phones, along the bottom on the TV.
 	talk.anchor_left = 0.5 if wide else 0.0
 	talk.anchor_right = 0.5 if wide else 1.0
-	talk.offset_left = -520 if wide else 24
-	talk.offset_right = 520 if wide else -24
+	var talk_w := 520.0 if not held_wide else minf(330.0, size.x * 0.5 - _edge)
+	talk.offset_left = -talk_w if wide else 24.0
+	talk.offset_right = talk_w if wide else -24.0
 	if phase == "lobby":
 		talk.visible = false
 	elif role() == "tv":
@@ -392,6 +424,10 @@ func _layout(sig: String) -> void:
 		talk.anchor_bottom = 1.0
 		talk.offset_bottom = -36
 		talk.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	elif held_wide:
+		talk.offset_top = _top + UI.MIN_TOUCH + (32 if role() == "dm" else 6)
+		talk.grow_vertical = Control.GROW_DIRECTION_END
+		talk.visible = phase != "opening"
 	else:
 		talk.offset_top = 30 + UI.MIN_TOUCH + 50
 		talk.grow_vertical = Control.GROW_DIRECTION_END
@@ -411,12 +447,33 @@ func _corner(b: Button, right: bool, w: int) -> void:
 	var h := int(b.custom_minimum_size.y)
 	b.anchor_left = 1.0 if right else 0.0
 	b.anchor_right = b.anchor_left
-	var x := -24 - w if right else 24
+	var x := -_edge - w if right else _edge
 	b.offset_left = x
 	b.offset_right = x + w
-	b.offset_top = 30
-	b.offset_bottom = 30 + h
+	b.offset_top = _top
+	b.offset_bottom = _top + h
 	hud.add_child(b)
+
+
+## A thumb's corner of a sideways phone: a stack of rows, the one you need most at the bottom.
+const CORNER_L := 264.0
+const CORNER_R := 284.0
+func _thumbs(at_right: bool, w: float) -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.name = "ThumbRight" if at_right else "ThumbLeft"
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 10)
+	v.anchor_left = 1.0 if at_right else 0.0
+	v.anchor_right = v.anchor_left
+	v.anchor_top = 1.0
+	v.anchor_bottom = 1.0
+	v.offset_left = -_edge - w if at_right else _edge
+	v.offset_right = v.offset_left + w
+	v.offset_bottom = -16
+	v.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	hud.add_child(v)
+	corners.append(v)
+	return v
 
 
 func _row(parent: Node) -> HBoxContainer:
@@ -468,12 +525,24 @@ func _code_col(node_name: String, text: String, words: String, px: int, font: in
 	var col := VBoxContainer.new()
 	col.name = node_name
 	col.custom_minimum_size.x = px
-	col.add_child(_qr(text, px))
+	var code := _qr(text, px)
+	code.mouse_filter = Control.MOUSE_FILTER_PASS                  # a tap shows it big enough to scan from across the table
+	code.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			_big_code(text, words))
+	col.add_child(code)
 	var l := UI.label(words, font)
 	l.custom_minimum_size.x = px
 	_fit_words(l, font + 2, px, 9999.0)                            # body text runs +2 (UI.label); big text shrinks, never splits a word
 	col.add_child(l)
 	return col
+
+
+func _big_code(text: String, words: String) -> void:
+	var box := UI.sheet(self)
+	box.add_child(UI.label(words.replace("\n", "  "), 20, UI.ACCENT))
+	box.add_child(_qr(text, int(minf(size.y - 250.0, 420.0))))
+	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box)))
 
 
 func _qr(text: String, px: int) -> TextureRect:
@@ -490,6 +559,9 @@ func _qr(text: String, px: int) -> TextureRect:
 # ---------------------------------------------------------------- lobby (the join screen)
 
 func _lobby(bottom: VBoxContainer) -> void:
+	if held_wide:
+		_lobby_wide(bottom)
+		return
 	# Dec 22 fix: a full lobby (three join codes, four players and a TV, big text) grew taller than
 	# the phone and covered PAUSE and the title. The card now sits in a box that stops below the top
 	# bar and scrolls when the card is taller than that.
@@ -501,6 +573,67 @@ func _lobby(bottom: VBoxContainer) -> void:
 	box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.get_parent().minimum_size_changed.connect(_fit_lobby.bind(scroll))
 	_fit_lobby.call_deferred(scroll)
+	_lobby_join(box)
+	_lobby_seats(box)
+	if role() == "player" and view.get("actors", {}).has(me()):
+		_hero_pick(box)
+	if role() == "tv":
+		box.add_child(UI.label("Waiting for the host to start.", 19, UI.DIM))
+		return
+	_lobby_dm(box)
+	_lobby_start(box)
+
+
+## Held sideways: the table on the left (codes, who's here, the robot DM), your hero on the right with START always in reach.
+## Each side scrolls on its own when it is too tall.
+func _lobby_wide(bottom: VBoxContainer) -> void:
+	bottom.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bottom.alignment = BoxContainer.ALIGNMENT_BEGIN
+	var cols := _row(bottom)
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 14)
+	var picks: bool = role() == "player" and view.get("actors", {}).has(me())
+	var sides: Array[VBoxContainer] = []
+	for i in 2:
+		var side := VBoxContainer.new()
+		side.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		side.add_theme_constant_override("separation", 10)
+		side.custom_minimum_size.x = _lobby_left() if i == 0 else 0.0
+		if i == 1:
+			_wide(side)
+		cols.add_child(side)
+		var scroll := ScrollContainer.new()
+		scroll.name = "LobbyScroll" if i == 0 else "HeroScroll"
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		side.add_child(scroll)
+		var box := _card(scroll)
+		box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sides.append(box)
+	if bool(_settings.get_value("left_handed")):
+		cols.move_child(cols.get_child(1), 0)
+	_lobby_join(sides[0])
+	_lobby_seats(sides[0])
+	if role() == "tv":
+		return
+	_lobby_dm(sides[0])
+	for b in sides[0].find_children("*", "Button", true, false):
+		(b as Button).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if picks:
+		_hero_pick(sides[1])
+	else:
+		sides[1].add_child(UI.label("THE DUNGEON MASTER" if role() == "dm" else "YOUR SEAT", 22, UI.ACCENT))
+		sides[1].add_child(UI.label("You run the cellar. The players pick their heroes on their own phones." if role() == "dm" else "Waiting for a seat.", 19))
+	_lobby_start(sides[1].get_parent().get_parent().get_parent())
+
+
+func _lobby_left() -> float:
+	var join: Dictionary = view.get("join", {})                    # codes to scan need the room
+	var codes := int(str(join.get("wifi", "")) != "") + int(str(join.get("url", "")) != "") + int(str(join.get("remote", "")) != "")
+	return floorf((size.x - 2.0 * _edge - 14.0) * (0.38 if codes < 2 else 0.45))
+
+
+func _lobby_join(box: VBoxContainer) -> void:
 	var hosting: bool = _net.mode == "host"
 	var join: Dictionary = view.get("join", {})
 	if bool(view.get("solo", false)):
@@ -514,11 +647,13 @@ func _lobby(bottom: VBoxContainer) -> void:
 		var remote := str(join.get("remote", ""))
 		var n_codes := int(wifi != "") + int(url != "") + int(remote != "")
 		var code_px := 250 if size.x > size.y else 200             # bigger on the TV: it is read from the sofa
+		if held_wide:
+			code_px = 170
 		var tiny := 17 if n_codes < 3 else 15
 		if n_codes > 1:
 			# Side by side, and every column fits inside the card on a phone (Dec 22 fix: with three
 			# codes the third ran off the right edge). 110 = the card's own margins and padding.
-			code_px = mini(code_px, int((size.x - 110.0 - UI.GAP * (n_codes - 1)) / n_codes))
+			code_px = mini(code_px, int(((size.x if not held_wide else _lobby_left() + 48.0) - 110.0 - UI.GAP * (n_codes - 1)) / n_codes))
 		if remote != "" and size.x <= size.y:
 			code_px = mini(code_px, 160)                           # the invite toggle needs the room on a phone
 		if wifi != "":
@@ -545,6 +680,9 @@ func _lobby(bottom: VBoxContainer) -> void:
 			box.add_child(UI.button("ADD THE WI-FI CODE", _wifi_sheet))
 		if hosting and wifi != "":
 			box.add_child(UI.button("CHANGE WI-FI CODE", _wifi_sheet))
+
+
+func _lobby_seats(box: VBoxContainer) -> void:
 	var names: PackedStringArray = []
 	for s in view.get("seats", []):
 		var tag := "TABLE SCREEN" if s.role == "tv" else ("DUNGEON MASTER" if s.role == "dm" else str(view.actors.get(str(s.actor), {}).get("cls", "hero")).to_upper())
@@ -552,11 +690,9 @@ func _lobby(bottom: VBoxContainer) -> void:
 	var who := UI.label("\n".join(names), 19)
 	who.name = "Seats"
 	box.add_child(who)
-	if role() == "player" and view.get("actors", {}).has(me()):
-		_hero_pick(box)
-	if role() == "tv":
-		box.add_child(UI.label("Waiting for the host to start.", 19, UI.DIM))
-		return
+
+
+func _lobby_dm(box: VBoxContainer) -> void:
 	if str(view.dm) == "robot":
 		var p := str(view.persona)
 		var order := ["torch", "enabler", "host"]
@@ -578,8 +714,12 @@ func _lobby(bottom: VBoxContainer) -> void:
 			var n := UI.label(note, 16, UI.key("warn"))
 			n.name = "AiBudget"
 			box.add_child(n)
+
+
+func _lobby_start(box: Container) -> void:
+	var hosting: bool = _net.mode == "host"
 	if hosting or role() == "dm" or bool(view.get("solo", false)):
-		var go := UI.lit(UI.button("START", func(): _net.client.act({"t": "start"}), 88))
+		var go := UI.lit(UI.button("START", func(): _net.client.act({"t": "start"}), 88 if not held_wide else 76))
 		go.name = "Start"
 		box.add_child(go)
 	else:
@@ -623,11 +763,11 @@ func _hero_pick(box: VBoxContainer) -> void:
 	grid.name = "HeroPick"
 	grid.alignment = FlowContainer.ALIGNMENT_CENTER
 	grid.resized.connect(func():
-		var w := floorf((grid.size.x - 16.0) / 3.0)
+		var w := floorf((grid.size.x - 16.0) / 3.0) if not held_wide else floorf((grid.size.x - 34.0) / 5.0)
 		for c: Control in grid.get_children():
 			if absf(c.custom_minimum_size.x - w) > 0.5:
 				c.custom_minimum_size.x = w
-				HeroTile.fit(c, w))
+				HeroTile.fit(c, w, HeroTile.PICTURE if not held_wide or int(_settings.get_value("text_size")) < 2 else 101.0))
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	for h in Rules.HEROES:
@@ -675,10 +815,21 @@ func _opening(bottom: VBoxContainer) -> void:
 		box.add_child(UI.label("The heroes check their pockets...", 24, UI.ACCENT))
 		return
 	var a: Dictionary = view.actors[me()]
-	box.add_child(UI.label("FOR YOUR EYES ONLY", 18, UI.key("info")))
+	var own := box                                                   # sideways: the secret on the left, the choice on the right
+	if held_wide:
+		var cols := _row(box)
+		cols.add_theme_constant_override("separation", 28)
+		own = VBoxContainer.new()
+		box = VBoxContainer.new()
+		for c: VBoxContainer in [own, box]:
+			c.alignment = BoxContainer.ALIGNMENT_CENTER
+			c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			c.add_theme_constant_override("separation", 10)
+			cols.add_child(_wide(c))
+	own.add_child(UI.label("FOR YOUR EYES ONLY", 18, UI.key("info")))
 	var secret := UI.label(str(a.get("secret", "")), 21)
 	secret.name = "Secret"
-	box.add_child(secret)
+	own.add_child(secret)
 	if str(a.hand) != "":
 		box.add_child(UI.label("In your hand: %s. Waiting for the others..." % Rules.HAND_NAMES[str(a.hand)], 19, UI.DIM))
 		return
@@ -689,12 +840,17 @@ func _opening(bottom: VBoxContainer) -> void:
 		var b := UI.button("%s\n%s" % [str(Rules.HAND_NAMES[item]).to_upper(), HAND_HINT[item]], func(): _net.client.act({"t": "hand", "item": item}), 96)
 		b.name = "Hand_" + item
 		b.add_theme_font_size_override("font_size", UI.font_size(19))
+		if held_wide:
+			UI.fit_button(b, 19, (size.x - 2.0 * _edge) * 0.25 - 40.0, 96.0)
 		rows[i / 2].add_child(_wide(b))
 
 
 # ---------------------------------------------------------------- player controls
 
 func _player_bar(bottom: VBoxContainer, left: bool) -> void:
+	if held_wide:
+		_player_corners(left)
+		return
 	var r1 := _row(bottom)
 	var turn_l := UI.button("<", func(): _face(-1), 88)
 	turn_l.name = "TurnLeft"
@@ -724,6 +880,63 @@ func _player_bar(bottom: VBoxContainer, left: bool) -> void:
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.add_theme_font_size_override("font_size", UI.font_size(20))
 		r2.add_child(_wide(b))
+
+
+## Held sideways: one thumb looks round and opens things, the other acts and ends the turn. Left-handed swaps them.
+func _player_corners(left: bool) -> void:
+	if map_open:
+		_map_corners(left)
+		return
+	var look := _thumbs(left, CORNER_L)
+	var top := _row(look)
+	var low := _row(look)
+	for r: HBoxContainer in [top, low]:
+		r.add_theme_constant_override("separation", 10)
+	var half := (CORNER_L - 10.0) * 0.5
+	map_btn = UI.button("EYES" if map_open else "MAP", func():
+		map_open = not map_open
+		_on_view())
+	map_btn.name = "Map"
+	var sheet_btn := UI.button("SHEET", _sheet)
+	sheet_btn.name = "Sheet"
+	for b: Button in [map_btn, sheet_btn]:
+		UI.fit_button(b, 20, half, UI.MIN_TOUCH)
+		top.add_child(_wide(b))
+	for d in [-1, 1]:
+		var b := UI.button("<" if d < 0 else ">", func(): _face(d), 96)
+		b.name = "TurnLeft" if d < 0 else "TurnRight"
+		low.add_child(_wide(b))
+	var do := _thumbs(not left, CORNER_R)
+	end_btn = UI.button("END TURN", func(): _net.client.act({"t": "end"}))
+	end_btn.name = "EndTurn"
+	UI.fit_button(end_btn, 20, CORNER_R, UI.MIN_TOUCH)
+	do.add_child(end_btn)
+	act_btn = UI.button("", _act, 96)
+	act_btn.name = "Act"
+	act_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	do.add_child(act_btn)
+
+
+## Over the map there is nothing to look round at: slimmer corners, so the map gets the width.
+func _map_corners(left: bool) -> void:
+	var look := _thumbs(left, 150.0)
+	map_btn = UI.button("EYES", func():
+		map_open = false
+		_on_view())
+	map_btn.name = "Map"
+	var sheet_btn := UI.button("SHEET", _sheet)
+	sheet_btn.name = "Sheet"
+	for b: Button in [sheet_btn, map_btn]:
+		UI.fit_button(b, 20, 150.0, UI.MIN_TOUCH)
+		look.add_child(b)
+	var do := _thumbs(not left, 200.0)
+	end_btn = UI.button("END TURN", func(): _net.client.act({"t": "end"}))
+	end_btn.name = "EndTurn"
+	UI.fit_button(end_btn, 20, 200.0, UI.MIN_TOUCH)
+	do.add_child(end_btn)
+	act_btn = UI.button("", _act, 96)
+	act_btn.name = "Act"
+	do.add_child(act_btn)
 
 
 func _face(turn: int) -> void:
@@ -805,13 +1018,22 @@ func tap(p: Vector2) -> void:
 # ---------------------------------------------------------------- dungeon master's phone
 
 func _dm_bar(bottom: VBoxContainer) -> void:
-	var r := _row(bottom)
+	var r := _row(bottom) if not held_wide else null
 	var w := UI.button("WHISPER", _dm_whisper, 88)
 	w.name = "Whisper"
 	var s := UI.button("SAY", _dm_say, 88)
 	s.name = "Say"
 	var t := UI.button("TOOLS", _dm_tools, 88)
 	t.name = "Tools"
+	if held_wide:
+		var left: bool = _settings.get_value("left_handed")
+		var talk_side := _thumbs(left, CORNER_L)
+		for b: Button in [s, w]:
+			UI.fit_button(b, 22, CORNER_L, 88)
+			talk_side.add_child(b)
+		UI.fit_button(t, 22, CORNER_R, 88)
+		_thumbs(not left, CORNER_R).add_child(t)
+		return
 	for b in [w, s, t]:
 		r.add_child(_wide(b))
 
@@ -964,6 +1186,8 @@ func _refresh() -> void:
 		elif c == "song":
 			label = "SING: +%d TO THE OTHERS" % int(view.get("cfg", {}).get("song_hit_bonus", 2))
 		act_btn.text = label
+		if held_wide:
+			UI.fit_button(act_btn, 22, CORNER_R if not map_open else 200.0, 96.0)
 		act_btn.disabled = c == ""
 		if (c != "") != bool(act_btn.get_meta("lit", false)):       # gold when there is something to do
 			act_btn.set_meta("lit", c != "")
@@ -990,6 +1214,7 @@ func _refresh() -> void:
 			whisper = ("Prompt: " if str(e.kind) == "hint" else "Whisper: ") + str(e.text)
 	if say_label != null:
 		say_label.text = said
+		say_label.visible = said != ""
 		whisper_label.text = whisper
 		whisper_label.visible = whisper != ""
 		say_label.get_parent().get_parent().visible = phase != "lobby" and (said != "" or whisper != "")
@@ -1108,13 +1333,19 @@ func _process(dt: float) -> void:
 			dice_box.offset_bottom = -(deck_h + 12.0)
 	rv.deck = deck_h / maxf(size.y, 1.0)
 	# On a phone the map fits between whatever is at the top (banner, the DM's words) and the deck.
-	if is_instance_valid(deck) and size.x <= size.y and not view.is_empty():
-		var top_cover := 30.0 + UI.MIN_TOUCH + 16.0
+	if is_instance_valid(deck) and (size.x <= size.y or held_wide) and not view.is_empty():
+		var top_cover := _top + UI.MIN_TOUCH + (16.0 if not held_wide else 4.0)
 		if say_label != null:
 			var talk := say_label.get_parent().get_parent() as Control
 			if talk.visible:
 				top_cover = talk.position.y + talk.size.y + 14.0
-		rv.inset = Rect2(0, top_cover, 0, deck.size.y + 14.0)
+		if not held_wide:
+			rv.inset = Rect2(0, top_cover, 0, deck.size.y + 14.0)
+		elif corners.size() == 2:                                  # the map sits between the thumbs
+			var a := 0 if corners[0].anchor_left == 0.0 else 1       # the one on the left
+			rv.inset = Rect2(corners[a].size.x + _edge + 10.0, top_cover, corners[1 - a].size.x + _edge + 10.0, 12.0)
+		else:
+			rv.inset = Rect2(0, top_cover, 0, 12.0)
 	var fp: bool = rv.mode == "fp"
 	var vmat := vignette.material as ShaderMaterial
 	vmat.set_shader_parameter("strength", 0.62 if fp else 0.0)

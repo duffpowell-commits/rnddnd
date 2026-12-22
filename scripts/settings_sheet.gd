@@ -12,7 +12,7 @@ static func open(parent: Node) -> VBoxContainer:
 	var box := UI.sheet(parent, 500)
 	box.add_child(UI.label("SETTINGS", 28, UI.ACCENT))
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 600)
+	scroll.custom_minimum_size = Vector2(0, 600 if not UI.is_wide(parent) else 290)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scroll)
 	var col := VBoxContainer.new()
@@ -51,6 +51,8 @@ static func open(parent: Node) -> VBoxContainer:
 	col.add_child(UI.button("CONTROLS", func(): open_controls(parent)))
 	col.add_child(UI.button("CREDITS", func(): _open_credits(parent)))
 	box.add_child(UI.button("DONE", func(): UI.close_sheet(box)))
+	if UI.is_wide(parent):
+		UI.two_up(col)
 	return box
 
 

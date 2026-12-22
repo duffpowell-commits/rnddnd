@@ -2015,3 +2015,52 @@ func test_rnd_a_hero_who_changes_class_changes_body() -> void:
 	check(str(rv._actors[me].cls) == "knight" and rv._actors[me].node != second, "and back again (knight, bard, knight)")
 	rv.queue_free()
 	await process_frame
+
+
+# ---------------------------------------------------------------- widescreen (Duff, Dec 22 2026: "This should be widescreen")
+
+func test_wide_the_game_is_told_to_stay_sideways() -> void:
+	check(int(ProjectSettings.get_setting("display/window/handheld/orientation")) == DisplayServer.SCREEN_SENSOR_LANDSCAPE,
+		"sideways either way up, by the phone's own sensor, whatever auto-rotate says")
+	var w := int(ProjectSettings.get_setting("display/window/size/viewport_width"))
+	var h := int(ProjectSettings.get_setting("display/window/size/viewport_height"))
+	check(w == 960 and h == 540, "the base canvas is wide (%dx%d)" % [w, h])
+
+
+## An iPhone's browser can't be told to turn, so the page turns the game. The preset must carry the script unchanged.
+func test_wide_an_upright_browser_gets_the_game_turned() -> void:
+	var cfg := ConfigFile.new()
+	check(cfg.load("res://export_presets.cfg") == OK, "export presets load")
+	var js := FileAccess.get_file_as_string("res://web/portrait_rotate.js")
+	check(js.length() > 2000, "the script is there")
+	for sec in cfg.get_sections():
+		if str(cfg.get_value(sec, "platform", "")) == "Web":
+			check(str(cfg.get_value(sec + ".options", "html/head_include", "")).contains(js), "the page carries web/portrait_rotate.js, unchanged")
+			check(int(cfg.get_value(sec + ".options", "html/canvas_resize_policy", -1)) == 2, "the canvas follows the window, whose sides the script swaps")
+
+
+## Pairs of buttons side by side, a slider kept with its name, nothing lost and nothing out of order.
+func test_wide_sheets_pair_up_their_buttons() -> void:
+	var box := VBoxContainer.new()
+	root.add_child(box)
+	box.add_child(UI.label("TITLE"))
+	var made: Array = []
+	for t in ["A", "B", "C"]:
+		made.append(UI.button(t))
+		box.add_child(made[-1])
+	box.add_child(UI.label("LOUDNESS"))
+	var s := HSlider.new()
+	box.add_child(s)
+	UI.two_up(box)
+	check(made[0].get_parent() == made[1].get_parent() and made[0].get_parent() != box, "A and B share a row")
+	check(made[2].get_parent() != box and s.get_parent().get_parent() == made[2].get_parent() and (s.get_parent().get_child(0) as Label).text == "LOUDNESS", "C sits beside the slider, and the slider keeps its name")
+	check(box.get_child_count() == 3 and box.get_child(1) == made[0].get_parent(), "the title, then two rows, in order (%d)" % box.get_child_count())
+	box.free()
+
+
+func test_wide_the_camera_hole_moves_both_ends_in() -> void:
+	UI.cutout = 57.0
+	check(UI.edge(root) == 63.0, "controls clear the hole at either end, however the phone was turned")
+	UI.cutout = 0.0
+	check(UI.edge(root) == 20.0, "and a screen without one keeps a thumb's margin")
+	UI.cutout = -1.0
