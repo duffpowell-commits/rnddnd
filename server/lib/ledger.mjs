@@ -3,8 +3,11 @@
 //
 // The rule (Duff, Dec 20 2026): hard cap $5 a month. `HARD_CAP_MICRO` is that number in code.
 // One exception, also his (Dec 21 2026, "Raise it until Dec 26", to use OpenAI promo credits that
-// end then): until PROMO_UNTIL the ceiling is PROMO_CAP_MICRO ($70, under the $74 grant). After
-// that moment it drops back to $5 by itself, with no deploy, for every month after.
+// end then): until PROMO_UNTIL the ceiling is PROMO_CAP_MICRO ($70, under the $74 grant), and only
+// while PROMO_PROVIDER ("openai") is the one narrating. Any other provider, or a ledger that was not
+// told which one it is counting for, stays at $5. After that moment OpenAI drops back to $5 too, by
+// itself, with no deploy, for every month after. The month's count is shared: money spent on OpenAI
+// still counts against the $5 after a switch.
 // A setting (DM_CAP_USD) can make the cap smaller than the ceiling. Nothing can make it bigger
 // without changing this file.
 //
@@ -26,11 +29,13 @@ import path from "node:path";
 
 export const HARD_CAP_MICRO = 5_000_000;
 export const PROMO_CAP_MICRO = 70_000_000;
+export const PROMO_PROVIDER = "openai";                  // the credits are OpenAI's: nobody else gets the $70
 export const PROMO_UNTIL = "2026-12-27T06:00:00.000Z";   // end of Dec 26 in Omaha (Central, UTC-6)
 
-/** The highest the cap may be at `date`: the promo ceiling until PROMO_UNTIL, then the hard $5. */
-export function ceilingAt(date) {
-  return date.getTime() < Date.parse(PROMO_UNTIL) ? PROMO_CAP_MICRO : HARD_CAP_MICRO;
+/** The highest the cap may be at `date` for `provider`: the promo ceiling for OpenAI until
+ *  PROMO_UNTIL, the hard $5 for everyone else and ever after. */
+export function ceilingAt(date, provider = "") {
+  return provider === PROMO_PROVIDER && date.getTime() < Date.parse(PROMO_UNTIL) ? PROMO_CAP_MICRO : HARD_CAP_MICRO;
 }
 
 export function monthKey(date) {
@@ -38,7 +43,7 @@ export function monthKey(date) {
 }
 
 /** The cap in micro-dollars for a requested dollar amount: never above the promo ceiling, never
- *  below 0. The ledger also holds it under ceilingAt(now), so after the promo it is $5 at most. */
+ *  below 0. The ledger also holds it under ceilingAt(now, provider), so without the promo it is $5 at most. */
 export function capFor(requestedUsd) {
   if (requestedUsd === undefined || requestedUsd === null || requestedUsd === "") return HARD_CAP_MICRO;
   const n = Number(requestedUsd);
@@ -53,12 +58,14 @@ export class Ledger {
    * @param {{read: () => (string|undefined), write: (text: string) => void}|null} [o.store]
    *        keeps the count somewhere other than a file (a Durable Object); wins over `file`
    * @param {number} o.capMicro   already clamped by capFor()
+   * @param {string} [o.provider] who is being paid (DM_PROVIDER); left out = no promo, $5 at most
    * @param {() => Date} [o.now]
    */
-  constructor({ file = null, store = null, capMicro = HARD_CAP_MICRO, now = () => new Date() } = {}) {
+  constructor({ file = null, store = null, capMicro = HARD_CAP_MICRO, provider = "", now = () => new Date() } = {}) {
     this.file = file;
     this.store = store;
-    this.requestedMicro = Math.max(0, Math.floor(capMicro));      // held under ceilingAt(now) on every read
+    this.requestedMicro = Math.max(0, Math.floor(capMicro));      // held under ceilingAt(now, provider) on every read
+    this.provider = String(provider ?? "");
     this.now = now;
     this.locked = "";
     this.month = monthKey(now());
@@ -102,12 +109,12 @@ export class Ledger {
     }
   }
 
-  /** Today's cap: what was asked for, held under today's ceiling. */
+  /** Today's cap: what was asked for, held under today's ceiling for this provider. */
   get capMicro() {
-    return Math.min(this.requestedMicro, ceilingAt(this.now()));
+    return Math.min(this.requestedMicro, ceilingAt(this.now(), this.provider));
   }
 
-    _held() {
+  _held() {
     let h = 0;
     for (const v of this.holds.values()) h += v;
     return h;

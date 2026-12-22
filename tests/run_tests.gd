@@ -992,6 +992,19 @@ func test_rnd_live_dm_lines_are_cleaned_on_the_phone() -> void:
 	check(R.clean("not a list", ctx, 2).is_empty() and R.clean([7, null, {"a": 1}], ctx, 2).is_empty(), "odd shapes are ignored")
 
 
+func test_rnd_a_name_only_excuses_its_own_digits() -> void:
+	# Vig's review of c9634a9: names were cut out of a line, letters inside other words included, before
+	# the tone and made-up-things checks. Same cases as the server's (server/line_cases.json).
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://server/line_cases.json"))
+	check(data.cases.size() >= 14, "the shared cases are there (%d)" % data.cases.size())
+	for c in data.cases:
+		var got: Array = Narrator.Remote.clean(c.text, {"who": c.who, "target": c.target, "dmg": int(c.dmg), "tone": c.tone}, 2)
+		check(got == c.keep, "%s: got %s" % [c.why, str(got)])
+	# A phone's name can hold anything a keyboard can type: it is matched as text, never as a pattern.
+	check(Narrator.Remote.clean(["Rolls 7.", "Bones."], {"who": ".*", "target": "(", "dmg": 4}, 2) == ["Bones."], "a name full of pattern signs excuses nothing")
+	check(Narrator.Remote.clean(["Al.3 (x) strikes for 4."], {"who": "Al.3 (x)", "dmg": 4}, 2) == ["Al.3 (x) strikes for 4."], "a name with signs in it still keeps its own digits")
+
+
 func test_rnd_live_dm_is_sent_the_beat_and_nothing_private() -> void:
 	var fake := FakeDM.new()
 	var rig := _live_rig(7, fake)
@@ -1110,7 +1123,7 @@ func test_rnd_made_up_monsters_and_loot_are_cut_on_the_phone() -> void:
 	check(R.clean(["A goblin laughs in the dark.", "The Skeleton turns."], ctx, 2) == ["The Skeleton turns."], "a creature that isn't in the room is cut")
 	check(R.clean(["Gold glints in the chest."], ctx, 2).is_empty() and R.clean(["A key hangs there."], ctx, 2).is_empty(), "loot that isn't there is cut")
 	check(R.clean(["Ann raises her shield.", "Rattling bones."], ctx, 2).size() == 2, "a hero's gear and whole words only (rattling is not rat)")
-	check(R.clean(["Wolf hits the Skeleton."], {"who": "Wolf", "target": "Skeleton", "dmg": 4}, 2).size() == 1, "a hero named like a monster is still the hero")
+	check(R.clean(["Wolf hits the Skeleton."], {"who": "Wolf", "target": "Skeleton", "dmg": 4}, 2).is_empty(), "a hero called Wolf gets the built-in line: the word can't be told from a wolf in the room")
 
 
 func test_rnd_anyone_can_pull_the_robot_dms_last_line() -> void:

@@ -65,11 +65,14 @@ test("the hard cap is five dollars and a setting can only lower it", () => {
 
 test("the Dec 26 promo: up to $70 until the end of Dec 26 Central, then $5 by itself", () => {
   let t = new Date(Date.UTC(2026, 11, 21, 15));
-  const l = new Ledger({ capMicro: capFor("70"), now: () => t });
+  const l = new Ledger({ capMicro: capFor("70"), provider: "openai", now: () => t });
   assert.equal(capFor("1e9"), PROMO_CAP_MICRO, "no setting goes past the promo ceiling");
   assert.equal(PROMO_CAP_MICRO, 70_000_000);
   assert.equal(PROMO_UNTIL, "2026-12-27T06:00:00.000Z");
   assert.equal(l.capMicro, 70_000_000);
+  for (const provider of ["claude", "mock", "mock-metered", "OpenAI", "", undefined, null]) {
+    assert.equal(new Ledger({ capMicro: capFor("70"), provider, now: () => t }).capMicro, 5_000_000, `"${provider}" gets no promo`);
+  }
   const tk = l.reserve(20_000_000);
   l.settle(tk, 20_000_000);
   assert.equal(l.status().remaining_usd, 50, "$20 spent of $70");
@@ -406,6 +409,18 @@ test("made-up things: a line naming a creature or loot that isn't in the room is
   assert.deepEqual(cleanLines("A key hangs on the wall.", facts), []);
   assert.deepEqual(cleanLines("Ann raises her shield.\nThe torch gutters.", facts), ["Ann raises her shield.", "The torch gutters."], "a hero's own gear is fine");
   assert.deepEqual(cleanLines("Rattling bones.", facts), ["Rattling bones."], "whole words only: rattling is not rat");
-  // A hero named like a monster is still that hero.
-  assert.deepEqual(cleanLines("Wolf hits the Skeleton.", { ...facts, who: "Wolf" }), ["Wolf hits the Skeleton."]);
+  // Vig's review of c9634a9: a name excuses its own digits, never a word. A hero called Wolf gets the
+  // built-in line instead, because "Wolf" in a line can't be told from a wolf in the room.
+  assert.deepEqual(cleanLines("Wolf hits the Skeleton.", { ...facts, who: "Wolf" }), []);
+});
+
+test("names: the shared cases (server/line_cases.json; the phone runs the same ones)", () => {
+  const { cases } = JSON.parse(fs.readFileSync(new URL("./line_cases.json", import.meta.url), "utf8"));
+  assert.ok(cases.length >= 14);
+  const wrong = [];
+  for (const c of cases) {
+    const got = cleanLines(c.text.join("\n"), { who: c.who, target: c.target, dmg: c.dmg, hands: [] }, 2, c.tone);
+    if (JSON.stringify(got) !== JSON.stringify(c.keep)) wrong.push(`${c.why}: got ${JSON.stringify(got)}`);
+  }
+  assert.deepEqual(wrong, []);
 });

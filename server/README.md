@@ -46,7 +46,8 @@ copy use `server/package.json` (the official Anthropic SDK and wrangler, version
   send a prompt. The prompt is built here, so this is not a free chat endpoint.
 - Names are cut to 20 plain characters on one line. Damage is a whole number.
 - The answer is at most 2 short lines (3 for the opening). A line with a number the rules did not
-  give is dropped: the model made it up.
+  give is dropped: the model made it up. Digits of any script count (９, ٩, ⑫, ½), and only the damage
+  written in plain digits is allowed.
 - `200 {lines}` or an error: `400` bad request, `401` wrong pass, `402` cap reached, `413` too big,
   `429` slow down, `502` provider failed. On anything but 200 the phone uses its built-in line and
   stops asking for a while (30 s after a failure, 10 min after `402`).
@@ -76,6 +77,10 @@ copy answers health with `ok: false` and the reason, and every narrate with `503
 - **Made-up things are cut**: a line that names a creature or loot the Cellar Door doesn't hold
   (goblins, rats, gold, keys, treasure...) is dropped (`NOT_IN_ROOM`, same list on both sides). A
   hero's own gear and plain scenery pass. The prompt also tells the model what the room holds.
+- **A name never hides a word.** Both word checks read the whole line. A name only excuses its own
+  digits ("Bo2"), and only as a whole name. So a hero called Wolf or Gold gets the
+  built-in line whenever the AI says that name. The server and the phone run the same cases
+  (`line_cases.json`).
 - **Skip button**: any player (their SHEET) or the DM (TOOLS) can pull the robot DM's last line.
   It leaves every screen, the table hears "A line was skipped." (not why), and the next 3 beats
   come from the built-in lines (Rules action `pull_line`, `AI_REST`). The TV can't pull.
@@ -84,7 +89,9 @@ copy answers health with `ok: false` and the reason, and every narrate with `503
 ## How the cap holds (`lib/ledger.mjs`)
 
 **Until the end of Dec 26, 2026 (Central): up to $70** (Duff, Dec 21: "Raise it until Dec 26", to use
-OpenAI promo credits that end then). `PROMO_CAP_MICRO` / `PROMO_UNTIL` in `lib/ledger.mjs`; at
+OpenAI promo credits that end then). **OpenAI only**: with `DM_PROVIDER = "claude"` (or anything
+else) the ceiling is $5 today too, whatever `DM_CAP_USD` says, and money already spent on OpenAI this
+month counts against it. `PROMO_CAP_MICRO` / `PROMO_UNTIL` / `PROMO_PROVIDER` in `lib/ledger.mjs`; at
 12:00 AM Dec 27 Central the ceiling drops back to $5 on its own. December's spend still counts, so
 after Dec 26 the AI rests until Jan 1 if more than $5 was spent; January is a normal $5 month.
 For this to reach $70, the OpenAI-side monthly budget has to allow it too.
@@ -144,8 +151,9 @@ Only Duff can make it spend (`.github/workflows/dm_compare.yml`, checked by
 `tools/test_dm_compare_gate.py`). Asking for a run (the label `run-dm-compare` on a PR, or Actions ->
 dm-compare -> Run workflow once on main) only starts a `gate` job with no keys. The paid job runs in
 the `dm-paid` environment, which GitHub holds until its required reviewer presses Approve; the gate
-stops the run if `dm-paid` is missing or has no required reviewer. One-time setup, phone browser:
-Settings -> Environments -> New environment `dm-paid` -> tick Required reviewers -> add yourself ->
+stops the run unless `dm-paid` exists and Duff (`duffpowell-commits`) is its one and only required
+reviewer: no second person, no team. One-time setup, phone browser: Settings -> Environments -> New
+environment `dm-paid` -> tick Required reviewers -> add yourself and nobody else ->
 Save protection rules. Then each run waits for your Approve (Actions -> the run -> Review
 deployments). The lines land on the run's summary page.
 

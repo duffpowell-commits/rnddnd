@@ -11,8 +11,8 @@ RL = "lib/relay.mjs"
 MUTS = [
  ("the hard cap is raised in code", L, "export const HARD_CAP_MICRO = 5_000_000;", "export const HARD_CAP_MICRO = 50_000_000;"),
  ("a setting can raise the cap", L, "  return Math.min(PROMO_CAP_MICRO, Math.floor(n * 1_000_000));", "  return Math.floor(n * 1_000_000);"),
- ("a ledger can be built above the cap", L, "    return Math.min(this.requestedMicro, ceilingAt(this.now()));", "    return Math.max(this.requestedMicro, ceilingAt(this.now()));"),
- ("the promo never ends", L, "    return Math.min(this.requestedMicro, ceilingAt(this.now()));", "    return this.requestedMicro;"),
+ ("a ledger can be built above the cap", L, "    return Math.min(this.requestedMicro, ceilingAt(this.now(), this.provider));", "    return Math.max(this.requestedMicro, ceilingAt(this.now(), this.provider));"),
+ ("the promo never ends", L, "    return Math.min(this.requestedMicro, ceilingAt(this.now(), this.provider));", "    return this.requestedMicro;"),
  ("the promo ceiling is raised", L, "export const PROMO_CAP_MICRO = 70_000_000;", "export const PROMO_CAP_MICRO = 700_000_000;"),
  ("the promo runs a day longer", L, 'export const PROMO_UNTIL = "2026-12-27T06:00:00.000Z";', 'export const PROMO_UNTIL = "2026-12-28T06:00:00.000Z";'),
  ("an unreadable cap setting means no cap change", L, "  if (!Number.isFinite(n) || n < 0) return 0;", "  if (!Number.isFinite(n) || n < 0) return HARD_CAP_MICRO;"),
@@ -34,7 +34,7 @@ MUTS = [
  ("any beat name is accepted", P, '  if (!BEATS.has(beat)) return { ok: false, why: "unknown beat" };', ""),
  ("a table id is not required", P, '  if (table === "") return { ok: false, why: "table is required" };', ""),
  ("names go into the prompt uncut", P, '  const s = String(v ?? "").replace(/[^\\p{L}\\p{N} \'\\-]/gu, "").replace(/\\s+/g, " ").trim().slice(0, NAME_CHARS);', '  const s = String(v ?? "");'),
- ("made-up numbers are kept", P, "    if (numbers.some((n) => Number(n) !== facts.dmg || facts.dmg === 0)) continue;", ""),
+ ("made-up numbers are kept", P, "    if (numbers.some((n) => n !== String(facts.dmg) || facts.dmg === 0)) continue;", ""),
  ("answers are not cut to two lines", P, "    if (out.length >= maxLines) break;", ""),
  ("long lines are not cut", P, "    out.push(line.slice(0, MAX_CHARS));", "    out.push(line);"),
  ("the opening gets two lines, not three", P, '  const lines = req.beat === "opening" ? 3 : MAX_LINES;', "  const lines = MAX_LINES;"),
@@ -58,8 +58,8 @@ MUTS = [
  ("ChatGPT reasons on every model", V, "            reasoning_effort: m.effort,", '            reasoning_effort: "medium",'),
  ("a ChatGPT refusal's text is passed on", V, '        text: msg.refusal ? "" : String(msg.content ?? ""),', '        text: String(msg.content ?? ""),'),
  ("a ChatGPT error answer counts as a good one", V, "      if (!res.ok || j === null) throw new Error", "      if (j === null) throw new Error"),
- ("made-up monsters and loot are kept", P, "    if (NOT_IN_ROOM.test(bare) || banned.test(bare)) continue;", "    if (banned.test(bare)) continue;"),
- ("the tone's banned words are kept", P, "    if (NOT_IN_ROOM.test(bare) || banned.test(bare)) continue;", "    if (NOT_IN_ROOM.test(bare)) continue;"),
+ ("made-up monsters and loot are kept", P, "    if (NOT_IN_ROOM.test(line) || banned.test(line)) continue;", "    if (banned.test(line)) continue;"),
+ ("the tone's banned words are kept", P, "    if (NOT_IN_ROOM.test(line) || banned.test(line)) continue;", "    if (NOT_IN_ROOM.test(line)) continue;"),
  ("the tone never reaches the prompt", P, "    TONES[req.tone ?? DEFAULT_TONE],", ""),
  ("any tone name is accepted", P, '  const tone = Object.hasOwn(TONES, String(body.tone ?? "")) ? String(body.tone) : DEFAULT_TONE;', '  const tone = String(body.tone ?? DEFAULT_TONE);'),
  ("Family lets blood through", P, "  family: /\\b(blood\\w*|", "  family: /\\b("),
@@ -101,12 +101,29 @@ MUTS = [
  ("tables a day are not capped", RL, "    if (d.n >= this.perDay) return false;", ""),
  ("an open code can be taken over by init", RL, "    if (this.meta && !this._expired()) return false;", ""),
  ("a dial that breaks off crashes the server", S, '      socket.on("error", () => {});', ""),
+ # Vig's review of c9634a9 (Dec 22): who gets the promo, and what a name may excuse
+ ("every provider gets the $70 promo", L, "  return provider === PROMO_PROVIDER && date", "  return date"),
+ ("a ledger told nothing gets the promo", L, "  return provider === PROMO_PROVIDER && date", '  return (provider === PROMO_PROVIDER || provider === "") && date'),
+ ("the Worker never says who it pays", W, ", provider: env.DM_PROVIDER });", " });"),
+ ("the Worker always claims OpenAI", W, ", provider: env.DM_PROVIDER });", ', provider: "openai" });'),
+ ("the Node server never says who it pays", S, ", provider: provider.name });", " });"),
+ ("an OpenAI ledger may pay Claude", S, '  if (ledger.provider !== "" && ledger.provider !== provider.name) throw', "  if (false) throw"),
+ ("a name hides a made-up thing", P, "NOT_IN_ROOM.test(line) ||", "NOT_IN_ROOM.test(withoutNames(line, [facts.who, facts.target])) ||"),
+ ("a name hides a word the tone rules out", P, "|| banned.test(line)) continue;", "|| banned.test(withoutNames(line, [facts.who, facts.target]))) continue;"),
+ ("part of a word counts as a name (before)", P, "(?<![\\\\p{L}\\\\p{M}\\\\p{N}_])(?:", "(?:"),
+ ("part of a word counts as a name (after)", P, ')(?![\\\\p{L}\\\\p{M}\\\\p{N}_])`, "gu")', ')`, "gu")'),
+ ("a name of digits excuses any number", P, "names.filter((n) => /\\p{L}/u.test(n))", "names.filter((n) => n)"),
+ ("a short name breaks up a longer one", P, ".sort((a, b) => b.length - a.length)", ".sort((a, b) => a.length - b.length)"),
+ # Vig's review of c5c9544 (Dec 22): numbers in other scripts
+ ("only plain digits count as numbers", P, "match(/\\p{N}+/gu)", "match(/\\d+/g)"),
+ ("only decimal digits count as numbers", P, "match(/\\p{N}+/gu)", "match(/\\p{Nd}+/gu)"),
+ ("a number is compared after rounding", P, "n !== String(facts.dmg)", "Number(n) !== facts.dmg && Number(n) < 1e6"),
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]
 def run():
     try:
         # TAP on every node version: newer ones default to another report this parser cannot read.
-        out = subprocess.run(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs"), os.path.join(R, "relay.test.mjs")], capture_output=True, text=True, timeout=120).stdout
+        out = subprocess.run(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs"), os.path.join(R, "relay.test.mjs"), os.path.join(R, "cap_provider.test.mjs")], capture_output=True, text=True, timeout=120).stdout
     except subprocess.TimeoutExpired:
         return ["(test run hung: counts as red)"]
     fails = [l[len("not ok "):].strip() for l in out.splitlines() if l.startswith("not ok ")]

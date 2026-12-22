@@ -20,7 +20,8 @@
 //   DM_PROVIDER     default "mock" (spends nothing); "claude" narrates on Claude (paid, needs the two below)
 //   DM_MODEL        claude-opus-5-5 (default), claude-sonnet-5-5 or claude-haiku-5-5 (lib/providers.mjs)
 //   DM_SPEND_OK     must be "duff-approved-spend" before a paid provider starts
-//   DM_CAP_USD      monthly cap; can only LOWER the hard $5 in lib/ledger.mjs
+//   DM_CAP_USD      monthly cap; can only LOWER the ceiling in lib/ledger.mjs: $5 (OpenAI alone: $70
+//                   until the end of Dec 26 2026 Central)
 //   DM_LEDGER       file that keeps the month's count; default ./dm_ledger.json
 //   DM_TABLE_PASS   optional shared word the host phone must send (header x-table-pass)
 //   DM_API_KEY      a live provider's key. Read only by that provider. Never logged or returned.
@@ -83,6 +84,8 @@ function samePass(a, b) {
  * hand it a fake provider with a price and a clock, and nothing real is ever called.
  */
 export function createCore({ provider, ledger, tablePass = "", tableLimit = new Limiter(40, 20), globalLimit = new Limiter(240, 60), log = () => {} }) {
+  // A ledger counting for one provider must never pay another: the $70 promo is OpenAI's alone.
+  if (ledger.provider !== "" && ledger.provider !== provider.name) throw new Error(`the ledger counts for "${ledger.provider}", not "${provider.name}"`);
   const maxTokens = provider.max_tokens ?? MAX_TOKENS;
   // What a typical call holds, for "capped": the month is used up when one more can't fit.
   const sample = buildPrompt({ beat: "pc_hit", persona: "enabler", facts: { who: "Skeleton Warrior", target: "Skeleton Warrior", dmg: 12, hands: [] } });
@@ -292,7 +295,7 @@ function withTimeout(promise, ms) {
 /** Start from settings. Returns the http.Server (tests close it). */
 export function start(env = process.env) {
   const provider = load(env);
-  const ledger = new Ledger({ file: env.DM_LEDGER ?? "dm_ledger.json", capMicro: capFor(env.DM_CAP_USD) });
+  const ledger = new Ledger({ file: env.DM_LEDGER ?? "dm_ledger.json", capMicro: capFor(env.DM_CAP_USD), provider: provider.name });
   const log = (what, extra = {}) => console.log(JSON.stringify({ at: new Date().toISOString(), what, ...extra }));
   const handoff = Number(env.RELAY_HANDOFF_S ?? 20);
   const relay = createRelay({ log, perDay: Number(env.RELAY_TABLES_PER_DAY ?? 50),
