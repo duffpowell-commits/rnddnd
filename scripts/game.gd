@@ -49,6 +49,7 @@ var field: Control
 var hud: Control
 var banner: Label
 var order_label: Label                    # phones: the turn order on its own line under the top bar
+var _pause_btn: Button
 var say_label: Label
 var whisper_label: Label
 var dice_box: PanelContainer
@@ -220,6 +221,7 @@ func _layout(sig: String) -> void:
 	var wide := size.x > size.y
 	var pause_btn := UI.button("PAUSE", pause)
 	pause_btn.name = "Pause"
+	_pause_btn = pause_btn
 	_corner(pause_btn, left, 150)
 	var legend := ControlsLegend.make(["pause"])
 	legend.name = "Legend"
@@ -441,12 +443,12 @@ func _card(parent: Node) -> VBoxContainer:
 
 ## Shrink a heading until its longest word fits its box (a word never splits mid-word) and all
 ## its lines fit the box's height.
-func _fit_words(l: Label, base: int) -> void:
+func _fit_words(l: Label, base: int, box_w := -1.0, box_h := -1.0) -> void:
 	var f: Font = l.get_theme_font("font")
-	var width := l.size.x if l.size.x > 0.0 else size.x - 380.0
+	var width := box_w if box_w > 0.0 else (l.size.x if l.size.x > 0.0 else size.x - 380.0)
 	var fs := UI.font_size(base)
 	var low := UI.font_size(12)
-	var height := l.size.y if l.size.y > 0.0 else float(UI.MIN_TOUCH)
+	var height := box_h if box_h > 0.0 else (l.size.y if l.size.y > 0.0 else float(UI.MIN_TOUCH))
 	while fs > low:
 		var ok := f.get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_CENTER, width, fs).y <= height + 1.0
 		for w in l.text.replace("\n", " ").split(" ", false):
@@ -467,6 +469,7 @@ func _code_col(node_name: String, text: String, words: String, px: int, font: in
 	col.add_child(_qr(text, px))
 	var l := UI.label(words, font)
 	l.custom_minimum_size.x = px
+	_fit_words(l, font, px, 9999.0)                                # big text: shrink, never split a word
 	col.add_child(l)
 	return col
 
@@ -485,7 +488,17 @@ func _qr(text: String, px: int) -> TextureRect:
 # ---------------------------------------------------------------- lobby (the join screen)
 
 func _lobby(bottom: VBoxContainer) -> void:
-	var box := _card(bottom)
+	# Dec 22 fix: a full lobby (three join codes, four players and a TV, big text) grew taller than
+	# the phone and covered PAUSE and the title. The card now sits in a box that stops below the top
+	# bar and scrolls when the card is taller than that.
+	var scroll := ScrollContainer.new()
+	scroll.name = "LobbyScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bottom.add_child(scroll)
+	var box := _card(scroll)
+	box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.get_parent().minimum_size_changed.connect(_fit_lobby.bind(scroll))
+	_fit_lobby.call_deferred(scroll)
 	var hosting: bool = _net.mode == "host"
 	var join: Dictionary = view.get("join", {})
 	if bool(view.get("solo", false)):
@@ -517,7 +530,6 @@ func _lobby(bottom: VBoxContainer) -> void:
 				# One tap off (Duff's lock). Seats already at the table keep their seats.
 				var off := UI.button("TURN OFF", func(): _net.set_invites(false))
 				off.name = "Invites"
-				off.clip_text = true
 				off.add_theme_font_size_override("font_size", UI.font_size(15))
 				r.add_child(off)
 		elif hosting and _net.relay != null and _net.relay.online():
@@ -568,6 +580,26 @@ func _lobby(bottom: VBoxContainer) -> void:
 		box.add_child(go)
 	else:
 		box.add_child(UI.label("You're in. Waiting for the host to start.", 19, UI.DIM))
+
+
+## Size the lobby's scroll box to its card, but never taller than the room under the top bar. Long
+## button words wrap instead of widening the card past the screen.
+func _fit_lobby(scroll: ScrollContainer) -> void:
+	if not is_instance_valid(scroll) or scroll.get_child_count() == 0:
+		return
+	var card: Control = scroll.get_child(0)
+	for b in card.find_children("*", "Button", true, false):
+		if b.autowrap_mode == TextServer.AUTOWRAP_OFF and not b.clip_text:
+			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var top := 30.0 + UI.MIN_TOUCH                                   # the top bar: PAUSE and the title
+	if is_instance_valid(_pause_btn):
+		top = maxf(top, _pause_btn.get_global_rect().end.y)
+	if is_instance_valid(banner):
+		top = maxf(top, banner.get_global_rect().end.y)
+	var room := size.y - top - 12.0 - 40.0                           # 40: the deck's bottom margin
+	var want := minf(card.get_combined_minimum_size().y, room)
+	if absf(scroll.custom_minimum_size.y - want) > 0.5:
+		scroll.custom_minimum_size.y = want
 
 
 func _wifi_sheet() -> void:

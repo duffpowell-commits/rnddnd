@@ -20,6 +20,10 @@ scope contract (Google Doc "rnddnd — Slice 2 Scope Contract", locked 10:36 AM 
   (`_code_col`, toggle reads TURN OFF). Phone banner: turn order on its own line (`order_label`),
   `_fit_words` shrinks a heading so no word splits. Autoplay: DM FIGHT LAYOUT, LOBBY FIT (3 codes via
   `Net.lan_ip_override`, a bot-only stand-in address), RECONNECT BANNER, AWAY TURN.
+- Dec 22, second pass: the lobby card sits in `LobbyScroll` (game.gd `_fit_lobby`): never taller than
+  the room under PAUSE and the title, scrolls to START when the card is taller; lobby buttons wrap;
+  join-code labels shrink instead of splitting a word. Autoplay LOBBY FIT fills the table (4 players +
+  TV, 3 codes) and checks NORMAL/HUGE/SMALL/LARGE text for top-bar overlap, sides, split words and START.
 - Not done / not checked: real phones; deploy (and then `rnddnd/dm_server_url` in project.godot,
   which also turns on the live DM); an Android link that opens the app (the link opens the browser
   build; app users type the code); rooms don't hibernate yet; a modified client could claim to be

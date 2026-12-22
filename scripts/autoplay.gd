@@ -1480,16 +1480,42 @@ func _remote_checks() -> void:
 	_check(up and code.length() == 6 and game.find_child("RemoteCode", true, false) != null and _find("TURN OFF") != null,
 		"REMOTE INVITE PASS (the host opened a table room on the server; the lobby shows the from-anywhere code %s)" % code.to_upper())
 	_shot("remote_lobby")
+
+	var far: Node = _remote_guest(url, code, "player", "Far")
+	var sat: bool = await _until(func(): return far.client.seat != "" and game.view.get("seats", []).size() == 2, 10.0)
+	_check(sat and net.relay.remote_seats() == 1, "REMOTE JOIN PASS (a phone with no Wi-Fi to the host sat down through the server)")
+	# A full lobby (Dec 22 fix): all three join codes, four players and a table screen, at every text
+	# size. Nothing may cover the top bar (PAUSE + title), run off the sides, or push START out of reach.
+	var extra: Array = [_remote_guest(url, code, "player", "Cy"), _remote_guest(url, code, "player", "Di"), _remote_guest(url, code, "tv", "")]
+	await _until(func(): return game.view.get("seats", []).size() == 5, 10.0)
+	await _frames(10)
+	var st: Node = get_node("/root/Settings")
+	var size_was: int = int(st.get_value("text_size"))
+	var fits: PackedStringArray = []
+	var all_fit := true
+	for ts in [1, 3, 0, 2]:                                        # NORMAL, HUGE, SMALL, LARGE
+		st.set_value("text_size", ts)
+		await _frames(12)
+		var why := _lobby_fit(game)
+		fits.append("%s %s" % [st.TEXT_NAMES[ts], "ok" if why == "" else why])
+		all_fit = all_fit and why == ""
+		if ts == 1:
+			await _shot("remote_lobby_full")
+		elif ts == 3:
+			await _shot("remote_lobby_full_huge")
+	st.set_value("text_size", size_was)
+	await _frames(10)
 	var codes_n := 0
 	for n in ["WifiCode", "TableCode", "RemoteCode"]:
 		if game.find_child(n, true, false) != null:
 			codes_n += 1
 	net.lan_ip_override = ""
-	_check(codes_n == 3 and _inside(game.find_child("RemoteCode", true, false).get_parent().get_parent()),
-		"LOBBY FIT PASS (the host lobby with %d join codes stays on the phone screen)" % codes_n)
-	var far: Node = _remote_guest(url, code, "player", "Far")
-	var sat: bool = await _until(func(): return far.client.seat != "" and game.view.get("seats", []).size() == 2, 10.0)
-	_check(sat and net.relay.remote_seats() == 1, "REMOTE JOIN PASS (a phone with no Wi-Fi to the host sat down through the server)")
+	_check(codes_n == 3 and game.view.get("seats", []).size() == 5 and all_fit,
+		"LOBBY FIT PASS (host lobby, %d join codes, 4 players + TV, %.0fx%.0f: %s)" % [codes_n, game.size.x, game.size.y, ", ".join(fits)])
+	for g in extra:
+		g.stop()
+		g.queue_free()
+	await _until(func(): return game.view.get("seats", []).size() == 2, 10.0)
 	await _click("TURN OFF")
 	await _frames(5)
 	var late: Node = _remote_guest(url, code, "player", "Late")
@@ -1642,6 +1668,47 @@ func _remote_checks() -> void:
 	save.clear()
 	get_tree().reload_current_scene()
 	await _frames(10)
+
+
+## Why the lobby doesn't fit the screen, or "" when it does: the join card stays below the top bar
+## (PAUSE fully visible and tappable, the title clear), inside the sides, and START is on screen or
+## inside a scroll box that can reach it.
+func _lobby_fit(game: Node) -> String:
+	var pause := _find("PAUSE")
+	var start := _find("START")
+	if pause == null or start == null:
+		return "no lobby"
+	var card: Control = null                                       # the join card: nearest panel above START
+	var scroll: ScrollContainer = null
+	var n: Node = start.get_parent()
+	while n != null and n != game:
+		if card == null and n is PanelContainer:
+			card = n
+		if n is ScrollContainer:
+			scroll = n
+			break
+		n = n.get_parent()
+	if card == null:
+		return "no lobby"
+	var view := game.get_viewport().get_visible_rect().size
+	var top: float = maxf(pause.get_global_rect().end.y, game.banner.get_global_rect().end.y)
+	var shown := scroll.get_global_rect() if scroll != null else card.get_global_rect()
+	if shown.position.y < top - 1.0:
+		return "covers the top bar by %d px" % int(top - shown.position.y)
+	if not _inside(card):
+		return "runs off the side"
+	for l in card.find_children("*", "Label", true, false):
+		if l.visible and l.autowrap_mode != TextServer.AUTOWRAP_OFF and l.text != "" and not _words_fit(l):
+			return "splits a word (%s)" % l.text.replace("\n", " ").left(24)
+	if shown.end.y > view.y + 1.0:
+		return "runs off the bottom"
+	var sr := start.get_global_rect()
+	var reachable := sr.position.y >= shown.position.y - 1.0 and sr.end.y <= shown.end.y + 1.0
+	if not reachable and scroll != null and scroll.get_v_scroll_bar().max_value > scroll.size.y:
+		reachable = true                                           # below the fold, but the box scrolls to it
+	if not reachable:
+		return "START off screen"
+	return ""
 
 
 ## Every word of a label fits its width (a word wider than the box is cut mid-word).
