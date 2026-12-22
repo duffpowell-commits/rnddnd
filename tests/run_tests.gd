@@ -1874,6 +1874,25 @@ func test_hero_tiles_say_who_has_whom() -> void:
 					check(row.get_node("Hero_knight/Col/Who").text == "TAKEN" and row.get_node("Hero_knight/Col/Holder").text == "YOU"
 						and row.get_node("Hero_barbarian/Col/Who").text == "TAKEN" and row.get_node("Hero_barbarian/Col/Holder").text == "FREE", "a player's name never passes for the tile's own word")
 				row.free()
+	# Codex on 3ebf0a9: the check itself must say no. A guest called FREE (or YOU) whose tile was drawn as a free tile (or as yours).
+	var h: Dictionary = Rules.HEROES[0]
+	var none := func(): pass
+	var cases := [["a guest called FREE, drawn right", HeroTile.make(h, "FREE", false, none), true, false, "FREE", true],
+		["a guest called FREE, drawn as a free tile", HeroTile.make(h, "", false, none), true, false, "FREE", false],
+		["a guest called YOU, drawn as your own", HeroTile.make(h, "", true, none), true, false, "YOU", false],
+		["yours, drawn right", HeroTile.make(h, "", true, none), true, true, "Duff", true],
+		["yours, drawn as somebody called YOU", HeroTile.make(h, "YOU", false, none), true, true, "Duff", false],
+		["free, drawn right", HeroTile.make(h, "", false, none), false, false, "", true],
+		["free, drawn as held by somebody called FREE", HeroTile.make(h, "FREE", false, none), false, false, "", false],
+		["the wrong name", HeroTile.make(h, "Cy", false, none), true, false, "Cyd", false]]
+	for c in cases:
+		var said: PackedStringArray = HeroTile.disagrees(c[1], c[2], c[3], c[4])
+		check(said.is_empty() == c[5], "%s: %s" % [c[0], ", ".join(said) if not said.is_empty() else "nothing said"])
+		c[1].free()
+	var open_tile: Button = HeroTile.make(h, "FREE", false, none)
+	open_tile.disabled = false
+	check(not HeroTile.disagrees(open_tile, true, false, "FREE").is_empty(), "a taken tile that can still be pressed")
+	open_tile.free()
 	st.values = was
 
 
