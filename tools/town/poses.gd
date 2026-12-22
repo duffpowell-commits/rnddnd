@@ -2,19 +2,19 @@ extends RefCounted
 ## One standing pose per hero, for the pick screen. Written as where the hips, feet and hands go; the arms and legs are
 ## solved to reach. pack_bodies.gd bakes each into its body as the looping clip "Pose" (a slow breath, hands and feet still).
 ## Space: the body's own, metres, feet on y = 0, facing +Z, the hero's right hand at -X. Angles in degrees.
-## A hand is [palm centre, where the knuckles point, where the palm faces, which way the elbow goes, curl of fingers, of thumb].
+## A hand is [palm centre (for a fist: the middle of what it holds), where the knuckles point, where the palm faces, which way the elbow goes, curl of fingers, of thumb].
 const POSES := {
-	"knight": {                                                      # rests on the sword, weight on the right leg
+	"knight": {                                                      # a fist round the grip, the other hand over the pommel, weight on the right leg
 		"hips": Vector3(-0.045, -0.022, 0.0), "hips_turn": Vector3(0, -8, 3.5),
 		"back": Vector3(-1.5, 4, -3.0), "neck": Vector3(-4, 10, 2), "head": Vector3(-3, 10, 3),
 		"foot_r": [Vector3(-0.115, 0.082, -0.02), -14.0], "foot_l": [Vector3(0.150, 0.082, 0.110), 32.0],
-		"hand_r": [Vector3(-0.004, 1.022, 0.285), Vector3(0.42, -0.10, 0.9), Vector3(0.0, -1.0, -0.1), Vector3(-1.0, -0.25, -0.35), 38.0, 12.0],
-		"hand_l": [Vector3(0.004, 1.052, 0.300), Vector3(-0.42, -0.10, 0.9), Vector3(0.0, -1.0, -0.1), Vector3(1.0, -0.25, -0.35), 38.0, 12.0]},
+		"hand_r": [Vector3(0.0, 0.905, 0.285), Vector3(0.92, -0.10, 0.36), Vector3(0.36, 0.0, -0.92), Vector3(-1.0, -0.35, -0.35), 82.0, 40.0],
+		"hand_l": [Vector3(0.006, 0.998, 0.290), Vector3(-0.55, -0.22, 0.80), Vector3(0.0, -1.0, -0.2), Vector3(1.0, -0.25, -0.35), 52.0, 16.0]},
 	"mage": {                                                        # leans on the staff, offers the other hand
 		"hips": Vector3(-0.035, -0.012, 0.0), "hips_turn": Vector3(0, 6, 3.0),
 		"back": Vector3(3.0, 3, 3.0), "neck": Vector3(2, 4, -2), "head": Vector3(-2, 6, -7),
 		"foot_r": [Vector3(-0.110, 0.082, 0.03), -18.0], "foot_l": [Vector3(0.120, 0.082, -0.03), 24.0],
-		"hand_r": [Vector3(-0.315, 1.170, 0.200), Vector3(-0.10, 0.10, 0.95), Vector3(1, 0, 0.1), Vector3(-0.7, -0.8, -0.2), 82.0, 40.0],
+		"hand_r": [Vector3(-0.383, 1.081, 0.226), Vector3(0.10, 0.10, 0.95), Vector3(1, 0, -0.1), Vector3(-0.7, -0.8, -0.2), 72.0, 34.0],
 		"hand_l": [Vector3(0.330, 1.010, 0.290), Vector3(0.45, 0.10, 0.85), Vector3(0.05, 1.0, 0.1), Vector3(0.5, -0.9, -0.35), 16.0, 6.0]},
 	"rogue": {                                                       # low and side-on, a hand to the mask, the knife out of sight
 		"hips": Vector3(-0.030, -0.110, -0.03), "hips_turn": Vector3(5, -56, 0),
@@ -22,12 +22,12 @@ const POSES := {
 		"foot_r": [Vector3(-0.130, 0.082, -0.170), -72.0], "foot_l": [Vector3(0.110, 0.082, 0.170), -6.0],
 		"hand_l": ["head", Vector3(0.125, 0.165, 0.110), Vector3(-0.35, 0.95, 0.1), Vector3(-0.75, -0.1, -0.60), Vector3(0.7, -0.5, 0.5), 26.0, 14.0],
 		"hand_r": [Vector3(-0.200, 0.900, -0.215), Vector3(0.45, -0.75, -0.3), Vector3(0.55, 0.2, 0.55), Vector3(-0.6, 0.1, -0.8), 82.0, 40.0]},
-	"barbarian": {                                                   # the axe across the shoulders, both arms hung over it
+	"barbarian": {                                                   # the axe across the shoulders, a fist round the haft on either side
 		"hips": Vector3(0.050, -0.015, 0.0), "hips_turn": Vector3(-3, 8, -4.0),
 		"back": Vector3(1.5, -3, 2.5), "neck": Vector3(8, -6, 0), "head": Vector3(-6, -8, 4),
 		"foot_r": [Vector3(-0.215, 0.082, 0.090), -30.0], "foot_l": [Vector3(0.150, 0.082, -0.01), 18.0],
-		"hand_r": [Vector3(-0.425, 1.345, 0.010), Vector3(-0.20, -0.50, 0.85), Vector3(0.1, -0.85, -0.5), Vector3(-0.8, -0.7, 0.1), 30.0, 10.0],
-		"hand_l": [Vector3(0.400, 1.338, 0.005), Vector3(0.10, -0.52, 0.85), Vector3(-0.05, -0.84, -0.52), Vector3(0.8, -0.7, 0.1), 22.0, 10.0]},
+		"hand_r": [Vector3(-0.430, 1.307, -0.068), Vector3(0.10, 0.95, 0.20), Vector3(0.05, -0.20, 0.95), Vector3(-0.75, -0.80, 0.25), 78.0, 38.0],
+		"hand_l": [Vector3(0.340, 1.384, -0.077), Vector3(-0.10, 0.95, 0.20), Vector3(-0.05, -0.20, 0.95), Vector3(0.75, -0.80, 0.25), 78.0, 38.0]},
 	"bard": {                                                        # hip out, the lute across the belly, head down to the strings
 		"hips": Vector3(0.050, -0.022, 0.0), "hips_turn": Vector3(-2, 14, -5.0),
 		"back": Vector3(2.0, -3, 3.5), "neck": Vector3(8, 6, -4), "head": Vector3(7, 10, -9),
@@ -66,6 +66,46 @@ static func add(cls: String, sk: Skeleton3D, lib: AnimationLibrary) -> void:
 				a.track_set_path(tr, p)
 			a.rotation_track_insert_key(tr, t, (got[i] as Transform3D).basis.get_rotation_quaternion())
 	lib.add_animation("Pose", a)
+
+
+## Closes the hand that carries something, in every clip that isn't a pose: the walk and idle clips were made for empty
+## hands, so a staff or an axe hung beside open fingers (Vig's review, Dec 22 2026: "awkward weapon grips").
+const GRIP := {"mage": [80.0, 40.0], "barbarian": [80.0, 40.0], "rogue": [82.0, 40.0], "knight": [82.0, 40.0], "bard": [82.0, 40.0], "footman": [82.0, 40.0]}
+
+
+static func close_grip(cls: String, sk: Skeleton3D, lib: AnimationLibrary) -> void:
+	if not GRIP.has(cls):
+		return
+	var turns := {}
+	for f in ["index", "middle", "ring", "pinky"]:
+		for q in 3:
+			turns["%s_0%d_r" % [f, q + 1]] = finger(f, q, GRIP[cls][0], 1.0)
+	for q in 3:
+		turns["thumb_0%d_r" % (q + 1)] = thumb(q, GRIP[cls][1], 1.0)
+	for clip in lib.get_animation_list():
+		if clip == "Pose":
+			continue
+		var a := lib.get_animation(clip)
+		for n: String in turns:
+			var i := sk.find_bone(n)
+			var up := sk.get_bone_global_rest(sk.get_bone_parent(i)).basis
+			var path := NodePath("Skeleton3D:" + n)
+			var t := a.find_track(path, Animation.TYPE_ROTATION_3D)
+			if t >= 0:
+				a.remove_track(t)
+			t = a.add_track(Animation.TYPE_ROTATION_3D)
+			a.track_set_path(t, path)
+			a.rotation_track_insert_key(t, 0.0, (up.inverse() * (turns[n] as Basis) * sk.get_bone_global_rest(i).basis).get_rotation_quaternion())
+
+
+## How far one joint of a finger or the thumb turns past the one before it. sign: 1 right hand, -1 left.
+static func finger(f: String, q: int, curl: float, sign: float) -> Basis:
+	var more: float = {"index": 0.86, "middle": 1.0, "ring": 1.08, "pinky": 1.14}[f]
+	return Basis(Vector3.BACK, deg_to_rad(sign * curl * more * [0.85, 1.05, 0.8][q]))
+
+
+static func thumb(q: int, curl: float, sign: float) -> Basis:
+	return _e(Vector3(curl * [0.6, 0.3, 0.2][q], sign * curl * [-0.5, -0.9, -0.9][q], 0))
 
 
 static func _e(d: Vector3) -> Basis:
@@ -135,7 +175,7 @@ static func solve(cls: String, sk: Skeleton3D, breath: float) -> Array:
 		var ih: int = id.call("hand_" + sd)
 		place.call(iu, back)
 		var a: Vector3 = g[iu].origin
-		var w: Vector3 = fr * (h[k] as Vector3) - hand * (out * 0.078 + Vector3.DOWN * 0.030)
+		var w: Vector3 = fr * (h[k] as Vector3) - hand * (out * -Town.GRIP_AT.x + Vector3.DOWN * -Town.GRIP_AT.y if float(h[k + 4]) > 60.0 else out * 0.078 + Vector3.DOWN * 0.030)
 		var j := _joint(a, w, (rest[il].origin - rest[iu].origin).length(), (rest[ih].origin - rest[il].origin).length(), h[k + 3])
 		w = j[1]
 		var bend: Vector3 = (w - j[0]).normalized()
@@ -148,14 +188,13 @@ static func solve(cls: String, sk: Skeleton3D, breath: float) -> Array:
 		place.call(ih, hand)
 		var sign := 1.0 if sd == "r" else -1.0
 		for f in ["index", "middle", "ring", "pinky"]:
-			var more: float = {"index": 0.86, "middle": 1.0, "ring": 1.08, "pinky": 1.14}[f]
 			var b := hand
 			for q in 3:
-				b = b * Basis(Vector3.BACK, deg_to_rad(sign * float(h[k + 4]) * more * [0.85, 1.05, 0.8][q]))
+				b = b * finger(f, q, h[k + 4], sign)
 				place.call(id.call("%s_0%d_%s" % [f, q + 1, sd]), b)
 		var tb := hand
 		for q in 3:
-			tb = tb * _e(Vector3(float(h[k + 5]) * [0.6, 0.3, 0.2][q], sign * float(h[k + 5]) * [-0.5, -0.9, -0.9][q], 0))
+			tb = tb * thumb(q, h[k + 5], sign)
 			place.call(id.call("thumb_0%d_%s" % [q + 1, sd]), tb)
 		var ft: Array = s["foot_" + sd]
 		var it: int = id.call("thigh_" + sd)

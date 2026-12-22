@@ -82,6 +82,7 @@ static func glow(size: float, power: float, tone := Color(1.0, 0.66, 0.34)) -> M
 ## What each body holds in its right hand.
 const HOLDS := {"knight": "prop_sword", "mage": "prop_staff", "rogue": "prop_knife", "barbarian": "prop_axe",
 	"bard": "prop_rapier", "guest": "", "footman": "prop_candela"}
+const GRIP_AT := Vector3(-0.066, -0.021, 0.0)      # the middle of a closed right fist, from the wrist, in the rest pose
 const SIZE := {"guest": 1.14, "footman": 1.24, "barbarian": 1.10, "rogue": 0.96}      # the dead stand over you
 const BODY_FILL := 1.7                    # people give themselves more light than stone does, so they read in the dark
 const BACK := {"bard": "prop_lute"}       # slung across the back
@@ -103,7 +104,7 @@ static func body(body_name: String) -> Node3D:
 		var rest := sk.get_bone_global_rest(sk.find_bone("hand_r"))
 		var p := piece(str(HOLDS[body_name]), 1.0 / SCALE)
 		# the kit's grips point up +Y; in the hand they point toward the thumb
-		p.transform = rest.affine_inverse() * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), rest.origin + Vector3(-0.078, -0.030, 0.0))
+		p.transform = rest.affine_inverse() * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), rest.origin + GRIP_AT)
 		b.find_child("At_hand_r", true, false).add_child(p)
 	if BACK.has(body_name):
 		var sp: Skeleton3D = b.find_child("Skeleton3D", true, false)

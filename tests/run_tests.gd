@@ -1680,6 +1680,63 @@ func test_town_no_kaykit_left_in_the_room() -> void:
 
 
 
+## Vig, Dec 22 2026: "awkward weapon grips". A hand holds a shaft when its fingers go round it: degrees between the base of
+## the middle finger and its last joint, seen down the shaft, and how far the shaft's middle is from that finger.
+func _town_wrap(at: Dictionary, side: String, shaft: Transform3D, mesh: Mesh) -> Vector2:
+	var inv := shaft.affine_inverse()
+	var y: float = (inv * (at["pinky_01_" + side] as Transform3D).origin).y      # the little finger's end: clear of a sword's guard
+	var lo := Vector2.ONE * 9.0
+	var hi := -lo
+	var v := mesh.get_faces()
+	for t in range(0, v.size(), 3):
+		for e in 3:
+			var p := v[t + e]
+			var q := v[t + (e + 1) % 3]
+			if (p.y - y) * (q.y - y) < 0.0:
+				var x := p.lerp(q, (y - p.y) / (q.y - p.y))
+				lo = lo.min(Vector2(x.x, x.z))
+				hi = hi.max(Vector2(x.x, x.z))
+	var mid := (lo + hi) * 0.5 if (hi - lo).length() < 0.09 else Vector2.ZERO      # a basket hilt or an axe head: go by the grip's own line
+	var turn := 0.0
+	var far := 0.0
+	var before := Vector2.ZERO
+	for j in ["middle_01_", "middle_02_", "middle_03_"]:
+		var b := inv * (at[j + side] as Transform3D).origin
+		var d := Vector2(b.x, b.z) - mid
+		if before != Vector2.ZERO:
+			turn += absf(rad_to_deg(before.angle_to(d)))
+		before = d
+		far = maxf(far, d.length())
+	return Vector2(turn, far)
+
+
+func test_town_every_hand_goes_round_what_it_holds() -> void:
+	for light in [false, true]:
+		Town.light = light
+		for cls in ["knight", "mage", "barbarian"]:
+			var b := Town.body(cls)
+			var prop := Town.pose_prop(cls)
+			for side in (["r", "l"] if cls == "barbarian" else ["r"]):
+				var w := _town_wrap(_town_posed(b, "Pose", 0.0), side, prop[1], load(Town.file(str(prop[0]), "res")))
+				check(w.x > 60.0 and w.y < 0.06, "%s's %s fingers go %.0f degrees round the %s, %.3f from its middle (pose, light %s)" % [cls, side, w.x, prop[0], w.y, light])
+			b.free()
+		for cls in RoomView.BODY:                                        # and in play, every move, the piece in the right hand
+			var name: String = RoomView.BODY[cls]
+			if str(Town.HOLDS.get(name, "")) == "":
+				continue
+			var b := Town.body(name)
+			var held: MeshInstance3D = b.find_child("At_hand_r", true, false).get_child(0)
+			var ap: AnimationPlayer = b.find_child("AnimationPlayer", true, false)
+			for what in ["idle", "walk", "hit", "hurt"]:
+				var clip := str(RoomView.CLIPS[cls][what])
+				for k in 4:
+					var at := _town_posed(b, clip, ap.get_animation(clip).length * k / 4.0)
+					var w := _town_wrap(at, "r", (at.hand_r as Transform3D) * held.transform, held.mesh)
+					check(w.x > 60.0 and w.y < 0.06, "%s's fingers go %.0f degrees round the %s, %.3f from its middle (%s, light %s)" % [name, w.x, Town.HOLDS[name], w.y, what, light])
+			b.free()
+	Town.light = false
+
+
 ## Codex on 12d1e0d: a taken hero's name was 3.4:1, high contrast didn't show which hero was yours, and big text ran out of
 ## the button. Every text size, both contrasts, three phone widths, with the longest name the table allows.
 func test_hero_tiles_say_who_has_whom() -> void:

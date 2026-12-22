@@ -19,6 +19,7 @@ func _initialize() -> void:
 		var b := _body(a[2] + a[i])
 		b.name = a[i]
 		Poses.add(a[i], b.get_node("Skeleton3D"), (b.get_node("AnimationPlayer") as AnimationPlayer).get_animation_library(""))
+		Poses.close_grip(a[i], b.get_node("Skeleton3D"), (b.get_node("AnimationPlayer") as AnimationPlayer).get_animation_library(""))
 		_own(b, b)
 		var ps := PackedScene.new()
 		ps.pack(b)
