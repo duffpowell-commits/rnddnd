@@ -84,6 +84,9 @@ var _ending_shown := false
 var fight_seen_fp := false            # the bot notes that the fight was fought in first person
 
 
+const TV_CANVAS := Vector2i(540, 960)         # grows to 1706 x 960 on a TV; phones use the project's 960 x 540
+
+
 func _ready() -> void:
 	_net = get_node("/root/Net")
 	_settings = get_node("/root/Settings")
@@ -93,6 +96,8 @@ func _ready() -> void:
 		var save: Node = get_node("/root/Save")
 		if not (save.exists() and _net.resume(save.read())):
 			_net.start_solo("torch")
+	if role() == "tv":                                             # read from the sofa: the table screen keeps its own, finer canvas
+		get_window().content_scale_size = TV_CANVAS
 	rv = RoomView.new()
 	rv.name = "Room"
 	add_child(rv)
@@ -125,6 +130,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	get_window().content_scale_size = Vector2i(int(ProjectSettings.get_setting("display/window/size/viewport_width")), int(ProjectSettings.get_setting("display/window/size/viewport_height")))
 	var subs: Node = get_node_or_null("/root/Subs")
 	if subs != null:
 		subs.place(0.78)

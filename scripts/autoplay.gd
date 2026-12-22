@@ -1329,6 +1329,8 @@ func _table_checks() -> void:
 	_check(found and net.host == null, "DISCOVERY PASS (found the table on the local network and joined as the table screen; it does not host)")
 	await _frames(20)
 	await _shot("tv_lobby")
+	var tv_bad := _wide_faults(game, 0.0)
+	_check(tv_bad.is_empty() and game.size.x > 1600.0, "TV LOBBY PASS (the codes, the table and the title are all on the table screen, %dx%d%s)" % [int(game.size.x), int(game.size.y), "" if tv_bad.is_empty() else ": " + "; ".join(tv_bad)])
 	ann.client.act({"t": "start"})
 	await _frames(5)
 	ann.client.act({"t": "hand", "item": "torch"})
