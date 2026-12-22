@@ -14,6 +14,9 @@ const Rules = preload("res://scripts/rnd_rules.gd")
 const Narrator = preload("res://scripts/rnd_narrator.gd")
 
 const LOCAL_PEER := 0                           # the host phone's own screen; network peers start at 1
+## Beats always told from the built-in lines, never sent to the paid robot-DM server: the song came
+## after the AI spend was scoped (Codex review of PR #5), so it adds no new paid call.
+const LOCAL_BEATS := ["song"]
 
 signal outbox(peer: int, msg: Dictionary)
 signal changed                                  # state moved: the host saves a checkpoint
@@ -213,7 +216,8 @@ func _narrate() -> void:
 			state.ai_rest = int(state.ai_rest) - 1
 		var ctx: Dictionary = b.ctx.duplicate()
 		ctx["tone"] = str(state.get("tone", "spooky"))               # the AI follows the table's tone pick
-		_ask(prompts if human or rest else narrator, str(b.beat), ctx, "host" if human else str(state.persona),
+		var local := str(b.beat) in LOCAL_BEATS
+		_ask(prompts if human or rest or local else narrator, str(b.beat), ctx, "host" if human else str(state.persona),
 			"dm" if human else "all", "hint" if human else "say")
 		if solo and str(b.beat) in ["opening", "fight_start"]:        # solo keeps a private whisper slot
 			for id in seats:

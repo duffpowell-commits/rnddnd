@@ -235,7 +235,8 @@ static func add_hero(state: Dictionary, seat: String, player_name: String) -> St
 		"id": id, "kind": "pc", "cls": h.cls, "name": player_name if player_name != "" else h.name,
 		"seat": seat, "x": spot.x, "y": spot.y, "f": 1, "hp": int(c.pc_hp), "hpm": int(c.pc_hp),
 		"ac": int(c.pc_ac), "hit": int(c.pc_hit), "dn": int(c.pc_dmg_sides), "db": int(c.pc_dmg_bonus),
-		"alive": true, "seen": true, "shown": true, "hand": "", "secret": "", "inv": [], "inspired": 0}
+		"alive": true, "seen": true, "shown": true, "hand": "", "secret": "", "inv": [], "inspired": 0,
+		"auto_name": player_name == ""}                            # the game filled the name in: it follows the hero
 	_class_stats(state, state.actors[id])
 	state.rev += 1
 	return id
@@ -278,8 +279,8 @@ static func _pick(state: Dictionary, role: String, seat: String, action: Diction
 		return ""
 	if hero_taken(state, cls):
 		return "someone else is the %s" % str(h.name).to_lower()
-	if str(a.name) == str(hero_info(str(a.cls)).get("name", "")):
-		a.name = h.name                                            # a default name follows the hero
+	if bool(a.get("auto_name", false)):
+		a.name = h.name                                            # a name the game filled in follows the hero
 	a.cls = cls
 	_class_stats(state, a)
 	return ""
@@ -683,12 +684,11 @@ static func _song(state: Dictionary, me: String) -> String:
 		return "only the bard sings"
 	if bool(state.acted):
 		return "you already acted this turn"
-	var heard: Array = []
-	for id in heroes(state, true):
-		if id != me and can_see(state, a, int(state.actors[id].x), int(state.actors[id].y)):
-			heard.append(id)
+	if not bool(state.flags.fight):
+		return "the song is for a fight"
+	var heard := song_targets(state, me)
 	if heard.is_empty():
-		return "nobody in sight to sing to"
+		return "nobody in sight needs the song"
 	var names: PackedStringArray = []
 	for id in heard:
 		state.actors[id].inspired = int(state.cfg.song_hit_bonus)
@@ -697,6 +697,20 @@ static func _song(state: Dictionary, me: String) -> String:
 	say(state, "all", "sys", me, "%s plays a rousing song: %s +%d on the next attack." % [a.name, ", ".join(names), int(state.cfg.song_hit_bonus)])
 	beat(state, "song", {"who": str(a.name), "target": names[0] if names.size() == 1 else "the party"})
 	return ""
+
+
+## Who the bard's song would reach: every other standing hero in his sight who isn't already
+## inspired. One rule for the host (`_song`) and the phone's SING button (`context_action`), so the
+## button never offers a song the host would refuse. Works on the state or on a phone's view.
+static func song_targets(s: Dictionary, me: String) -> Array:
+	var a: Dictionary = s.actors[me]
+	var out: Array = []
+	for id in s.actors:
+		var o: Dictionary = s.actors[id]
+		if id != me and str(o.kind) == "pc" and bool(o.alive) and int(o.get("inspired", 0)) == 0 \
+				and can_see(s, a, int(o.x), int(o.y)):
+			out.append(id)
+	return out
 
 
 ## Table safety (Duff, Dec 21 2026: "Add all three"). Anyone at the table but the TV can pull the
@@ -921,11 +935,8 @@ static func context_action(view: Dictionary) -> String:
 			return "open"
 	if str(a.get("cls", "")) == "bard" and bool(view.get("fight", false)) and not bool(view.acted):
 		var seen := {"flags": {"door": bool(view.get("door", false))}, "actors": view.actors, "cfg": view.get("cfg", {})}
-		for id in view.actors:                                     # a song only helps someone in sight who'll swing
-			var o: Dictionary = view.actors[id]
-			if id != me and o.kind == "pc" and bool(o.alive) and int(o.get("inspired", 0)) == 0 \
-					and can_see(seen, a, int(o.x), int(o.y)):
-				return "song"
+		if not song_targets(seen, me).is_empty():
+			return "song"
 	if tile(int(a.x), int(a.y)) == "x":
 		return "leave"
 	if not bool(view.acted) and a.get("inv", []).has("Healing draught") and int(a.hp) < int(a.hpm):
