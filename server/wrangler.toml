@@ -15,6 +15,7 @@ DM_PROVIDER = "openai"
 DM_MODEL = "gpt-6.3-astra"
 # Can only LOWER the ceiling in lib/ledger.mjs: $70 until the end of Dec 26 2026 Central (Duff:
 # "Raise it until Dec 26"), then $5 by itself. 70 here means $5 from Dec 27 on with no redeploy.
+# The $70 is for OpenAI's promo credits only: with DM_PROVIDER = "claude", 70 here means $5 today too.
 DM_CAP_USD = "70"
 # Duff, Dec 21 2026 05:11 UTC, main chat: "plug the dnd game into your api for the 5 dollars a month budget".
 DM_SPEND_OK = "duff-approved-spend"

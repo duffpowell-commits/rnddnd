@@ -13,6 +13,23 @@ rules), **server tests** (node), **bot** (the autoplay run: real taps, real sock
 one build box), **browser** (a desktop browser on the build box), **device** (a real phone).
 **There is no device evidence. None.**
 
+## Z2. Fixes for Vig's review of `c9634a9` (Dec 22 2026)
+
+- **The $70 promo is OpenAI's only.** The ledger now knows who it pays (`Ledger({provider})`,
+  `PROMO_PROVIDER`). The same settings on Claude stop at $5, and what OpenAI already cost this month
+  counts. Tests run the real Worker class and the real `start()`: `server/cap_provider.test.mjs`.
+- **Only Duff can approve the paid comparison.** The gate stops unless `dm-paid` has exactly one
+  required reviewer, a person, `duffpowell-commits` (`tools/test_dm_compare_gate.py`, 16 cases).
+- **A name never hides a word.** Tone and made-up-thing checks read the whole line. A name excuses
+  only its own digits, as a whole name. One list of cases for server and phone:
+  `server/line_cases.json`.
+- **Proof**: `docs/proof/review_fixes_2026-12-22.txt` (the new tests red on `c9634a9`; 68 server and
+  40 game guards broken on purpose, all caught).
+- **Known gaps**: a hero called Wolf or Gold gets the built-in line whenever the AI says that name,
+  and that call is still paid for. Approvals can only be proven to be Duff's GitHub login: studio
+  agents post under the same account, so "agents never press Approve" is a rule, not a lock. No live
+  call has been made.
+
 ## Z. Claude provider + $5 budget notices (Dec 21 2026, stacked PR into this branch)
 
 Duff, Dec 21 05:11 UTC: "plug the dnd game into your api for the 5 dollars a month budget", then

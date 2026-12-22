@@ -110,8 +110,23 @@ export function buildPrompt(req) {
 }
 
 /**
- * Clean what a provider wrote: at most `maxLines` short lines, and no number the rules did not give.
- * A line that states any other number is dropped (the model made it up).
+ * The line with the heroes' names blanked, for the NUMBER check only: digits inside a player's own
+ * name ("Bo2") are not a made-up number. Whole names only ("Bo2" says nothing about "Bo25"), longest
+ * first ("Bo" must not break up "Bo 2"), and a name with no letter in it ("12") excuses nothing.
+ * The same rule runs on the phone: scripts/rnd_narrator.gd Remote.without_names.
+ */
+function withoutNames(line, names) {
+  const own = names.filter((n) => /\p{L}/u.test(n)).sort((a, b) => b.length - a.length)
+    .map((n) => n.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"));
+  if (own.length === 0) return line;
+  return line.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(?:${own.join("|")})(?![\\p{L}\\p{M}\\p{N}_])`, "gu"), " ");
+}
+
+/**
+ * Clean what a provider wrote: at most `maxLines` short lines, no number the rules did not give, no
+ * creature or loot that isn't in the room, no word the table's tone rules out. A line that breaks one
+ * is dropped whole. The two word checks read the line exactly as the table would: a name never hides
+ * a word (cases: server/line_cases.json).
  */
 export function cleanLines(text, facts, maxLines = MAX_LINES, tone = DEFAULT_TONE) {
   const banned = TONE_BANS[tone] ?? TONE_BANS[DEFAULT_TONE];
@@ -119,11 +134,9 @@ export function cleanLines(text, facts, maxLines = MAX_LINES, tone = DEFAULT_TON
   for (const raw of String(text ?? "").split(/\r?\n/)) {
     const line = raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
     if (line === "") continue;
-    // Digits inside a player's own name ("Bo2") are not a made-up number.
-    const bare = line.replaceAll(facts.who, " ").replaceAll(facts.target, " ");
-    const numbers = bare.match(/\d+/g) ?? [];
+    const numbers = withoutNames(line, [facts.who, facts.target]).match(/\d+/g) ?? [];
     if (numbers.some((n) => Number(n) !== facts.dmg || facts.dmg === 0)) continue;
-    if (NOT_IN_ROOM.test(bare) || banned.test(bare)) continue;     // a made-up thing, or a word the table's tone rules out
+    if (NOT_IN_ROOM.test(line) || banned.test(line)) continue;     // a made-up thing, or a word the table's tone rules out
     out.push(line.slice(0, MAX_CHARS));
     if (out.length >= maxLines) break;
   }

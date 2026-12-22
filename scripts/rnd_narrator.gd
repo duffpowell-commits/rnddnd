@@ -74,6 +74,26 @@ class Remote extends RefCounted:
 		"grim": "(?i)\\b(entrails|viscera|torture\\w*|fuck\\w*)\\b",
 	}
 
+	## The line with the heroes' names blanked, for the NUMBER check only: digits inside a hero's own
+	## name ("Bo2") are not a made-up number. Whole names only, longest first, and a name with no
+	## letter in it ("12") excuses nothing. Same rule as the server (server/lib/prompt.mjs withoutNames).
+	static func without_names(line: String, names: Array) -> String:
+		var letter := RegEx.new()
+		letter.compile("\\p{L}")
+		var own: Array = names.filter(func(n: String) -> bool: return letter.search(n) != null)
+		if own.is_empty():
+			return line
+		own.sort_custom(func(a: String, b: String) -> bool: return a.length() > b.length())
+		var parts: Array = []
+		for n in own:
+			var text := ""
+			for ch in str(n):
+				text += "\\" + ch if ch in "\\^$.|?*+()[]{}" else ch     # a name is text, never a pattern
+			parts.append(text)
+		var whole := RegEx.new()
+		whole.compile("(?<![\\p{L}\\p{M}\\p{N}_])(?:%s)(?![\\p{L}\\p{M}\\p{N}_])" % "|".join(parts))
+		return whole.sub(line, " ", true)
+
 	static func clean(lines: Variant, ctx: Dictionary, most: int) -> Array:
 		var out: Array = []
 		if not lines is Array:
@@ -94,13 +114,14 @@ class Remote extends RefCounted:
 			line = " ".join(line.split(" ", false)).left(MAX_CHARS)
 			if line == "":
 				continue
-			# Digits inside a hero's own name ("Bo2") are not a made-up number.
-			var bare := line.replace(str(ctx.get("who", "\n")), " ").replace(str(ctx.get("target", "\n")), " ")
 			var made_up := false
-			for m in digits.search_all(bare):
+			for m in digits.search_all(without_names(line, [str(ctx.get("who", "")), str(ctx.get("target", ""))])):
 				if dmg == 0 or int(m.get_string()) != dmg:
 					made_up = true
-			if made_up or off_room.search(bare) != null or banned.search(bare) != null:
+			if made_up:
+				continue
+			# These two read the line exactly as the table would: a name never hides a word.
+			if off_room.search(line) != null or banned.search(line) != null:
 				continue
 			out.append(line)
 			if out.size() >= most:

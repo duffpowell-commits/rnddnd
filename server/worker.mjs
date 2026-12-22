@@ -15,7 +15,7 @@ export class DmLedger extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     const kv = ctx.storage.kv;                       // synchronous storage on a SQLite-backed object
-    const ledger = new Ledger({ store: { read: () => kv.get("ledger"), write: (t) => kv.put("ledger", t) }, capMicro: capFor(env.DM_CAP_USD) });
+    const ledger = new Ledger({ store: { read: () => kv.get("ledger"), write: (t) => kv.put("ledger", t) }, capMicro: capFor(env.DM_CAP_USD), provider: env.DM_PROVIDER });
     try {
       this.core = createCore({ provider: load(env), ledger, tablePass: String(env.DM_TABLE_PASS ?? ""), log });
     } catch (e) {
