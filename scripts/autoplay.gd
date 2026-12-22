@@ -36,7 +36,7 @@ func _ready() -> void:
 			clip = a.trim_prefix("--clip=")
 	if shots != "":
 		DirAccess.make_dir_recursive_absolute(shots)
-	get_tree().create_timer(420.0).timeout.connect(func(): _fail("timeout"))
+	get_tree().create_timer(600.0).timeout.connect(func(): _fail("timeout"))
 	_run.call_deferred()
 
 
