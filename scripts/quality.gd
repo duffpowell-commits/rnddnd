@@ -13,7 +13,9 @@ const OK_MS := 18.0                    # under this = MEDIUM, else LOW
 const CUBES := 300
 const WARM := 8                        # frames thrown away first: shaders compile and the phone's clocks wake up
 const TEST := 2                        # raise when the test itself changes: a phone the old test put on LOW is tried once more
-const BUDGET_MS := 500.0               # the test never takes longer than this (after 2 warm-up frames)
+const BUDGET_MS := 500.0               # warm-up and samples together: the test ends with the first frame past this
+const TRIES := 3                       # launches that may end without two frames to judge before LOW is final
+const BEAT_SLACK := 1.02               # a frame this much over the screen's own beat still keeps it (timer jitter, nothing more)
 
 static var last_ms := 0.0              # the test's average frame time (shown in bug reports)
 
@@ -65,22 +67,31 @@ static func pick(parent: Node) -> int:
 		await RenderingServer.frame_post_draw
 		if Time.get_ticks_usec() - began > BUDGET_MS * 1000:
 			break
-	# Up to 20 frames, warm-up and all inside BUDGET_MS (plus the two it needs to judge): a slow phone is LOW anyway,
-	# and boot must stay under 10 s (standard 7).
-	var t0 := Time.get_ticks_usec()
+	# Up to 20 frames, warm-up and all inside BUDGET_MS: boot must stay under 10 s (standard 7).
 	var took: Array[float] = []
-	while took.size() < 20 and (took.size() < 2 or Time.get_ticks_usec() - began < BUDGET_MS * 1000):
+	while took.size() < 20 and Time.get_ticks_usec() - began < BUDGET_MS * 1000:
 		var t1 := Time.get_ticks_usec()
 		await RenderingServer.frame_post_draw
 		took.append((Time.get_ticks_usec() - t1) / 1000.0)
-	last_ms = middle(took)
 	vp.queue_free()
-	var tier := judge(last_ms, DisplayServer.screen_get_refresh_rate(), OS.get_processor_count())
-	var s: Node = tree.root.get_node("Settings")
-	tier = maxi(tier, int(s.get_value("tier")))               # a second try can lift a phone, never lower a choice
-	s.set_value("tier_test", TEST)
+	var tier := settle(tree.root.get_node("Settings"), took, DisplayServer.screen_get_refresh_rate(), OS.get_processor_count())
 	apply(tree, tier)
 	return tier
+
+
+## What the frames say, and what to remember. Too few to judge (start-up ate the budget): LOW for now, and the next launch tries again.
+static func settle(s: Node, took: Array[float], hz: float, cores: int) -> int:
+	var was := int(s.get_value("tier"))
+	if took.size() < 2:
+		last_ms = BUDGET_MS
+		var tries := int(s.get_value("tier_tries")) + 1
+		s.set_value("tier_tries", tries)
+		if tries >= TRIES:
+			s.set_value("tier_test", TEST)
+		return maxi(0, was)
+	last_ms = middle(took)
+	s.set_value("tier_test", TEST)
+	return maxi(judge(last_ms, hz, cores), was)               # a second try can lift a phone, never lower a choice
 
 
 ## Does this phone still need the test? Never tried, or the older test (which one slow frame at start-up could fool)
@@ -99,6 +110,6 @@ static func middle(ms: Array[float]) -> float:
 
 static func judge(ms: float, hz: float, cores: int) -> int:
 	var tier := 2 if ms < FAST_MS else (1 if ms < OK_MS else 0)
-	if hz >= 85.0 and ms < 1050.0 / hz:                       # keeps up with a fast screen
+	if hz >= 85.0 and ms <= 1000.0 / hz * BEAT_SLACK:         # keeps up with a fast screen
 		tier = 2
 	return mini(tier, 1) if cores <= 4 else tier
