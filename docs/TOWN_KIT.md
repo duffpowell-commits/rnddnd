@@ -7,7 +7,7 @@ Everything here is made in code by `tools/town/src`. No bought, downloaded or ge
 | Part | Files | State |
 |---|---|---|
 | The Cellar Door room | 30 pieces in `assets/models/town/`, each `rnddnd_town_<name>_v1` | in the game |
-| First-person hands | `hand_*`: sword, rapier, staff, axe, knife, lantern, key | in the game |
+| First-person hands | `fist_*`, one per hero (skin, glove, sleeve), closed round a `prop_*`: sword, rapier, staff, axe, knife, lantern, key | in the game |
 | Drowned guest (red scarf) and drowned footman | `body_guest`, `body_footman` | in the game |
 | Bard | `body_bard` + lute and rapier | in the game |
 | Knight, mage, rogue, barbarian | `body_*` + sword, staff, knife, axe (`tools/town/src/party.py`) | in the game |
@@ -22,6 +22,11 @@ A browser, or LOW graphics, gets `assets/models/town_lo/`: the same pieces, ligh
 - Normals on pieces are painted in the piece's own space. Turn and mirror a piece freely; don't bend it.
 - Bodies use the house skeleton (UAL bones), so any clip in `ual1/2_standard.glb` works. Add its name to `KEEP`
   in `tools/town/pack_bodies.gd`.
+
+- First person draws two pieces per hand at the same spot: the hero's `fist_*` and the `prop_*` it holds. The left hand is
+  the same fist, mirrored. A new item only needs a `prop_*` with its grip at the origin, about 27 mm thick.
+- `EARTH_Y` (the dirt under the flagstones) must stay below the lowest point of every floor piece, or it shows as flat patches.
+- LOW graphics and browsers get the light set, so judge art in both. The start-up test (`quality.gd`) decides which.
 
 - Paint only carries an alpha channel on pieces that glow (it costs double on the phone). The browser build ships
   phone compression only; a desktop browser unpacks it, which is slower but right.
@@ -43,7 +48,7 @@ A browser, or LOW graphics, gets `assets/models/town_lo/`: the same pieces, ligh
 
 ## Rebuild a piece
 pip: numpy scipy scikit-image numba trimesh embreex fast-simplification xatlas pillow. `export TOWN_OUT=/some/folder/`
-1. `cd tools/town/src && python3 cellar.py wall0 1024` (also `held.py`, `drown.py`, `bard.py`; bodies then need `skin.py`).
+1. `cd tools/town/src && python3 cellar.py wall0 1024` (also `held.py`, `hands.py`, `drown.py`, `bard.py`; bodies then need `skin.py`).
 2. `python3 tools/town/pack_paint.py $TOWN_OUT assets/models/town c_ 1024 wall0` (prefix `c_` room, `h_` hands, `bd_` bodies)
 3. `godot --headless --path . --script tools/town/pack_meshes.gd -- $TOWN_OUT res://assets/models/town c_ wall0`,
    or `pack_bodies.gd` for a body.

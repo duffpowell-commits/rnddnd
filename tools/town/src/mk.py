@@ -59,12 +59,14 @@ def bake2(name,parts,res=1024,ao=.2,floor=None,log=True,rays=64,knn=22,aomul=1.,
                 q=p.f(A([0,.25,.5,.75,0,.5,0,.5,.25]),A([0,0,0,0,1,1,.5,.5,.8])); big=np.ptp(q,0).max(); 
                 if big<.014: continue
                 k=lo**.5*(1. if big>.06 else .8)
+                if getattr(p,'round',0): k=max(k,p.round)          # glass and the like: too few sides and a bottle turns into a splinter
+                if getattr(p,'whole',False): K.append(p); continue          # a blade is only a few triangles; thinning it eats the base
                 if p.ss is None: p.ns=max(4 if p.closed else (2 if p.ns<=2 else 3),int(round(p.ns*k)))
                 if p.ts is not None and p.name.startswith('roof'): p.ts=None; p.nt=3; p.ns=8
                 elif p.ts is not None: p.ts=np.asarray(p.ts)[::2] if len(p.ts)%2 else np.append(np.asarray(p.ts)[:-1:2],1.)
                 else: p.nt=max(2,int(round(p.nt*k)))
                 if p.thick and p.thick<.006 and p.ns*p.nt<14 and big<.5: p.nt=2; p.ns=2; p.nob=True
-            else: p.tris=max(20,int(p.tris*lo))
+            else: p.tris=max(20,int(p.tris*max(lo,getattr(p,'round',0))))
             K.append(p)
         parts=K
     for p in parts:

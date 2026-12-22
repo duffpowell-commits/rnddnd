@@ -1429,7 +1429,7 @@ func _town_names() -> Array[String]:
 	for m in re.search_all(src):
 		out.append(m.get_string(1))
 	out.append_array(["floor1", "wall1", "wall2", "pillar0"])      # picked by a condition, not a literal
-	for d in [RoomView.WEAPON, RoomView.LEFT, Town.HOLDS, Town.BACK]:
+	for d in [RoomView.FIST, RoomView.WEAPON, RoomView.LEFT, Town.HOLDS, Town.BACK]:
 		for k in d:
 			if str(d[k]) != "":
 				out.append(str(d[k]))
@@ -1503,6 +1503,68 @@ func _town_posed(b: Node3D, clip: String, t: float) -> Dictionary:
 		g.append(l if sk.get_bone_parent(i) < 0 else g[sk.get_bone_parent(i)] * l)
 		out[sk.get_bone_name(i)] = g[i]
 	return out
+
+
+## How wide a piece is across, at one height (cuts the triangles, so a missing row of points can't hide a gap).
+func _town_width(piece_name: String, y: float) -> float:
+	var a := (load(Town.file(piece_name, "res")) as Mesh).surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var lo := 9.0
+	var hi := -9.0
+	for t in range(0, ix.size(), 3):
+		for e in 3:
+			var p := v[ix[t + e]]
+			var q := v[ix[t + (e + 1) % 3]]
+			if (p.y - y) * (q.y - y) < 0.0:
+				var x := lerpf(p.x, q.x, (y - p.y) / (q.y - p.y)) + y * 0.10      # the kit's handles lean this much
+				lo = minf(lo, x)
+				hi = maxf(hi, x)
+	return maxf(0.0, hi - lo)
+
+
+## Duff, Dec 22 2026, on his phone: blades that came to a point at the handle.
+func test_town_blades_are_wide_where_they_meet_the_guard() -> void:
+	for light in [false, true]:
+		Town.light = light
+		for w in [["prop_sword", 0.45], ["prop_rapier", 0.45], ["prop_knife", 0.20], ["prop_blade", 0.18]]:
+			var base := _town_width(w[0], 0.075)
+			var mid := _town_width(w[0], w[1])
+			check(base > mid * 0.7, "%s is %.3f wide at the guard, %.3f further up (light %s)" % [w[0], base, mid, light])
+	Town.light = false
+
+
+## Same note: flat brown patches on the floor were the dirt under the flagstones, poking up through the dips.
+func test_town_the_dirt_stays_under_the_flagstones() -> void:
+	for light in [false, true]:
+		Town.light = light
+		for f in ["floor0", "floor1"]:
+			var low := 9.0
+			for v in (load(Town.file(f, "res")) as Mesh).get_faces():
+				low = minf(low, v.y * Town.SCALE)
+			check(RoomView.EARTH_Y < low, "%s dips to %.3f, the dirt is at %.3f (light %s)" % [f, low, RoomView.EARTH_Y, light])
+	Town.light = false
+
+
+## His phone holds 120 frames a second and was still being shown the simple art: one slow frame at start-up decided it.
+func test_quality_one_hitch_does_not_make_a_fast_phone_slow() -> void:
+	var Q = preload("res://scripts/quality.gd")
+	var ms: Array[float] = [8.3, 8.4, 160.0, 8.3, 8.2, 8.3, 40.0, 8.4]
+	check(is_equal_approx(Q.middle(ms), 8.4) or Q.middle(ms) < 8.5, "the middle frame, not the mean (%.1f)" % Q.middle(ms))
+	check(Q.judge(Q.middle(ms), 120.0, 8) == 2, "a 120 Hz phone at 120 is HIGH")
+	check(Q.judge(11.1, 90.0, 8) == 2, "a 90 Hz phone at 90 is HIGH")
+	check(Q.judge(16.7, 60.0, 8) == 1, "a 60 Hz phone at 60 is MEDIUM: the screen hides how much is left")
+	check(Q.judge(30.0, 60.0, 8) == 0 and Q.judge(8.3, 120.0, 4) == 1, "a slow phone is LOW, four cores stop at MEDIUM")
+	var st: Node = preload("res://scripts/settings.gd").new()
+	check(Q.untested(st), "a new phone takes the test")
+	st.values["tier"] = 0
+	check(Q.untested(st), "a phone the old test put on LOW takes it once more")
+	st.values["tier_test"] = Q.TEST
+	check(not Q.untested(st), "LOW after the new test stays LOW")
+	st.values["tier"] = 1
+	st.values["tier_test"] = 0
+	check(not Q.untested(st), "MEDIUM and HIGH are left alone")
+	st.free()
 
 
 ## The pick screen (Duff's pick: five heroes): each stands their own way, on the floor, holding what they carry.

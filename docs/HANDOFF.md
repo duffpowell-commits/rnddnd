@@ -1,5 +1,11 @@
 # Handoff: rnddnd (newest first)
 
+**Dec 22 2026, new hands (Duff, playing on his phone: "Hands are pretty bony looking"), branch `claude/rnddnd-hands`
+on top of the faces:** one real fist per hero (`tools/town/src/hands.py`) round separate weapons, blades seated in their
+guards, bottles and the alcove whole in the light set, no more flat brown patches (the dirt plane sat above the dips in the
+flagstones). His phone was drawing the light set: the start-up test took the mean, so one hitch made it LOW. It now takes
+the middle frame, and a phone the old test put on LOW is tried once more.
+
 **Dec 22 2026, grown-up faces and pick-screen poses, branch `claude/rnddnd-hero-faces` on top of the heroes:**
 all five heroes have new heads built on bone (`tools/town/src/people.py`) and their own standing pose (`Town.pose()`, clip
 `Pose`); the barbarian's empty stomach is filled in. The lobby's hero buttons show the hero (`Town.portrait()`,

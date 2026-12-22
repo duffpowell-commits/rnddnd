@@ -42,7 +42,8 @@ def wall(kind=0):
         pw=mix(H('a4927a'),H('7c7268'),sst(.32,.68,fbm(c.P,2.1,4,4))); pw=mix(pw,H('565450'),sst(.50,.74,fbm(c.P*A([1.4,1,.20]),4,4,14))*.70); pw=mix(pw,H('4a4448'),sst(.0045,.001,np.abs(fbm(c.P,2.4,4,33)-.5))*.6*sst(.50,.60,fbm(c.P,1.7,3,77))); e=np.abs(n3(u,v,1.25,20)-.565); pw=mix(pw,H('c0ae90'),sst(.020,.004,e)*.45)
         o=np.where(lo[:,None],st,np.where(pl_[:,None],pw,bk)); o=np.where(((k>0)&(k<.17))[:,None],mix(H('8a8478'),H('5c5a62'),fbm(c.P,5,3,9))*(.82+.35*nz1)[:,None],o); o=np.where((k<=0)[:,None],mix(H('4a3c40'),H('2a2430'),fbm(c.P,6,3,3)),o); o=np.where((cr_<0)[:,None],H('1c1a22')*(.7+.6*nz1)[:,None],o)
         o=dp(c,o); return mix(o,H('6a7a4a'),sst(.60,.70,fbm(c.P*A([1,1,.8]),2.3,4,61))*sst(1.7,.5,v)*.55)
-    P=[Part('wall',lambda p: np.maximum((-hg(p[:,0],p[:,2])[0]-p[:,1])*.62,p[:,1]-.34),(-W_/2,-.22,0),(W_/2,.36,HT),.0185,paint('ffffff',extra=col,r=.86,ao=.95,edge=.35),2000 if kind!=2 else 2400,None,.0025,.014)]
+    P=[Part('wall',lambda p: np.maximum((-hg(p[:,0],p[:,2])[0]-p[:,1])*.62,p[:,1]-(.34 if kind!=2 else .46)),(-W_/2,-.22,0),(W_/2,.36 if kind!=2 else .48,HT),.0185,paint('ffffff',extra=col,r=.86,ao=.95,edge=.35),2000 if kind!=2 else 2400,None,.0025,.014)]
+    if kind==2: P[0].round=.45      # the alcove's back wall is thin: too few triangles and it falls out
     P+=[beam('post',(-W_/2,-.14,-.02),(-W_/2+.02,-.13,HT-.1),.105,.10,wetoak(1+kind),kind,170),beam('tie',(-W_/2,-.17,HT-.11),(W_/2,-.17,HT-.11),.115,.12,oak(5+kind,0),kind+3,130),beam('brc',(-W_/2+.06,-.15,HT-.80),(-W_/2+.62,-.16,HT-.16),.060,.055,oak(8+kind),kind+5,90)]
     if kind==0: P+=[beam('sil',(-W_/2,-.13,.06),(W_/2,-.13,.05),.075,.055,wetoak(3,0),4,150)]
     if kind==1:
