@@ -407,7 +407,8 @@ func _layout(sig: String) -> void:
 		bottom.alignment = BoxContainer.ALIGNMENT_END
 	elif wide:                                                     # the TV: its one card in a column on the right
 		deck.anchor_left = 1.0
-		deck.offset_left = -584
+		deck.offset_left = -632
+		deck.offset_right = -32                                    # a TV cuts a little off its edges
 	if phase == "lobby":
 		_lobby(bottom)
 	elif phase == "opening":
