@@ -13,6 +13,25 @@ rules), **server tests** (node), **bot** (the autoplay run: real taps, real sock
 one build box), **browser** (a desktop browser on the build box), **device** (a real phone).
 **There is no device evidence. None.**
 
+## A0. Fixes after the review of `7d5ea58` (Dec 22 2026)
+
+- **The month's count can't quietly start over.** A blank `DM_LEDGER` is refused, a missing file stops
+  a server whose calls cost anything, `DM_LEDGER_NEW=yes` makes the first one and only the first one,
+  every field must be there, one server per file (lock taken before the file is read, checked before
+  every write), and each count is flushed to the disk before its call. Real processes, killed and
+  raced: `server/ledger_restart.test.mjs`.
+- **One number, once.** A narrated line may state only the damage, whole, in plain digits: no `4.4`,
+  `-4`, `4%`, `９`, "twelve damage", and a hero's name excuses only its own digits. One list of cases
+  for server and phone: `server/line_cases.json`.
+- **Lines on their way survive a restart** (`Table.snapshot` `pending`): spoken once, in order, in the
+  built-in words. **A late answer can't reach the next session**: on `7d5ea58` it put the old table on
+  the new one's screen (`Table.close`, called by `Net.stop`).
+- **Bot**: `LIVE DM KILLED PASS` kills the real server mid-fight; `REAL BLOW PASS` takes a blow the
+  host rolled, in first person; `TV BLOW PASS` reads one off the table screen; `FIGHT FEEL PASS` no
+  longer counts the staged blow.
+- **Proof**: `docs/proof/review_fixes_pr2_2026-12-22.txt`. **Not proven**: a power cut, two servers on
+  two different files, a real phone, TV or Safari. A number in words that isn't about damage ("two
+  skeletons") is allowed on purpose.
 ## Z2. Fixes for Vig's review of `c9634a9` (Dec 22 2026)
 
 - **The $70 promo is OpenAI's only.** The ledger now knows who it pays (`Ledger({provider})`,
@@ -23,11 +42,11 @@ one build box), **browser** (a desktop browser on the build box), **device** (a 
 - **A name never hides a word.** Tone and made-up-thing checks read the whole line. A name excuses
   only its own digits, as a whole name. One list of cases for server and phone:
   `server/line_cases.json`.
-- **Numbers in any script** (Vig's second look, on `c5c9544`): full-width, Arabic-Indic, circled and
-  other digits count as numbers now, and only the damage in plain digits is allowed. Same on the phone.
+- **Numbers in any script** (second look, on `c5c9544`), then **signs, decimals and split numbers**
+  (third look, on `4311d19`): one strict rule now, written in #2 and merged here. See A0.
 - **Proof**: `docs/proof/review_fixes_2026-12-22.txt` (each round's new tests red on the head it
-  reviewed; 71 server and 42 game guards broken on purpose, all caught).
-- **Known gaps**: a number spelled as a word ("twelve") still gets through; a hero called Wolf or Gold gets the built-in line whenever the AI says that name,
+  reviewed; 85 server and 52 game guards broken on purpose, all caught).
+- **Known gaps**: banned words in look-alike letters still get through; a hero called Wolf or Gold gets the built-in line whenever the AI says that name,
   and that call is still paid for. Approvals can only be proven to be Duff's GitHub login: studio
   agents post under the same account, so "agents never press Approve" is a rule, not a lock. No live
   call has been made.

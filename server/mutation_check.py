@@ -19,7 +19,7 @@ MUTS = [
  ("the cap is never checked", L, "worst < 0 || this.spent + this._held() + worst > this.capMicro) {", "worst < 0) {"),
  ("calls in flight are not counted against the cap", L, "worst < 0 || this.spent + this._held() + worst > this.capMicro) {", "worst < 0 || this.spent + worst > this.capMicro) {"),
  ("a hold is not written down before the call", L, "held: this._held(), calls", "held: 0, calls"),
- ("holds left by a crash are forgotten", L, "      this.spent = d.spent + (d.held ?? 0);", "      this.spent = d.spent;"),
+ ("holds left by a crash are forgotten", L, "      this.spent = d.spent + d.held;", "      this.spent = d.spent;"),
  ("a broken ledger file restarts from zero", L, '      this.locked = "ledger unreadable: " + e.message;', "      this.spent = 0;"),
  ("a ledger with nonsense fields is trusted", L, '      if (!ok) throw new Error("ledger fields are not what this server writes");', ""),
  ("the month never rolls over", L, "    if (m > this.month) {", "    if (false) {"),
@@ -34,7 +34,30 @@ MUTS = [
  ("any beat name is accepted", P, '  if (!BEATS.has(beat)) return { ok: false, why: "unknown beat" };', ""),
  ("a table id is not required", P, '  if (table === "") return { ok: false, why: "table is required" };', ""),
  ("names go into the prompt uncut", P, '  const s = String(v ?? "").replace(/[^\\p{L}\\p{N} \'\\-]/gu, "").replace(/\\s+/g, " ").trim().slice(0, NAME_CHARS);', '  const s = String(v ?? "");'),
- ("made-up numbers are kept", P, "    if (numbers.some((n) => n !== String(facts.dmg) || facts.dmg === 0)) continue;", ""),
+ ("made-up numbers are kept", P, "    if (madeUpNumber(line, facts)) continue;", ""),
+ # Vig's reviews (Dec 22): what a name may excuse, and what counts as a number
+ ("part of a word counts as a name (before)", P, "(?<![\\\\p{L}\\\\p{M}\\\\p{N}_])(?:", "(?:"),
+ ("part of a word counts as a name (after)", P, ')(?![\\\\p{L}\\\\p{M}\\\\p{N}_])`, "gu")', ')`, "gu")'),
+ ("a name of digits excuses any number", P, "names.filter((n) => /\\p{L}/u.test(n))", "names.filter((n) => n)"),
+ ("a short name breaks up a longer one", P, ".sort((a, b) => b.length - a.length)", ".sort((a, b) => a.length - b.length)"),
+ ("only plain digits count as numbers", P, "matchAll(/\\p{N}+/gu)", "matchAll(/[0-9]+/g)"),
+ ("only decimal digits count as numbers", P, "matchAll(/\\p{N}+/gu)", "matchAll(/\\p{Nd}+/gu)"),
+ ("the damage may be said twice", P, "runs.length > 1 || facts.dmg === 0", "facts.dmg === 0"),
+ ("anything may stand before the damage", P, "!BEFORE.test(before) || ", ""),
+ ("a sign before the damage is ignored", P, "SIGNED.test(before) || ", ""),
+ ("anything may stand after the damage", P, "!AFTER.test(after) || ", ""),
+ ("a scale after the damage is ignored", P, " || SCALED.test(after)", ""),
+ ("numbers in words are kept", P, "  if (IN_WORDS.test(bare)) return true;", ""),
+ # Vig's review of 7d5ea58 (Dec 22): the month's count across restarts, lost files and second servers
+ ("a blank ledger path counts in memory", S, 'if (String(asked).trim() === "") throw', "if (false) throw"),
+ ("a lost ledger starts from zero", S, "if (!found && costs && !wantNew) throw", "if (false) throw"),
+ ("the first-start setting may stay on", S, "if (found && wantNew) throw", "if (false) throw"),
+ ("the new ledger is not written before the first call", S, "if (!found && !ledger.create()) throw", "if (false) throw"),
+ ("a second server may use the ledger", L, "alive(d.pid)) throw busy(", "false) throw busy("),
+ ("a dead server's lock blocks the next start", L, 'return e.code !== "ESRCH";', "return true;"),
+ ("the lock belongs to a path, not to the file", L, "if (fs.existsSync(file)) return fs.realpathSync(file);", "if (fs.existsSync(file)) return path.resolve(file);"),
+ ("the lock is not looked at again", L, "    if (!this.mine()) {", "    if (false) {"),
+ ("a ledger with a field missing is trusted", L, '["spent", "held", "calls", "refused"].every', '["spent"].every'),
  ("answers are not cut to two lines", P, "    if (out.length >= maxLines) break;", ""),
  ("long lines are not cut", P, "    out.push(line.slice(0, MAX_CHARS));", "    out.push(line);"),
  ("the opening gets two lines, not three", P, '  const lines = req.beat === "opening" ? 3 : MAX_LINES;', "  const lines = MAX_LINES;"),
@@ -106,18 +129,11 @@ MUTS = [
  ("a ledger told nothing gets the promo", L, "  return provider === PROMO_PROVIDER && date", '  return (provider === PROMO_PROVIDER || provider === "") && date'),
  ("the Worker never says who it pays", W, ", provider: env.DM_PROVIDER });", " });"),
  ("the Worker always claims OpenAI", W, ", provider: env.DM_PROVIDER });", ', provider: "openai" });'),
- ("the Node server never says who it pays", S, ", provider: provider.name });", " });"),
+ ("the Node server never says who it pays", S, ", provider: provider.name, mine", ", mine"),
  ("an OpenAI ledger may pay Claude", S, '  if (ledger.provider !== "" && ledger.provider !== provider.name) throw', "  if (false) throw"),
  ("a name hides a made-up thing", P, "NOT_IN_ROOM.test(line) ||", "NOT_IN_ROOM.test(withoutNames(line, [facts.who, facts.target])) ||"),
  ("a name hides a word the tone rules out", P, "|| banned.test(line)) continue;", "|| banned.test(withoutNames(line, [facts.who, facts.target]))) continue;"),
- ("part of a word counts as a name (before)", P, "(?<![\\\\p{L}\\\\p{M}\\\\p{N}_])(?:", "(?:"),
- ("part of a word counts as a name (after)", P, ')(?![\\\\p{L}\\\\p{M}\\\\p{N}_])`, "gu")', ')`, "gu")'),
- ("a name of digits excuses any number", P, "names.filter((n) => /\\p{L}/u.test(n))", "names.filter((n) => n)"),
- ("a short name breaks up a longer one", P, ".sort((a, b) => b.length - a.length)", ".sort((a, b) => a.length - b.length)"),
  # Vig's review of c5c9544 (Dec 22): numbers in other scripts
- ("only plain digits count as numbers", P, "match(/\\p{N}+/gu)", "match(/\\d+/g)"),
- ("only decimal digits count as numbers", P, "match(/\\p{N}+/gu)", "match(/\\p{Nd}+/gu)"),
- ("a number is compared after rounding", P, "n !== String(facts.dmg)", "Number(n) !== facts.dmg && Number(n) < 1e6"),
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]
 def run():
@@ -125,7 +141,7 @@ def run():
         # TAP on every node version: newer ones default to another report this parser cannot read.
         # Its own process group: node runs each test file in a child, and a hung child left behind
         # would keep a whole core busy for the rest of the run.
-        p = subprocess.Popen(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs"), os.path.join(R, "relay.test.mjs"), os.path.join(R, "cap_provider.test.mjs")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+        p = subprocess.Popen(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "ledger_restart.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs"), os.path.join(R, "relay.test.mjs"), os.path.join(R, "cap_provider.test.mjs")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True)
         out = p.communicate(timeout=120)[0]
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL)

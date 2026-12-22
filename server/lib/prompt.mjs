@@ -122,8 +122,34 @@ function withoutNames(line, names) {
   return line.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(?:${own.join("|")})(?![\\p{L}\\p{M}\\p{N}_])`, "gu"), " ");
 }
 
+// What may stand right before and right after the damage for it to be the whole number, and what turns
+// it into another one: a sign or an operator (also across a space), a unit or a scale after it.
+const BEFORE = /(?:^|[\s("'“‘«\[—:])$/u;
+const SIGNED = /(?:(?!—)[\p{Pd}\p{Sm}*\/^⁻₋]|\b(?:minus|negative|plus|times))[\s\p{Z}]*$/iu;
+const AFTER = /^(?:$|[\s.,!?;:)"'”’»\]…—])/u;
+const SCALED = /^[\s\p{Z}]*(?:[\p{Sm}*\/^%‰]|(?:hundred|thousand|million|billion|dozen|score|percent|times|point|and (?:a|one) (?:half|third|quarter))\b)/iu;
+// The same claim in words ("twelve damage"): the dice speak in digits, so it is never needed.
+const IN_WORDS = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|half|double|triple)(?:[\s-]+\p{L}+){0,2}[\s-]+(?:damage|points?|health|hp)\b/iu;
+
 /**
- * Clean what a provider wrote: at most `maxLines` short lines, no number the rules did not give, no
+ * True when the line makes a number up. It may state ONE number, once: the damage the dice gave, whole,
+ * in plain digits. "4.4", "-4", "4 4", "4%", "4 hundred", "９" and "twelve damage" are all other numbers.
+ * Better a good line lost now and then (the phone has a built-in one) than a wrong number at the table.
+ * Same rule on the phone: scripts/rnd_narrator.gd Remote.made_up_number.
+ */
+export function madeUpNumber(line, facts) {
+  const bare = withoutNames(line, [facts.who, facts.target]);
+  if (IN_WORDS.test(bare)) return true;
+  const runs = [...bare.matchAll(/\p{N}+/gu)];        // any script's digits: ９, ٩, ⑫, ½
+  if (runs.length === 0) return false;
+  if (runs.length > 1 || facts.dmg === 0 || runs[0][0] !== String(facts.dmg)) return true;
+  const before = bare.slice(0, runs[0].index);
+  const after = bare.slice(runs[0].index + runs[0][0].length);
+  return !BEFORE.test(before) || SIGNED.test(before) || !AFTER.test(after) || SCALED.test(after);
+}
+
+/**
+ * Clean what a provider wrote: at most `maxLines` short lines, no number but the damage, no
  * creature or loot that isn't in the room, no word the table's tone rules out. A line that breaks one
  * is dropped whole. The two word checks read the line exactly as the table would: a name never hides
  * a word (cases: server/line_cases.json).
@@ -134,9 +160,7 @@ export function cleanLines(text, facts, maxLines = MAX_LINES, tone = DEFAULT_TON
   for (const raw of String(text ?? "").split(/\r?\n/)) {
     const line = raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
     if (line === "") continue;
-    const numbers = withoutNames(line, [facts.who, facts.target]).match(/\p{N}+/gu) ?? [];
-    // Any script's digits count as a number (９, ٩, ⑫, ½), and only the damage in plain digits is allowed.
-    if (numbers.some((n) => n !== String(facts.dmg) || facts.dmg === 0)) continue;
+    if (madeUpNumber(line, facts)) continue;
     if (NOT_IN_ROOM.test(line) || banned.test(line)) continue;     // a made-up thing, or a word the table's tone rules out
     out.push(line.slice(0, MAX_CHARS));
     if (out.length >= maxLines) break;

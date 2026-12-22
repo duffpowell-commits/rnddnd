@@ -300,8 +300,10 @@ func _run() -> void:
 	_shot("ending")
 	_check(fights > rolls0 and game.fight_seen_fp, "FIGHT PASS (one first-person fight: %d attack rolls, all rolled by the host engine)" % fights)
 	var rv: Node3D = game.rv
-	_check(rv.swings >= 1 and rv.lunges >= 1 and rv.floats >= fights and rv.flashes >= 1,
-		"FIGHT FEEL PASS (your weapon swung %d times, skeletons stepped in %d times, %d damage/MISS words rose, %d hit flashes, %d blows jolted your view)" % [rv.swings, rv.lunges, rv.floats, rv.flashes, rv.jolts])
+	# The blow HURT FEEL drives by hand is taken off: every number here comes from a roll the host made.
+	var real := {"lunges": rv.lunges - int(_staged.lunges), "flashes": rv.flashes - int(_staged.flashes), "jolts": rv.jolts - int(_staged.jolts)}
+	_check(rv.swings >= 1 and int(real.lunges) >= 1 and rv.floats >= 1 and int(real.flashes) >= 1 and int(real.jolts) >= 1,
+		"FIGHT FEEL PASS (rolled by the host, the staged blow not counted: your weapon swung %d times, skeletons stepped in %d times, %d damage/MISS words rose, %d hit flashes, %d blows jolted your view)" % [rv.swings, real.lunges, rv.floats, real.flashes, real.jolts])
 	var epilogue := game.find_child("Epilogue", true, false) as Label
 	_check(game.over and _find("PLAY AGAIN") != null and epilogue != null and epilogue.text != "" and not save.exists(),
 		"ENDING PASS (ending '%s' with an epilogue line; save cleared)" % str(game.view.ending))
@@ -954,6 +956,8 @@ func _play_out(game: Node, fight_shot: String) -> void:
 					await _shot(fight_shot)
 					if fight_shot == "fight_first_person":
 						await _hurt_check(game, str(a.target))
+						await _real_blow_check(game)
+						continue
 				await _click("ATTACK")
 			"listen":
 				await _click("ROLL d20")
@@ -968,14 +972,19 @@ func _play_out(game: Node, fight_shot: String) -> void:
 
 ## A blow on your own hero in first person, shown directly: the bot's own fight may be watched on
 ## the map, so the look of being hit is driven here, once, with a skeleton that is really there.
+var _staged := {"lunges": 0, "flashes": 0, "jolts": 0}      # what HURT FEEL added by hand (not a real roll)
+
 func _hurt_check(game: Node, mob: String) -> void:
 	var rv: Node3D = game.rv
+	var was := {"lunges": rv.lunges, "flashes": rv.flashes, "jolts": rv.jolts}
 	var scale_was := Engine.time_scale
 	Engine.time_scale = 1.0
 	var jolts0: int = rv.jolts
 	var ready: bool = rv.mode == "fp" and rv._actors.has(mob)
 	if ready:
 		rv._strike_fx(mob, game.me(), {"ok": true, "label": "HIT", "dmg": 3})
+		for k in was:
+			_staged[k] = int(rv.get(k)) - int(was[k])
 	# Read at once (a slow build box draws few frames a second, and all three fade fast).
 	var struck: bool = ready and rv.jolts >= jolts0 + 1 and rv.hurt > 0.9 and rv._trauma > 0.5 and rv._recoil > 0.9
 	await _frames(2)                                               # two: this may be resumed after a draw, before any _process
@@ -986,6 +995,67 @@ func _hurt_check(game: Node, mob: String) -> void:
 	await _until(func(): return rv.hurt <= 0.01 and rv._trauma <= 0.01, 2.0)
 	_check(rv.hurt <= 0.01 and rv._trauma <= 0.01, "HURT SETTLES PASS (the jolt and the red edge are gone inside two seconds)")
 	Engine.time_scale = scale_was
+
+
+## The newest attack a skeleton rolled, off this screen's own log ({} if none after line `after`).
+func _mob_roll(game: Node, after: int) -> Dictionary:
+	var found := {}
+	for e in game.view.get("log", []):
+		if int(e.n) > after and e.roll.has("target") and str(game.view.actors.get(str(e.who), {}).get("kind", "")) == "mob":
+			found = e
+	return found
+
+
+## Does the dice strip, once the die has landed, say who hit whom and for how much?
+func _strip_reads(game: Node, after: int) -> bool:
+	await _until(func(): return game._die_spin <= 0.0, 2.0)
+	var e := _mob_roll(game, after)
+	var said: String = game.dice_label.text
+	return game.dice_box.visible and game.dice_title.text == str(e.text) and str(e.roll.label) in said \
+		and (not bool(e.roll.ok) or "%d damage" % int(e.roll.dmg) in said)
+
+
+## A blow the HOST rolled, taken in first person: stand there and end the turn until a skeleton lands
+## one. Whose turn it was, who swung at whom and the damage must be on the screen, and the view must
+## jolt by itself (nothing is driven by hand here; HURT FEEL above is the staged one).
+func _real_blow_check(game: Node) -> void:
+	var rv: Node3D = game.rv
+	var after := int(game.view.log[-1].n)
+	var jolts0: int = rv.jolts
+	var hp0 := int(game.view.actors[game.me()].hp)
+	var turn_named := false
+	var fp := true
+	var read := true
+	var rolls := 0
+	var blow := {}
+	for i in 10:
+		if not blow.is_empty() or str(game.view.phase) == "ended":
+			break
+		if game.my_turn():
+			await _click("END TURN")
+		var until := Time.get_ticks_msec() + 9000
+		while Time.get_ticks_msec() < until and str(game.view.phase) != "ended":
+			await _frames(1)
+			var now := str(game.view.active)
+			var who: Dictionary = game.view.actors.get(now, {})
+			if str(who.get("kind", "")) == "mob" and str(who.name).to_upper() in game.banner.text:
+				turn_named = true
+			var e := _mob_roll(game, after)
+			if not e.is_empty():
+				fp = fp and rv.mode == "fp"
+				read = (await _strip_reads(game, after)) and read
+				rolls += 1
+				after = int(_mob_roll(game, after).n)
+				if bool(e.roll.ok) and str(e.roll.target) == game.me():
+					blow = e
+					_shot("real_blow_first_person")
+					break
+			elif game.my_turn():
+				break
+	var lost := hp0 - int(game.view.actors[game.me()].hp)
+	_check(not blow.is_empty() and turn_named and fp and read and rv.jolts > jolts0 and lost >= int(blow.roll.dmg),
+		"REAL BLOW PASS (%d skeleton rolls by the host in first person: the banner named whose turn it was, the strip read \"%s\" and \"%s\", your view jolted, %d health gone)" % [
+			rolls, game.dice_title.text, game.dice_label.text, lost])
 
 
 ## A stand-in phone: a real WebSocket guest (same code the app uses to join someone else's table).
@@ -1027,6 +1097,16 @@ func _until(cond: Callable, secs := 8.0) -> bool:
 			return true
 		await _frames(2)
 	return cond.call()
+
+
+## The rules bot takes this phone's turns (through its own seat) until `done` or the session ends.
+func _bot_plays(game: Node, done: Callable) -> void:
+	var until := Time.get_ticks_msec() + 90000
+	while not done.call() and str(game.view.phase) != "ended" and Time.get_ticks_msec() < until:
+		var a: Dictionary = Bot.next_action(game.view, "blade")
+		if not a.is_empty():
+			get_node("/root/Net").client.act(a)
+		await _frames(2)
 
 
 ## The robot DM's live line. tools/autoplay.sh starts the real server (server/dm_server.mjs) with a
@@ -1098,10 +1178,47 @@ func _live_dm_checks() -> void:
 	var waited := Time.get_ticks_msec() - t0
 	_check(opened and dead.live == 0 and dead.fell_back >= 1 and str(game.view.phase) == "explore" and waited < int(net.dm_wait * 1000.0) + 1500,
 		"LIVE DM DOWN PASS (no server answering: the built-in lines opened the game after %d ms and play went on)" % waited)
-	net.dm_url = ""
 	await _click("PAUSE")
 	await _frames(5)
 	await _click("QUIT TO TITLE")
+	await _wait_scene("Title")
+	# ---- 4. A live server killed in the middle of the fight (the real process, SIGKILL).
+	var kill_url := ""
+	var kill_pid := 0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--dm-kill-url="):
+			kill_url = a.trim_prefix("--dm-kill-url=")
+		elif a.begins_with("--dm-kill-pid="):
+			kill_pid = int(a.trim_prefix("--dm-kill-pid="))
+	net.dm_url = kill_url
+	get_node("/root/Save").clear()
+	net.next_seed = 20261221
+	net.start_solo("torch")
+	get_node("/root/Loader").go("res://scenes/game.tscn")
+	await _wait_scene("Game")
+	game = get_tree().current_scene
+	await _frames(10)
+	await _click("START")
+	await _frames(10)
+	await _click("BLADE")
+	var doomed: RefCounted = net.table.narrator.provider
+	Engine.time_scale = 3.0
+	await _bot_plays(game, func(): return bool(game.view.fight))
+	var before_kill: int = doomed.live
+	var fell0: int = doomed.fell_back
+	if kill_pid > 0:
+		OS.kill(kill_pid)
+	t0 = Time.get_ticks_msec()
+	await _bot_plays(game, func(): return doomed.fell_back > fell0)
+	var gap := Time.get_ticks_msec() - t0
+	var in_fight := bool(game.view.fight)
+	await _bot_plays(game, func(): return false)
+	Engine.time_scale = 1.0
+	await _until(func(): return net.table._slots.is_empty(), 5.0)
+	_check(kill_pid > 0 and before_kill >= 3 and fell0 == 0 and in_fight and doomed.fell_back > 1 and str(game.view.phase) == "ended" and net.table._slots.is_empty(),
+		"LIVE DM KILLED PASS (the server gave %d lines, then its process was killed mid-fight: the next built-in line came %d ms later, %d beats were covered and the session played to its end)" % [before_kill, gap, doomed.fell_back])
+	net.dm_url = ""
+	await _click("TITLE")
 	await _wait_scene("Title")
 	get_node("/root/Save").clear()
 	get_tree().reload_current_scene()
@@ -1303,11 +1420,21 @@ func _table_checks() -> void:
 			if not a.is_empty():
 				g.client.act(a)
 				await _frames(12)
-	for i in 3:                                                     # a few blows so the TV has dice to show
+	var tv_after := int(game.view.log[-1].n) if not game.view.log.is_empty() else 0
+	var tv_reads := ""
+	for i in 8:                                                     # a few blows so the TV has dice to show
+		if i >= 3 and tv_reads != "":
+			break
 		for g in [ann, cy]:
 			var a2: Dictionary = Bot.next_action(g.client.view, "torch")
 			if not a2.is_empty():
 				g.client.act(a2)
+		if tv_reads == "" and await _until(func(): return not _mob_roll(game, tv_after).is_empty(), 6.0):
+			var turn: String = game.banner.text
+			if await _strip_reads(game, tv_after):
+				tv_reads = "%s / %s" % [game.dice_title.text, game.dice_label.text]
+			tv_after = int(game.view.log[-1].n)
+			print("  tv: banner \"%s\"" % turn.replace("\n", " | "))
 		await _until(func(): return not Rules.mob_turn_due(other.table.state), 6.0)
 		await _frames(10)
 	Engine.time_scale = 1.0
@@ -1315,6 +1442,7 @@ func _table_checks() -> void:
 	await _shot("tv_fight")
 	_check(game.role() == "tv" and game.act_btn == null and game.rv.mode == "top" and game.say_label.text != "" and bool(game.view.fight),
 		"TV VIEW PASS (map, turn banner, narration and dice; no controls): \"%s\"" % game.say_label.text)
+	_check(tv_reads != "" and "'S TURN" in game.banner.text, "TV BLOW PASS (a skeleton's host-rolled attack, readable on the table screen: \"%s\"; the banner says \"%s\")" % [tv_reads, game.banner.text.replace("\n", " | ")])
 	get_window().size = window_was                                 # not always 540x960: RESOLUTION picks a taller phone
 	await _frames(10)
 	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)

@@ -94,36 +94,61 @@ class Remote extends RefCounted:
 		whole.compile("(?<![\\p{L}\\p{M}\\p{N}_])(?:%s)(?![\\p{L}\\p{M}\\p{N}_])" % "|".join(parts))
 		return whole.sub(line, " ", true)
 
+	## What may stand right before and after the damage for it to be the whole number, and what turns it
+	## into another one. Same patterns as the server's (server/lib/prompt.mjs).
+	const BEFORE := "(?:^|[\\s\\p{Z}(\"'“‘«\\[—:])$"
+	const SIGNED := "(?i)(?:(?!—)[\\p{Pd}\\p{Sm}*/^⁻₋]|\\b(?:minus|negative|plus|times))[\\s\\p{Z}]*$"
+	const AFTER := "^(?:$|[\\s\\p{Z}.,!?;:)\"'”’»\\]…—])"
+	const SCALED := "(?i)^[\\s\\p{Z}]*(?:[\\p{Sm}*/^%‰]|(?:hundred|thousand|million|billion|dozen|score|percent|times|point|and (?:a|one) (?:half|third|quarter))\\b)"
+	const IN_WORDS := "(?i)\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|half|double|triple)(?:[\\s-]+\\p{L}+){0,2}[\\s-]+(?:damage|points?|health|hp)\\b"
+
+	static func _finds(pattern: String, text: String) -> bool:
+		var re := RegEx.new()
+		re.compile(pattern)
+		return re.search(text) != null
+
+	## True when the line makes a number up. It may state ONE number, once: the damage the dice gave,
+	## whole, in plain digits. "4.4", "-4", "4 4", "4%", "4 hundred", "９" and "twelve damage" are all
+	## other numbers. Same rule as the server (server/lib/prompt.mjs madeUpNumber).
+	static func made_up_number(line: String, ctx: Dictionary) -> bool:
+		var bare := without_names(line, [str(ctx.get("who", "")), str(ctx.get("target", ""))])
+		if _finds(IN_WORDS, bare):
+			return true
+		var digits := RegEx.new()
+		digits.compile("\\p{N}+")                  # any script's digits: ９, ٩, ⑫, ½
+		var runs := digits.search_all(bare)
+		if runs.is_empty():
+			return false
+		var dmg := int(ctx.get("dmg", 0))
+		if runs.size() > 1 or dmg == 0 or runs[0].get_string() != str(dmg):
+			return true
+		var before := bare.left(runs[0].get_start())
+		var after := bare.substr(runs[0].get_end())
+		return not _finds(BEFORE, before) or _finds(SIGNED, before) or not _finds(AFTER, after) or _finds(SCALED, after)
+
 	static func clean(lines: Variant, ctx: Dictionary, most: int) -> Array:
 		var out: Array = []
 		if not lines is Array:
 			return out
-		var digits := RegEx.new()
-		digits.compile("\\p{N}+")                  # any script's digits: ９, ٩, ⑫, ½
 		var off_room := RegEx.new()
 		off_room.compile(NOT_IN_ROOM)
 		var banned := RegEx.new()
 		banned.compile(str(TONE_BANS.get(str(ctx.get("tone", "spooky")), TONE_BANS["spooky"])))
-		var dmg := int(ctx.get("dmg", 0))
 		for raw in lines:
 			if not raw is String:
 				continue
 			var line := ""
 			for ch in str(raw):
 				line += " " if ch.unicode_at(0) < 32 or ch.unicode_at(0) == 127 else ch
-			line = " ".join(line.split(" ", false)).left(MAX_CHARS)
+			line = " ".join(line.split(" ", false))
 			if line == "":
 				continue
-			var made_up := false
-			for m in digits.search_all(without_names(line, [str(ctx.get("who", "")), str(ctx.get("target", ""))])):
-				if dmg == 0 or m.get_string() != str(dmg):      # only the damage, in plain digits
-					made_up = true
-			if made_up:
+			if made_up_number(line, ctx):                    # the whole line, before it is cut: "44" must not become "4"
 				continue
 			# These two read the line exactly as the table would: a name never hides a word.
 			if off_room.search(line) != null or banned.search(line) != null:
 				continue
-			out.append(line)
+			out.append(line.left(MAX_CHARS))
 			if out.size() >= most:
 				break
 		return out

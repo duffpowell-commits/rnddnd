@@ -42,6 +42,7 @@ var _mob_wait := 0.0
 var _next_seat := 1
 var _slots: Array = []                          # narration asked for, kept in the order the beats happened
 var _narrating := false
+var _closed := false                            # this phone left the table: nothing that arrives later may speak
 var _rng := RandomNumberGenerator.new()
 
 
@@ -233,7 +234,7 @@ func _narrate() -> void:
 
 
 func _ask(voice: RefCounted, beat: String, ctx: Dictionary, persona: String, vis: String, kind: String) -> void:
-	var slot := {"ready": false, "lines": [], "vis": vis, "kind": kind}
+	var slot := {"ready": false, "lines": [], "vis": vis, "kind": kind, "beat": beat, "ctx": ctx, "persona": persona}
 	_slots.append(slot)
 	voice.narrate(beat, ctx, persona, func(lines: Array):
 		slot.lines = lines
@@ -243,6 +244,8 @@ func _ask(voice: RefCounted, beat: String, ctx: Dictionary, persona: String, vis
 
 ## Say every line whose turn has come. Lines that arrive late get their own update to every seat.
 func _speak() -> void:
+	if _closed:
+		return
 	var said := false
 	while not _slots.is_empty() and bool(_slots[0].ready):
 		var slot: Dictionary = _slots.pop_front()
@@ -315,6 +318,13 @@ func view_of(seat: String) -> Dictionary:
 	return v
 
 
+## This phone is done with the table (quit, or another table opened). A line still on its way from
+## the live server lands on nothing: it must not reach the next session's screens.
+func close() -> void:
+	_closed = true
+	_slots.clear()
+
+
 # ---------------------------------------------------------------- save / restore (host restart)
 
 func snapshot() -> Dictionary:
@@ -323,7 +333,8 @@ func snapshot() -> Dictionary:
 		keep[id] = {"token": seats[id].token, "name": seats[id].name, "role": seats[id].role, "peer": -1,
 			"app": bool(seats[id].get("app", false))}
 	return {"session": session, "solo": solo, "next_seat": _next_seat, "seats": keep, "state": state, "remote": remote,
-		"invites": invites}
+		"invites": invites,
+		"pending": _slots.duplicate(true)}                          # lines asked for and not spoken yet
 
 
 static func restore(d: Dictionary) -> RefCounted:
@@ -336,4 +347,15 @@ static func restore(d: Dictionary) -> RefCounted:
 	t.state = d.get("state", {})
 	t.remote = d.get("remote", {})
 	t.invites = bool(d.get("invites", true))
+	# Lines that were still on their way when the app closed: the ones that had arrived are spoken as
+	# they are, the rest get the built-in line for their beat, in the order the beats happened. Nobody
+	# is seated yet, so every phone simply finds them in its first view.
+	t._narrating = true
+	for p in d.get("pending", []):
+		if bool(p.ready):
+			t._slots.append(p.duplicate(true))
+			t._speak()
+		else:
+			t._ask(t.prompts, str(p.beat), p.ctx, str(p.persona), str(p.vis), str(p.kind))
+	t._narrating = false
 	return t
