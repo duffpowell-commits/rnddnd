@@ -177,6 +177,17 @@ func _build_world() -> void:
 	var rock := StandardMaterial3D.new()
 	rock.albedo_color = Color("1b1d26")
 	rock.roughness = 1.0
+	# Packed earth under the flagstones, so a gap between two uneven tiles is dirt and not a hole.
+	var earth := MeshInstance3D.new()
+	var ground := PlaneMesh.new()
+	ground.size = Vector2(size.x - 2, size.y - 2) * Rules.CELL
+	earth.mesh = ground
+	var dirt := StandardMaterial3D.new()
+	dirt.albedo_color = Color("5a4c44")
+	dirt.roughness = 1.0
+	earth.material_override = dirt
+	earth.position = Vector3(size.x * Rules.CELL * 0.5, -0.02, size.y * Rules.CELL * 0.5)
+	add_child(earth)
 	for y in size.y:
 		for x in size.x:
 			var c := Rules.cell_center(x, y)

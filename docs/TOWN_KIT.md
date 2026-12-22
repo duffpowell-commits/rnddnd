@@ -23,6 +23,11 @@ A browser, or LOW graphics, gets `assets/models/town_lo/`: the same pieces, ligh
 - Bodies use the house skeleton (UAL bones), so any clip in `ual1/2_standard.glb` works. Add its name to `KEEP`
   in `tools/town/pack_bodies.gd`.
 
+- Paint only carries an alpha channel on pieces that glow (it costs double on the phone). The browser build ships
+  phone compression only; a desktop browser unpacks it, which is slower but right.
+- Browser size, Dec 22 2026: 28 MB of game files plus the 32 MB engine, 29 MB if the host squeezes them (it doesn't
+  yet). With KayKit the game files were 16 MB.
+
 ## Rebuild a piece
 pip: numpy scipy scikit-image numba trimesh embreex fast-simplification xatlas pillow. `export TOWN_OUT=/some/folder/`
 1. `cd tools/town/src && python3 cellar.py wall0 1024` (also `held.py`, `drown.py`, `bard.py`; bodies then need `skin.py`).
