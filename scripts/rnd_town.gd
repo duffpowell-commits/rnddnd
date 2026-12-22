@@ -19,8 +19,13 @@ static func dir() -> String:
 	return "res://assets/models/town_lo/" if light else "res://assets/models/town/"
 
 
+## Files follow the studio's name contract: rnddnd_town_<name>_v1.<ext>
+static func file(what: String, ext: String) -> String:
+	return "%srnddnd_town_%s_v1.%s" % [dir(), what, ext]
+
+
 static func has(piece_name: String) -> bool:
-	return ResourceLoader.exists(dir() + piece_name + ".res")
+	return ResourceLoader.exists(file(piece_name, "res"))
 
 
 static func paint(piece_name: String, shader := "town") -> ShaderMaterial:
@@ -29,7 +34,7 @@ static func paint(piece_name: String, shader := "town") -> ShaderMaterial:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/%s.gdshader" % shader)
 		for k in ["col", "orm", "nrm"]:
-			m.set_shader_parameter("t_" + k, load(dir() + piece_name + "_" + k + ".webp"))
+			m.set_shader_parameter("t_" + k, load(file(piece_name + "_" + k, "webp")))
 		m.set_shader_parameter("hemi", _hemi * (BODY_FILL if shader == "town_body" else 1.0))
 		_mats[key] = m
 	return _mats[key]
@@ -37,7 +42,7 @@ static func paint(piece_name: String, shader := "town") -> ShaderMaterial:
 
 static func piece(piece_name: String, s := 1.0) -> MeshInstance3D:
 	var n := MeshInstance3D.new()
-	n.mesh = load(dir() + piece_name + ".res")
+	n.mesh = load(file(piece_name, "res"))
 	n.material_override = paint(piece_name)
 	n.scale = Vector3.ONE * SCALE * s
 	return n
@@ -76,13 +81,13 @@ const BACK := {"bard": "prop_lute"}       # slung across the back
 
 
 static func has_body(body_name: String) -> bool:
-	return HOLDS.has(body_name) and ResourceLoader.exists(dir() + "body_%s.scn" % body_name)
+	return HOLDS.has(body_name) and ResourceLoader.exists(file("body_" + body_name, "scn"))
 
 
 ## A whole person (or what's left of one), feet at the origin, facing +Z, in game units.
 static func body(body_name: String) -> Node3D:
 	var root := Node3D.new()
-	var b: Node3D = (load(dir() + "body_%s.scn" % body_name) as PackedScene).instantiate()
+	var b: Node3D = (load(file("body_" + body_name, "scn")) as PackedScene).instantiate()
 	b.scale = Vector3.ONE * SCALE * float(SIZE.get(body_name, 1.0))
 	root.add_child(b)
 	(b.find_child("Mesh", true, false) as MeshInstance3D).material_override = paint("body_" + body_name, "town_body")

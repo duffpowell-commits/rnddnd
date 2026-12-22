@@ -1453,12 +1453,12 @@ func _town_pieces(light: bool, limit: int) -> void:
 			check(false, "no mesh for " + p)
 			continue
 		var tris := 0
-		var m: Mesh = load(Town.dir() + p + ".res")
+		var m: Mesh = load(Town.file(p, "res"))
 		for i in m.get_surface_count():
 			tris += m.surface_get_array_index_len(i) / 3
 		check(tris > 0 and tris <= limit, "%s is %d triangles (limit %d)" % [p, tris, limit])
 		for k in ["col", "orm", "nrm"]:
-			check(ResourceLoader.exists("%s%s_%s.webp" % [Town.dir(), p, k]), "no %s paint for %s" % [k, p])
+			check(ResourceLoader.exists(Town.file("%s_%s" % [p, k], "webp")), "no %s paint for %s" % [k, p])
 	Town.light = false
 
 

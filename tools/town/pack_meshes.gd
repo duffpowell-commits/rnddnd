@@ -30,5 +30,5 @@ func _initialize() -> void:
 		arr[Mesh.ARRAY_INDEX] = ix
 		var m := ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		print(a[i], " ", nf, " triangles ", error_string(ResourceSaver.save(m, a[1].path_join(a[i] + ".res"), ResourceSaver.FLAG_COMPRESS)))
+		print(a[i], " ", nf, " triangles ", error_string(ResourceSaver.save(m, a[1].path_join("rnddnd_town_%s_v1.res" % a[i]), ResourceSaver.FLAG_COMPRESS)))
 	quit()

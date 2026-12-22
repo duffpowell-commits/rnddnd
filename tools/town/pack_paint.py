@@ -40,6 +40,6 @@ for a in sys.argv[5:]:
     for k in ('col', 'orm', 'nrm'):
         i = Image.open(os.path.join(src, pre + n + '_' + k + '.png')); i = i.convert('RGBA' if k == 'col' else 'RGB'); w = s // 2 if k == 'orm' else s
         if i.width != w: i = i.resize((w, w), Image.LANCZOS)
-        p = os.path.join(out, n + '_' + k + '.webp'); i.save(p, quality=90 if k != 'nrm' else 93, method=6, exact=True); total += os.path.getsize(p)
+        p = os.path.join(out, 'rnddnd_town_%s_%s_v1.webp' % (n, k)); i.save(p, quality=90 if k != 'nrm' else 93, method=6, exact=True); total += os.path.getsize(p)
         if not os.path.exists(p + '.import'): open(p + '.import', 'w').write(IMP % p)
 print(len(sys.argv) - 5, 'pieces,', total // 1024, 'KB of paint')

@@ -6,7 +6,7 @@ Everything here is made in code by `tools/town/src`. No bought, downloaded or ge
 ## What is in
 | Part | Files | State |
 |---|---|---|
-| The Cellar Door room | 30 pieces in `assets/models/town/` | in the game |
+| The Cellar Door room | 30 pieces in `assets/models/town/`, each `rnddnd_town_<name>_v1` | in the game |
 | First-person hands | `hand_*`: sword, rapier, staff, axe, knife, lantern, key | in the game |
 | Drowned guest (red scarf) and drowned footman | `body_guest`, `body_footman` | in the game |
 | Bard | `body_bard` + lute and rapier | in the game |

@@ -19,7 +19,7 @@ func _initialize() -> void:
 		_own(b, b)
 		var ps := PackedScene.new()
 		ps.pack(b)
-		print(a[i], " ", error_string(ResourceSaver.save(ps, a[1].path_join("body_" + a[i] + ".scn"), ResourceSaver.FLAG_COMPRESS)))
+		print(a[i], " ", error_string(ResourceSaver.save(ps, a[1].path_join("rnddnd_town_body_%s_v1.scn" % a[i]), ResourceSaver.FLAG_COMPRESS)))
 		b.free()
 	quit()
 
