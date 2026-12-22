@@ -39,6 +39,7 @@ func _on_setting(key: String) -> void:
 func _build() -> void:
 	for c in get_children():
 		if not c.is_in_group("sheet") and c.name != "Backdrop":
+			c.name = "Old%d" % c.get_index()                        # it goes at the end of the frame: the new one gets the plain name
 			c.queue_free()
 	theme = UI.theme()
 	# Behind the menu: the cellar itself, torches burning, seen from where the heroes will stand.

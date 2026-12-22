@@ -87,6 +87,11 @@ func _run() -> void:
 		print("REMOTE CHECKS DONE" if not failed else "REMOTE CHECKS FAILED")
 		get_tree().quit(1 if failed else 0)
 		return
+	if "--only-moves" in OS.get_cmdline_user_args():               # dev shortcut: just the 3D character checks
+		await _character_checks()
+		print("MOVE CHECKS DONE" if not failed else "MOVE CHECKS FAILED")
+		get_tree().quit(1 if failed else 0)
+		return
 	if "--only-table" in OS.get_cmdline_user_args():               # dev shortcut: just the table checks
 		await _table_checks()
 		print("TABLE CHECKS DONE" if not failed else "TABLE CHECKS FAILED")
@@ -335,6 +340,17 @@ func _run() -> void:
 	_check("build:" in txt and "device:" in txt, "BUGREPORT PASS")
 	await _click("CLOSE")
 
+	await _character_checks()
+
+	if not failed:
+		print("AUTOPLAY PASS")
+	get_tree().quit(1 if failed else 0)
+
+
+## The dev menu and the 3D character test, from the title.
+func _character_checks() -> void:
+	get_node("/root/Settings").set_value("left_handed", true)      # the harder side: the buttons share it with BACK
+	await _frames(5)
 	# Debug menu (dev builds): 5 taps on the version number.
 	for i in 5:
 		await _click_node(get_tree().current_scene.find_child("Version", true, false))
@@ -346,16 +362,19 @@ func _run() -> void:
 	await _click("3D CHARACTER TEST")
 	await _wait_scene("CharacterTest")
 	await _frames(20)
+	var over: PackedStringArray = []                                  # a tap on one button must never be a tap on another (BACK leaves the scene)
+	var keys := get_tree().current_scene.find_children("*", "Button", true, false).filter(func(k): return k.is_visible_in_tree())
+	for i in keys.size():
+		for j in i:
+			if keys[i].get_global_rect().intersects(keys[j].get_global_rect()):
+				over.append("%s on %s" % [keys[i].text, keys[j].text])
+	_check(over.is_empty(), "BUTTONS APART PASS (3D test: %d buttons, none on another%s)" % [keys.size(), "" if over.is_empty() else ": " + ", ".join(over)])
 	var coach_was: bool = get_tree().current_scene.has_node("UI/Root/Coach_move")
 	await _movement_checks(get_tree().current_scene)
 	await _standards_checks(get_tree().current_scene, coach_was)
 	await _tune_checks(get_tree().current_scene)
 	if clip != "":
 		await _record_clip(get_tree().current_scene)
-
-	if not failed:
-		print("AUTOPLAY PASS")
-	get_tree().quit(1 if failed else 0)
 
 
 # ---------------------------------------------------------------- 3D movement checks
