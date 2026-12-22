@@ -63,31 +63,74 @@ class Remote extends RefCounted:
 	## Lines from somewhere this phone does not control are cleaned before the table sees them: at
 	## most `most` short lines, and no number the rules did not hand over (a model that writes
 	## "takes 12 damage" when the dice said 4 has made it up, so that line is dropped).
+	## The line with the heroes' names blanked, for the NUMBER check only: digits inside a hero's own
+	## name ("Bo2") are not a made-up number. Whole names only, longest first, and a name with no
+	## letter in it ("12") excuses nothing. Same rule as the server (server/lib/prompt.mjs withoutNames).
+	static func without_names(line: String, names: Array) -> String:
+		var letter := RegEx.new()
+		letter.compile("\\p{L}")
+		var own: Array = names.filter(func(n: String) -> bool: return letter.search(n) != null)
+		if own.is_empty():
+			return line
+		own.sort_custom(func(a: String, b: String) -> bool: return a.length() > b.length())
+		var parts: Array = []
+		for n in own:
+			var text := ""
+			for ch in str(n):
+				text += "\\" + ch if ch in "\\^$.|?*+()[]{}" else ch     # a name is text, never a pattern
+			parts.append(text)
+		var whole := RegEx.new()
+		whole.compile("(?<![\\p{L}\\p{M}\\p{N}_])(?:%s)(?![\\p{L}\\p{M}\\p{N}_])" % "|".join(parts))
+		return whole.sub(line, " ", true)
+
+	## What may stand right before and after the damage for it to be the whole number, and what turns it
+	## into another one. Same patterns as the server's (server/lib/prompt.mjs).
+	const BEFORE := "(?:^|[\\s\\p{Z}(\"'“‘«\\[—:])$"
+	const SIGNED := "(?i)(?:(?!—)[\\p{Pd}\\p{Sm}*/^⁻₋]|\\b(?:minus|negative|plus|times))[\\s\\p{Z}]*$"
+	const AFTER := "^(?:$|[\\s\\p{Z}.,!?;:)\"'”’»\\]…—])"
+	const SCALED := "(?i)^[\\s\\p{Z}]*(?:[\\p{Sm}*/^%‰]|(?:hundred|thousand|million|billion|dozen|score|percent|times|point|and (?:a|one) (?:half|third|quarter))\\b)"
+	const IN_WORDS := "(?i)\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|half|double|triple)(?:[\\s-]+\\p{L}+){0,2}[\\s-]+(?:damage|points?|health|hp)\\b"
+
+	static func _finds(pattern: String, text: String) -> bool:
+		var re := RegEx.new()
+		re.compile(pattern)
+		return re.search(text) != null
+
+	## True when the line makes a number up. It may state ONE number, once: the damage the dice gave,
+	## whole, in plain digits. "4.4", "-4", "4 4", "4%", "4 hundred", "９" and "twelve damage" are all
+	## other numbers. Same rule as the server (server/lib/prompt.mjs madeUpNumber).
+	static func made_up_number(line: String, ctx: Dictionary) -> bool:
+		var bare := without_names(line, [str(ctx.get("who", "")), str(ctx.get("target", ""))])
+		if _finds(IN_WORDS, bare):
+			return true
+		var digits := RegEx.new()
+		digits.compile("\\p{N}+")                  # any script's digits: ９, ٩, ⑫, ½
+		var runs := digits.search_all(bare)
+		if runs.is_empty():
+			return false
+		var dmg := int(ctx.get("dmg", 0))
+		if runs.size() > 1 or dmg == 0 or runs[0].get_string() != str(dmg):
+			return true
+		var before := bare.left(runs[0].get_start())
+		var after := bare.substr(runs[0].get_end())
+		return not _finds(BEFORE, before) or _finds(SIGNED, before) or not _finds(AFTER, after) or _finds(SCALED, after)
+
 	static func clean(lines: Variant, ctx: Dictionary, most: int) -> Array:
 		var out: Array = []
 		if not lines is Array:
 			return out
-		var digits := RegEx.new()
-		digits.compile("\\d+")
-		var dmg := int(ctx.get("dmg", 0))
 		for raw in lines:
 			if not raw is String:
 				continue
 			var line := ""
 			for ch in str(raw):
 				line += " " if ch.unicode_at(0) < 32 or ch.unicode_at(0) == 127 else ch
-			line = " ".join(line.split(" ", false)).left(MAX_CHARS)
+			line = " ".join(line.split(" ", false))
 			if line == "":
 				continue
-			# Digits inside a hero's own name ("Bo2") are not a made-up number.
-			var bare := line.replace(str(ctx.get("who", "\n")), " ").replace(str(ctx.get("target", "\n")), " ")
-			var made_up := false
-			for m in digits.search_all(bare):
-				if dmg == 0 or int(m.get_string()) != dmg:
-					made_up = true
-			if made_up:
+			if made_up_number(line, ctx):                    # the whole line, before it is cut: "44" must not become "4"
 				continue
-			out.append(line)
+			out.append(line.left(MAX_CHARS))
 			if out.size() >= most:
 				break
 		return out

@@ -13,7 +13,7 @@ lines. Nothing here needs Duff's OK until a real provider goes in.
 
 ```sh
 node server/dm_server.mjs            # mock provider, port 8787, ledger in ./dm_ledger.json
-node --test --test-reporter=tap server/dm_server.test.mjs   # 21 tests, no network, no money
+node --test --test-reporter=tap server/dm_server.test.mjs server/ledger_restart.test.mjs   # no network, no money
 python3 server/mutation_check.py     # breaks each guard on purpose; every one must go red
 ```
 
@@ -24,7 +24,8 @@ No dependencies. Node 20 or newer.
 | `PORT`, `HOST` | `8787`, `0.0.0.0` | where it listens |
 | `DM_PROVIDER` | `mock` | `mock` (free), or `mock-metered` (a PRETEND price, to watch the cap trip). Anything else refuses to start |
 | `DM_CAP_USD` | `5` | monthly cap. Can only LOWER the cap; `50` still means `5` |
-| `DM_LEDGER` | `dm_ledger.json` | where the month's count is kept |
+| `DM_LEDGER` | `dm_ledger.json` | the file that keeps the month's count. Blank is refused. If it is missing, a server whose calls cost anything (`mock-metered` too) refuses to start |
+| `DM_LEDGER_NEW` | none | `yes` on the very first start only: makes the ledger. Refused when one is already there, so it can't hide a lost file later |
 | `DM_TABLE_PASS` | none | optional shared word the host phone must send |
 | `DM_MOCK_PRICE_USD` | `0.25` | pretend price per call for `mock-metered` only |
 | `DM_API_KEY` | none | a live provider's key, when one exists. Never logged, never sent back |
@@ -37,8 +38,9 @@ No dependencies. Node 20 or newer.
 - `beat` must be one of the 21 beats the rules engine emits (`lib/prompt.mjs`). The phone cannot
   send a prompt. The prompt is built here, so this is not a free chat endpoint.
 - Names are cut to 20 plain characters on one line. Damage is a whole number.
-- The answer is at most 2 short lines (3 for the opening). A line with a number the rules did not
-  give is dropped: the model made it up.
+- The answer is at most 2 short lines (3 for the opening). A line may state one number, once:
+  the damage the dice gave, whole, in plain digits. `4.4`, `-4`, `4%`, `９` or "twelve damage" drops the
+  line. Server and phone run the same cases (`line_cases.json`).
 - `200 {lines}` or an error: `400` bad request, `401` wrong pass, `402` cap reached, `413` too big,
   `429` slow down, `502` provider failed. On anything but 200 the phone uses its built-in line and
   stops asking for a while (30 s after a failure, 10 min after `402`).
@@ -54,13 +56,19 @@ No dependencies. Node 20 or newer.
    next start counts the hold as spent.
 3. After the call, the real cost replaces the hold. A failed call, or a cost it cannot read, is
    charged the full hold.
-4. A ledger file it cannot read locks spending. It never restarts from zero by itself.
+4. A ledger file it cannot read, or with any field missing, locks spending. A missing file stops the
+   server from starting. It never restarts from zero by itself.
 5. The cap is `HARD_CAP_MICRO = 5_000_000` (micro-dollars) in code. Settings can lower it only.
 6. A new month (UTC) starts at zero. A clock set backwards does not reopen the old month.
 
 Limits a reviewer should know:
 
-- **One server per ledger file.** Two servers on two files would each allow the full cap.
+- **One server per ledger file, enforced.** `<ledger>.lock` is taken before the file is read and checked
+  before every write. A second server refuses to start; a lock left by a server that died on this
+  machine is taken over. Anything unclear (another machine, an unreadable lock) is refused, with the
+  file to delete in the message. Two servers on two *different* files would still each allow the full cap.
+- Every count is flushed to the disk before the call it pays for. That order is by design; a real power
+  cut has not been tested.
 - The count is this server's own arithmetic from the provider's reported token use and the price
   table in the provider. It is not the provider's invoice. When a real provider goes in, set a
   matching spend limit in that provider's own dashboard as well (Duff, on his account).

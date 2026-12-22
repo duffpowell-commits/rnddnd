@@ -86,6 +86,45 @@ export function buildPrompt(req) {
 }
 
 /**
+ * The line with the heroes' names blanked, for the NUMBER check only: digits inside a player's own
+ * name ("Bo2") are not a made-up number. Whole names only ("Bo2" says nothing about "Bo25"), longest
+ * first ("Bo" must not break up "Bo 2"), and a name with no letter in it ("12") excuses nothing.
+ * The same rule runs on the phone: scripts/rnd_narrator.gd Remote.without_names.
+ */
+function withoutNames(line, names) {
+  const own = names.filter((n) => /\p{L}/u.test(n)).sort((a, b) => b.length - a.length)
+    .map((n) => n.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"));
+  if (own.length === 0) return line;
+  return line.replace(new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(?:${own.join("|")})(?![\\p{L}\\p{M}\\p{N}_])`, "gu"), " ");
+}
+
+// What may stand right before and right after the damage for it to be the whole number, and what turns
+// it into another one: a sign or an operator (also across a space), a unit or a scale after it.
+const BEFORE = /(?:^|[\s("'“‘«\[—:])$/u;
+const SIGNED = /(?:(?!—)[\p{Pd}\p{Sm}*\/^⁻₋]|\b(?:minus|negative|plus|times))[\s\p{Z}]*$/iu;
+const AFTER = /^(?:$|[\s.,!?;:)"'”’»\]…—])/u;
+const SCALED = /^[\s\p{Z}]*(?:[\p{Sm}*\/^%‰]|(?:hundred|thousand|million|billion|dozen|score|percent|times|point|and (?:a|one) (?:half|third|quarter))\b)/iu;
+// The same claim in words ("twelve damage"): the dice speak in digits, so it is never needed.
+const IN_WORDS = /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|half|double|triple)(?:[\s-]+\p{L}+){0,2}[\s-]+(?:damage|points?|health|hp)\b/iu;
+
+/**
+ * True when the line makes a number up. It may state ONE number, once: the damage the dice gave, whole,
+ * in plain digits. "4.4", "-4", "4 4", "4%", "4 hundred", "９" and "twelve damage" are all other numbers.
+ * Better a good line lost now and then (the phone has a built-in one) than a wrong number at the table.
+ * Same rule on the phone: scripts/rnd_narrator.gd Remote.made_up_number.
+ */
+export function madeUpNumber(line, facts) {
+  const bare = withoutNames(line, [facts.who, facts.target]);
+  if (IN_WORDS.test(bare)) return true;
+  const runs = [...bare.matchAll(/\p{N}+/gu)];        // any script's digits: ９, ٩, ⑫, ½
+  if (runs.length === 0) return false;
+  if (runs.length > 1 || facts.dmg === 0 || runs[0][0] !== String(facts.dmg)) return true;
+  const before = bare.slice(0, runs[0].index);
+  const after = bare.slice(runs[0].index + runs[0][0].length);
+  return !BEFORE.test(before) || SIGNED.test(before) || !AFTER.test(after) || SCALED.test(after);
+}
+
+/**
  * Clean what a provider wrote: at most `maxLines` short lines, and no number the rules did not give.
  * A line that states any other number is dropped (the model made it up).
  */
@@ -94,10 +133,7 @@ export function cleanLines(text, facts, maxLines = MAX_LINES) {
   for (const raw of String(text ?? "").split(/\r?\n/)) {
     const line = raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
     if (line === "") continue;
-    // Digits inside a player's own name ("Bo2") are not a made-up number.
-    const bare = line.replaceAll(facts.who, " ").replaceAll(facts.target, " ");
-    const numbers = bare.match(/\d+/g) ?? [];
-    if (numbers.some((n) => Number(n) !== facts.dmg || facts.dmg === 0)) continue;
+    if (madeUpNumber(line, facts)) continue;
     out.push(line.slice(0, MAX_CHARS));
     if (out.length >= maxLines) break;
   }

@@ -23,3 +23,5 @@ docs/renders/eyes/
 # The browser client the host phone serves to same-room guests: built by CI inside the Android
 # job (never committed), read at res://webclient/ by scripts/rnd_http.gd.
 webclient/
+# the robot-DM server's month count, lock and temporary files
+dm_ledger.json*

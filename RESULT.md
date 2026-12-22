@@ -13,6 +13,26 @@ rules), **server tests** (node), **bot** (the autoplay run: real taps, real sock
 one build box), **browser** (a desktop browser on the build box), **device** (a real phone).
 **There is no device evidence. None.**
 
+## A0. Fixes after the review of `7d5ea58` (Dec 22 2026)
+
+- **The month's count can't quietly start over.** A blank `DM_LEDGER` is refused, a missing file stops
+  a server whose calls cost anything, `DM_LEDGER_NEW=yes` makes the first one and only the first one,
+  every field must be there, one server per file (lock taken before the file is read, checked before
+  every write), and each count is flushed to the disk before its call. Real processes, killed and
+  raced: `server/ledger_restart.test.mjs`.
+- **One number, once.** A narrated line may state only the damage, whole, in plain digits: no `4.4`,
+  `-4`, `4%`, `９`, "twelve damage", and a hero's name excuses only its own digits. One list of cases
+  for server and phone: `server/line_cases.json`.
+- **Lines on their way survive a restart** (`Table.snapshot` `pending`): spoken once, in order, in the
+  built-in words. **A late answer can't reach the next session**: on `7d5ea58` it put the old table on
+  the new one's screen (`Table.close`, called by `Net.stop`).
+- **Bot**: `LIVE DM KILLED PASS` kills the real server mid-fight; `REAL BLOW PASS` takes a blow the
+  host rolled, in first person; `TV BLOW PASS` reads one off the table screen; `FIGHT FEEL PASS` no
+  longer counts the staged blow.
+- **Proof**: `docs/proof/review_fixes_pr2_2026-12-22.txt`. **Not proven**: a power cut, two servers on
+  two different files, a real phone, TV or Safari. A number in words that isn't about damage ("two
+  skeletons") is allowed on purpose.
+
 ## A. After the scope lock (Dec 21 2026)
 
 ### A1. The six pieces of slice 1

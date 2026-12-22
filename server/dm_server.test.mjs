@@ -228,6 +228,17 @@ test("answers are cut to short lines and a made-up number is dropped", () => {
   assert.deepEqual(cleanLines("", facts), []);
 });
 
+test("names: the shared cases (server/line_cases.json; the phone runs the same ones)", () => {
+  const { cases } = JSON.parse(fs.readFileSync(new URL("./line_cases.json", import.meta.url), "utf8"));
+  assert.ok(cases.length >= 12);
+  const wrong = [];
+  for (const c of cases) {
+    const got = cleanLines(c.text.join("\n"), { who: c.who, target: c.target, dmg: c.dmg, hands: [] }, 2, c.tone);
+    if (JSON.stringify(got) !== JSON.stringify(c.keep)) wrong.push(`${c.why}: got ${JSON.stringify(got)}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
 test("a provider answer with nothing usable is an error, not an empty success", async () => {
   const s = await serve(createApp({ provider: pricedFake({ text: "Take 50 damage and 20 gold." }), ledger: new Ledger(), ...freeLimits() }));
   try {
