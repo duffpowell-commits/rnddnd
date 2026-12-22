@@ -55,7 +55,8 @@ def lamp_l():
     """a lantern on a short hooked rod"""
     P=[tubeP('rod',[on(-.12),on(.06),on(.22),on(.33),on(.375,.045,-.02),on(.35,.10,-.035),on(.325,.10,-.035)],[.012,.0115,.010,.009,.008,.0065,.005],IRON(2),7,3)]+[turn(p,np.eye(3),on(.325,.10,-.035)-A([0,0,.140])) for p in glassy(lantern((0,0,0),.92,'ln','4b4238','ffbe5a'))]
     return P+sleeve('4a3024','2e1e18',leath('5b3c28',seed=6),cloth('4c4642','2f2a2e',seed=7),False)
-def key_l(): return key_('ky',on(.115),ry(np.pi)@rz(.5),.19,BRASS(3))+[Part('stm',lambda p: cone(p,on(-.02),on(.140),.006,.006),on(-.04)-.02,on(.15)+.02,.004,BRASS(3),60)]+sleeve('4a3024','2e1e18',leath('5b3c28',seed=6),cloth('4c4642','2f2a2e',seed=7),False)
+# the key's stem is too thin to hold, so its handle is wound with leather to fill the fist (Codex, Dec 22 2026)
+def key_l(): return [grip_(-.062,.042,.0142,'4a3024',seed=9)]+key_('ky',on(.115),ry(np.pi)@rz(.5),.19,BRASS(3))+[Part('stm',lambda p: cone(p,on(-.02),on(.140),.006,.006),on(-.04)-.02,on(.15)+.02,.004,BRASS(3),60)]+sleeve('4a3024','2e1e18',leath('5b3c28',seed=6),cloth('4c4642','2f2a2e',seed=7),False)
 PROP=dict(p_sword=lambda: sword()[:-len(sleeve('4a3024','2e1e18',None,None,False,bare=True))-1],p_rapier=lambda: [p for p in rapier() if p.name not in('fist','cuf','slv','farm','lace')],p_staff=lambda: [p for p in staff() if p.name not in('fist','cuf','slv','farm','lace')],p_axe=lambda: [p for p in axe() if p.name not in('fist','cuf','slv','farm','lace')],p_knife=lambda: [p for p in knife() if p.name not in('fist','cuf','slv','farm','lace')])
 for k_,g_ in dict(p_lamp='lamp_l',p_key='key_l').items(): PROP[k_]=lambda g_=g_: [p for p in globals()[g_]() if p.name not in('fist','cuf','slv','farm','lace')]
 PROP['p_blade']=lambda: [p for p in knife(.34) if p.name not in('fist','cuf','slv','farm','lace')]

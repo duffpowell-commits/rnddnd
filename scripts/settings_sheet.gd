@@ -41,6 +41,7 @@ static func open(parent: Node) -> VBoxContainer:
 	var q_b := UI.button("GRAPHICS: " + Quality.NAMES[maxi(int(s.get_value("tier")), 0)])
 	q_b.name = "tier"
 	q_b.pressed.connect(func():
+		s.set_value("tier_by_hand", true)
 		Quality.apply(parent.get_tree(), (maxi(int(s.get_value("tier")), 0) + 1) % 3)
 		q_b.text = "GRAPHICS: " + Quality.NAMES[int(s.get_value("tier"))])
 	col.add_child(q_b)
