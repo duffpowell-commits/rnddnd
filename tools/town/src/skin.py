@@ -1,7 +1,8 @@
 """python3 skin.py bard|ragged: joints and vertex weights for the game's skeleton (bone names and rest turns come from the game's own heroes)"""
 import sys,json; from bard import *
 if sys.argv[1] in("guest","footman"): from drown import *
-n=sys.argv[1]; PFX='lo_' if float(os.environ.get('LOWF',0)) else ''; J=trig(); d=np.load(core.OUT+PFX+'bd_'+n+'_skin.npz'); V=d['V']; names=d['names'][d['part']]
+if sys.argv[1] in("knight","mage","rogue","barbarian"): from party import trig_
+n=sys.argv[1]; PFX='lo_' if float(os.environ.get('LOWF',0)) else ''; J=trig_(n) if n in('knight','mage','rogue','barbarian') else trig(); d=np.load(core.OUT+PFX+'bd_'+n+'_skin.npz'); V=d['V']; names=d['names'][d['part']]
 pl,nk=J['pel'],J['neck']; B={'root':A([0,0,0.]),'pelvis':pl-A([0,0,.005]),'spine_01':pl+A([0,0,.105]),'spine_02':pl+A([0,0,.215]),'spine_03':pl+A([0,0,.325]),'neck_01':nk+A([0,.004,.0]),'Head':nk+A([0,-.010,.060])}; FG=('index','middle','ring','pinky'); HL=1.0; HJ={}
 for k,s in(('L','_l'),('R','_r')):
     m=1 if k=='L' else -1; wr=J['wr'+k]; B['clavicle'+s]=nk+A([m*.022,-.02,-.035]); B['upperarm'+s]=J['sh'+k]; B['lowerarm'+s]=J['el'+k]; B['hand'+s]=wr; B['thigh'+s]=J['hip'+k]; B['calf'+s]=J['kn'+k]; B['foot'+s]=J['an'+k]; B['ball'+s]=A([J['an'+k][0],J['an'+k][1]-.105,.024])
