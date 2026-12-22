@@ -40,6 +40,7 @@ var _dirty := false
 var _save_wait := 0.0
 var _retry := 0.0
 var _was_open := false
+var _wake := false                    # somebody said to play on: the next dial may wake a sleeping room
 var _meta_sent := ""
 var _req: HTTPRequest
 var _kick_at: Dictionary = {}         # room seat id -> msec: refused seats are hung up on a moment later
@@ -108,13 +109,17 @@ func _fail() -> void:
 	status_changed.emit()
 
 
+func host_url() -> String:
+	return "%s/v1/table/%s?as=host&key=%s%s" % [ws_base(base), code, key, "&wake=1" if _wake else ""]
+
+
 func _dial() -> void:
 	_ws = WebSocketPeer.new()
 	_ws.inbound_buffer_size = 1 << 18
 	_ws.outbound_buffer_size = 1 << 20
 	_was_open = false
 	_meta_sent = ""
-	if _ws.connect_to_url("%s/v1/table/%s?as=host&key=%s" % [ws_base(base), code, key]) != OK:
+	if _ws.connect_to_url(host_url()) != OK:
 		status = "reconnecting"
 
 
@@ -123,11 +128,14 @@ func _dial() -> void:
 func watch(t: RefCounted) -> void:
 	table = t
 	table.changed.connect(func(): _dirty = true)
-	table.acted.connect(_play_on)
+	table.acted.connect(play_on)
 
 
-func _play_on() -> void:
+## Somebody at this table plays on: a move, or the host's WAKE THE TABLE button. Only this wakes a
+## sleeping room; a line that redials by itself, or an app opened again, is told it is asleep.
+func play_on() -> void:
 	if status == "asleep":
+		_wake = true
 		status = "reconnecting"
 		status_changed.emit()
 		_dial()
@@ -242,6 +250,7 @@ func _process(dt: float) -> void:
 	if st == WebSocketPeer.STATE_OPEN:
 		if not _was_open:
 			_was_open = true
+			_wake = false
 			status = "online"
 			_meta()
 			_save_now()
@@ -276,7 +285,7 @@ func _process(dt: float) -> void:
 			status = "not_host"
 			status_changed.emit()
 			return
-		if _ws.get_close_code() == 4002:                     # nobody played for 30 minutes: see _play_on
+		if _ws.get_close_code() == 4002:                     # nobody played for 30 minutes: see play_on
 			_ws = null
 			status = "asleep"
 			status_changed.emit()

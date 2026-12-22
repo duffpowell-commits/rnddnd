@@ -336,10 +336,60 @@ test("a table that fell asleep stays asleep until its own host wakes it: no seat
   assert.equal(c.got.length, 0);
   const woken = new Room({ store: r.store, rand, now: r.now, send: (s, t) => s.got.push(JSON.parse(t)), close: () => {} });
   assert.equal(woken.attach(r.sock("x"), { as: "seat" }).code, 4002, "a server restart doesn't wake it either");
-  assert.equal(host(r).closed, null, "the same host, with its key, wakes it");
+  // A host phone that only reconnects (its line dropped, or its app was opened again) wakes nothing.
+  const redial = r.room.attach(r.sock("redial"), { as: "host", key: "hostkey" });
+  assert.deepEqual([redial.ok, redial.code], [false, 4002]);
+  assert.equal(r.room.meta.lastAt, sleptAt);
+  assert.equal(r.room.attach(r.sock("fake"), { as: "host", key: "guess", wake: "1" }).code, 4003, "a stranger can't wake it");
+  const awake = r.sock("awake");
+  assert.equal(r.room.attach(awake, { as: "host", key: "hostkey", wake: "1" }).ok, true, "the host said to play on");
+  assert.equal(awake.closed, null);
   const back = r.sock("back");
   assert.equal(r.room.attach(back, { as: "seat" }).ok, true);
   assert.deepEqual(claim(r, "bbb", 9).c.got, [{ t: "host_here" }]);
+});
+
+test("a host that froze just before the 30 minutes were up is replaced, not waited for", () => {
+  for (const before of [100, 3000, LIMITS.quietMs - 100, LIMITS.quietMs + 100]) {
+    const { r, h } = handoffRig();
+    const app = r.sock("app");
+    r.room.attach(app, { as: "seat" });
+    let due = r.room.tick();
+    const run = (until) => {                                     // Cloudflare's clock: only when tick() asked for it
+      while (due !== null && due <= until) {
+        r.at(Math.max(0, due - r.now()));
+        due = r.room.tick();
+      }
+      r.at(until - r.now());
+    };
+    const idleAt = r.room.meta.lastAt + LIMITS.idleMs;
+    while (r.now() + 3000 < idleAt - before) {                   // the host beats, nobody plays
+      run(r.now() + 3000);
+      if (r.room.message(h, JSON.stringify({ t: "beat" }))) due = r.room.tick();
+    }
+    const spoke = r.now();
+    run(spoke + LIMITS.quietMs);                                 // and then it says nothing more
+    assert.equal(app.got.at(-1)?.t, "host_away", `froze ${idleAt - spoke} ms before: the seats are told it is away`);
+    assert.equal(app.closed, null, "and they are not sent off as if the table slept");
+    run(spoke + 2 * LIMITS.quietMs);                             // an app phone asks 8 s after it was told
+    const { c, res } = claim(r, "bbb", 9);
+    assert.equal(res.ok, true);
+    due = r.room.tick();
+    run(spoke + LIMITS.handoffMs);
+    assert.equal(c.got[0]?.t, "you_host", `froze ${idleAt - spoke} ms before the table would sleep`);
+  }
+});
+
+test("seats left alone at a table with no host are let go after 30 minutes, on Cloudflare's clock too", () => {
+  const { r, h } = handoffRig();
+  const web = r.sock("web");
+  r.room.attach(web, { as: "seat" });
+  r.room.detach(h);
+  const due = r.room.tick();
+  assert.ok(due <= r.now() + LIMITS.idleMs + 1, "the next wake-up is the idle close, not the checkpoint's 24 hours");
+  r.at(due - r.now() + 1);
+  r.room.tick();
+  assert.equal(web.closed?.code, 4002);
 });
 
 test("a table whose host line was already gone can still be taken over later", () => {
@@ -393,6 +443,7 @@ test("helpers", () => {
   assert.equal(codeFromPath("/v1/table/ABC234"), "");
   assert.equal(codeFromPath("/v1/table/abc"), "");
   assert.equal(socketParams("/v1/table/abc234?as=claim&heir=h&id=x&score=7").score, "7");
+  assert.equal(socketParams("/v1/table/abc234?as=host&key=k&wake=1").wake, "1");
 });
 
 // ---------------------------------------------------------------- real sockets through the Node copy

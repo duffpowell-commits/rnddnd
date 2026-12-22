@@ -1600,6 +1600,7 @@ func _remote_checks() -> void:
 	var pat_hero: String = Rules.actor_of_seat(first.table.state, str(pat.client.seat))
 	var pat_turn: bool = Rules.active(first.table.state) == pat_hero
 	net.away_pass = 8.0                                            # the real wait is 60 s (TUNE away_pass)
+	var took_before: int = net.took_over
 	var t_dead := Time.get_ticks_msec()
 	pat.queue_free()
 	rel.stop()
@@ -1609,7 +1610,7 @@ func _remote_checks() -> void:
 	await _frames(4)
 	_check(net.status != "reconnecting" or (game.banner.text.contains("RECONNECTING") and _words_fit(game.banner)),
 		"RECONNECT BANNER PASS (\"%s\" fits the banner without a word split)" % game.banner.text.replace("\n", " "))
-	var moved: bool = await _until(func(): return net.mode == "host" and net.took_over == 1 and net.table != null, 30.0)
+	var moved: bool = await _until(func(): return net.mode == "host" and net.took_over == took_before + 1 and net.table != null, 30.0)
 	var took_s := (Time.get_ticks_msec() - t_dead) / 1000.0
 	var far_back := false
 	if moved:
@@ -1726,17 +1727,105 @@ func _sleeping_table_checks() -> void:
 	net.join_remote(code, "player", "Me")
 	var back: bool = await _until(func(): return net.status == "online" and str(net.client.seat) == seat and int(first.table.seats[seat].peer) >= 0, 10.0)
 	_check(woke and back and first.table.seats.size() == 2, "TABLE WAKES PASS (the host played on and its room opened again; this phone joined by the same code and has its own seat back)")
+
+	# Third review: the host freezes a moment BEFORE the quiet time is up. That is a lost host, not a
+	# sleeping table: this phone takes over (it froze about 1 s before the 5 s this server allows).
+	await get_tree().create_timer(4.4).timeout
+	var awake_then: bool = rel.online() and net.status == "online"
+	first.set_process(false)
+	rel.set_process(false)
+	var took: bool = await _until(func(): return net.mode == "host" and net.took_over == took_was + 1 and net.relay != null and net.relay.online(), 25.0)
+	rel.set_process(true)
+	var out: bool = await _until(func(): return rel.status == "not_host", 8.0)
+	_check(awake_then and took and out and str(net.client.seat) == seat,
+		"FROZEN AT THE IDLE CLOSE PASS (the host froze just before the table would have slept; this phone took it over, and the old host is out)")
 	pat.queue_free()
 	rel.stop()
 	rel.queue_free()
 	first.close()
 	first.queue_free()
+	await _absent_host_checks(game, url)
 	net.dm_url = url_was
 	net.stop()
 	save.clear()
 	get_tree().change_scene_to_file("res://scenes/title.tscn")
 	await _wait_scene("Title")
 	await _frames(10)
+
+
+## Third review of PR #4: (1) the host phone is gone for good, everyone was sent off, and this phone's
+## player joins again by the code: with no host to tell it how, it still takes the table over.
+## (2) This phone hosts, its table falls asleep, the app is closed and opened again: that alone wakes
+## nothing. The host is asked, and the button wakes it.
+func _absent_host_checks(game: Node, url: String) -> void:
+	var net: Node = get_node("/root/Net")
+	net.stop()
+	var first: Node = Host.new()
+	add_child(first)
+	first.lan_port = net.lan_port + 7
+	first.open(Table.open(20261226, {}, false), 8401, 8402)
+	var rel: Node = Relay.new()
+	rel.beat_every = net.beat_every
+	add_child(rel)
+	first.relay = rel
+	rel.opened.connect(func(c: String): first.table.remote = {"code": c, "heir": "autoplay-heir-4"})
+	rel.start(url, first.table, first, "", "", "autoplay-heir-4")
+	var pat: Node = _host_seat(first, "Pat")
+	await _until(func(): return rel.online(), 10.0)
+	var code: String = str(rel.code)
+	net.join_remote(code, "player", "Me")
+	await _until(func(): return game.view.has("heir") and net.client.seat != "", 10.0)
+	await _until(func(): return rel.saves_sent >= 3, 3.0)
+	var seat: String = str(net.client.seat)
+	var hero: String = str(game.view.get("you", ""))
+	var pat_token: String = str(pat.client.token)
+	var took_was: int = net.took_over
+	net.stop()                                                     # this player leaves the table,
+	pat.queue_free()
+	rel.stop()                                                     # and then the host's phone is lost
+	rel.queue_free()
+	first.close()
+	first.queue_free()
+	await get_tree().create_timer(6.0).timeout                     # longer than this server lets a table sit
+	net.join_remote(code, "player", "Me")
+	var blank: bool = net.client.view.is_empty()
+	var took: bool = await _until(func(): return net.mode == "host" and net.took_over == took_was + 1 and net.relay != null and net.relay.online(), 25.0)
+	await _frames(10)
+	_check(blank and took and str(net.client.seat) == seat and str(game.view.get("you", "")) == hero,
+		"JOIN AGAIN, NO HOST PASS (this phone joined by the code with nothing on its screen and no host there, and took the table over at its own seat)")
+
+	net.client.act({"t": "start"})                                 # the phone's own save starts after the lobby
+	await _until(func(): return str(game.view.phase) == "opening", 5.0)
+	var slept: bool = await _until(func(): return net.relay != null and net.relay.status == "asleep", 20.0)
+	await _frames(6)
+	var asked: bool = _find("WAKE THE TABLE") != null
+	await _shot("host_table_asleep")
+	await _click("NOT NOW")
+	await _frames(5)
+	var gone: bool = _find("WAKE THE TABLE") == null
+	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _frames(5)
+	await _click("QUIT TO TITLE")
+	await _wait_scene("Title")
+	await _frames(5)
+	await _click("CONTINUE")
+	await _wait_scene("Game")
+	var still: bool = await _until(func(): return net.relay != null and net.relay.status == "asleep", 10.0)
+	await _frames(6)
+	var pat2: Node = _remote_guest(url, code, "player", "Pat", pat_token)
+	var out: bool = await _until(func(): return pat2.status == "refused", 8.0)
+	still = still and net.relay.status == "asleep"
+	pat2.stop()
+	pat2.queue_free()
+	await _click("WAKE THE TABLE")
+	var woke: bool = await _until(func(): return net.relay.online(), 8.0)
+	var pat3: Node = _remote_guest(url, code, "player", "Pat", pat_token)
+	var back: bool = await _until(func(): return pat3.status == "online" and str(pat3.client.view.get("you", "")) != "", 10.0)
+	await _frames(6)
+	_check(slept and asked and gone and still and out and woke and back and _find("WAKE THE TABLE") == null,
+		"HOST WAKES IT PASS (the host was told its table fell asleep; closing the app and tapping CONTINUE woke nothing and a friend was still refused; WAKE THE TABLE let him back to his hero)")
+	pat3.stop()
+	pat3.queue_free()
 
 
 ## PR #4 review (Dec 22): the host phone FREEZES in the lobby (asleep, not dead: every line stays

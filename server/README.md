@@ -197,7 +197,7 @@ The same Worker now also holds one **table room** per open table (`lib/relay.mjs
 | Call | What it does |
 |---|---|
 | `POST /v1/table` | opens a room: `{code, host_key}` (6-letter code). Capped at 50 tables a day (`TableCount`), table pass checked like `/v1/narrate`. |
-| `GET /v1/table/<code>?as=host&key=K` | the host's line (WebSocket). Wrong key: closed 4003. |
+| `GET /v1/table/<code>?as=host&key=K` | the host's line (WebSocket). Wrong key: closed 4003. `&wake=1` wakes a sleeping table. |
 | `GET /v1/table/<code>?as=seat` | a remote seat (WebSocket). Plain table messages both ways, as on Wi-Fi. At most 6 per table. |
 | `GET /v1/table/<code>?as=claim&heir=H&id=..&score=..&name=..` | an app phone asking to take the table over. |
 | `GET /play/?t=<code>` | the browser build for friends far away (copied in by the deploy). |
@@ -213,8 +213,10 @@ The same Worker now also holds one **table room** per open table (`lib/relay.mjs
   phones may ask to take over. If it speaks again before 20 s it keeps the table. A beat is not
   play: idle rooms still fall asleep after 30 min.
 - **Asleep**: after 30 min with no play everyone is hung up with 4002. If the host's line was open, only
-  that host (its key) opens the room again, and its phone does so when somebody makes a move at its
-  table (`rnd_table.gd` `acted`). Until then seats and takeovers are refused with 4002, and seats stop
+  that host opens the room again, with its key and `wake=1`, which its phone sends after WAKE THE
+  TABLE or a move at its table (`rnd_relay.gd` `play_on`). A redial or a reopened app doesn't. The
+  host has to be heard from after the 30 min for this; one that froze or left just before is replaced
+  as usual, and gets 2 x the takeover wait for it before anyone is hung up. Until then seats and takeovers are refused with 4002, and seats stop
   knocking (`rnd_guest.gd` `hung_up`). If the host's line was already gone, a phone that joins again
   may still take the table over.
 - **Handoff**: when the host has been silent for 20 s, the room picks the strongest phone that
@@ -228,5 +230,5 @@ The same Worker now also holds one **table room** per open table (`lib/relay.mjs
   requests and 13,000 GB-s a day; incoming WebSocket messages bill 20:1). Rooms do not use
   WebSocket hibernation yet: a room is billed for duration while phones are connected, which the
   free daily allowance covers at this game's size (estimate, not measured).
-- Tests: `node --test --test-reporter=tap server/relay.test.mjs` (28, two table runs through real sockets);
+- Tests: `node --test --test-reporter=tap server/relay.test.mjs` (30, two table runs through real sockets);
   `python3 server/mutation_check.py` now breaks the relay's guards too.

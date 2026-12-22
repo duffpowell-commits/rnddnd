@@ -6,7 +6,8 @@
 // goes silent. It never reads a seat's message beyond "is this a small JSON object".
 //
 // Sockets (all JSON text frames):
-//   host   ?as=host&key=K       host -> room  {"to":rid,"m":{...}}   pass one table message to one seat
+//   host   ?as=host&key=K       (&wake=1: somebody at that phone said to play on, see 4002)
+//                              host -> room  {"to":rid,"m":{...}}   pass one table message to one seat
 //                                             {"t":"save","data":"..."} the table's checkpoint (opaque text)
 //                                             {"t":"meta","open":bool,"phase":"lobby|..","heir":"H"}
 //                                             {"t":"kick","rid":n}  hang up on one seat
@@ -27,7 +28,7 @@
 //                              An answered claim that stays open is closed after 10 s.
 //
 // Close codes the phones act on: 4001 the session ended, 4002 the table is asleep (30 minutes with no
-// play: seats stop knocking, and only its own host wakes it), 4003 not the host (any more).
+// play: seats stop knocking, and only its own host wakes it, with its key and wake=1), 4003 not the host (any more).
 //
 // Pure logic: no web plumbing, no timers. worker.mjs (Cloudflare) and dm_server.mjs (Node) wrap
 // it; tests drive it with fake sockets and a fake clock.
@@ -160,6 +161,7 @@ export class Room {
     if (this.meta.asleep && as !== "host") return { ok: false, code: 4002, why: "asleep" };
     if (as === "host") {
       if (!same(p.key, this.meta.hostKey)) return { ok: false, code: 4003, why: "not_host" };
+      if (this.meta.asleep && p.wake !== "1") return { ok: false, code: 4002, why: "asleep" };   // a line that only redials
       if (this.host) this._hangup(this.host, 4005, "replaced");            // the same phone redialed
       this.host = sock;
       this.heardAt = t;
@@ -223,7 +225,8 @@ export class Room {
     this.quiet = false;
     this._fromHost(text);
     if (woke && this.meta && this.host === sock) this._awake();
-    return woke;
+    // A word after the 30 quiet minutes proves the host is there: tick() may put the table to sleep now.
+    return woke || (this.meta !== null && this.heardAt > this.meta.lastAt + this.L.idleMs);
   }
 
   /** The quiet host spoke again before anyone took over: it keeps the table, nobody says hello again. */
@@ -324,16 +327,26 @@ export class Room {
     for (const [s, i] of [...this.socks]) {
       if (i.kind === "answered" && t - i.at >= this.L.answeredMs) this._hangup(s, 4000, "answered");
     }
-    if (t - this.meta.lastAt > this.L.idleMs && this.socks.size > 0) {
-      // A host whose line is open is still there on its own phone: the table sleeps until that host
-      // plays on. A host already gone can still be replaced, by a phone whose player joins again.
-      if (this.host) this.meta.asleep = true;
-      this._save();
-      for (const s of [...this.socks.keys()]) this._hangup(s, 4002, "asleep");
-    }
     if (this._hostHere() && t - this.heardAt >= this.quietMs) {
       this._hostGone(this.heardAt);
       this.quiet = true;
+    }
+    const idleAt = this.meta.lastAt + this.L.idleMs;
+    let idleNext = this.socks.size > 0 ? idleAt + 1 : Infinity;
+    if (t > idleAt && this.socks.size > 0) {
+      const replaceBy = this.meta.hostGoneAt === null ? 0 : this.meta.hostGoneAt + 2 * this.L.handoffMs;
+      if (this._hostHere() && this.heardAt <= idleAt) {
+        idleNext = Infinity;       // is it there, or did it freeze? Its next word or its silence tells, within quietMs
+      } else if (!this._hostHere() && t < replaceBy) {
+        idleNext = replaceBy;      // it only just went: other phones get their chance to take the table over first
+      } else {
+        // A host that is still there keeps its table, asleep until it says to play on. A host long
+        // gone can still be replaced, by an app phone whose player joins again.
+        this.meta.asleep = this._hostHere();
+        this._save();
+        for (const s of [...this.socks.keys()]) this._hangup(s, 4002, "asleep");
+        idleNext = Infinity;
+      }
     }
     const claims = [];
     let first = Infinity;
@@ -343,7 +356,8 @@ export class Room {
         first = Math.min(first, i.at);
       }
     }
-    let next = Math.max(this.meta.lastAt + this.L.idleMs, this.meta.savedAt ? this.meta.savedAt + this.L.saveKeepMs : 0);
+    let next = Math.max(idleAt, this.meta.savedAt ? this.meta.savedAt + this.L.saveKeepMs : 0) + 1;
+    next = Math.min(next, idleNext);
     for (const i of this.socks.values()) if (i.kind === "answered") next = Math.min(next, i.at + this.L.answeredMs);
     if (this._hostHere()) next = Math.min(next, this.heardAt + this.quietMs);
     if (claims.length > 0 && !this._hostHere() && this.meta.hostGoneAt !== null) {
@@ -434,7 +448,7 @@ export class TableCounter {
 /** Read ?as=..&key=.. off a URL. */
 export function socketParams(url) {
   const q = new URL(url, "http://x").searchParams;
-  return { as: q.get("as") ?? "", key: q.get("key") ?? "", heir: q.get("heir") ?? "", id: q.get("id") ?? "", score: q.get("score") ?? "0", name: q.get("name") ?? "" };
+  return { as: q.get("as") ?? "", key: q.get("key") ?? "", wake: q.get("wake") ?? "", heir: q.get("heir") ?? "", id: q.get("id") ?? "", score: q.get("score") ?? "0", name: q.get("name") ?? "" };
 }
 
 /** /v1/table/<code> -> code, or "" */

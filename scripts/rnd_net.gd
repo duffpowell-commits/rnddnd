@@ -350,6 +350,15 @@ func _join_url(url: String, role: String, player_name: String, token: String, di
 
 # ---------------------------------------------------------------- host handoff (slice 2)
 
+## How this phone may take its table over, {code, heir}: what its host last told it, or, when the
+## player joined again by the code and no host is there to say it, what this phone kept from before.
+func heir_card() -> Dictionary:
+	var told: Variant = client.view.get("heir", {})
+	if told is Dictionary and not told.is_empty():
+		return told
+	var kept := Client.recall("heir:" + remote_code, "app") if remote_code != "" else ""
+	return {} if kept == "" else {"code": remote_code, "heir": kept}
+
 ## This seat has lost its host for a while: ask the table's room whether this phone should take
 ## the table over. The room waits for 20 s of host silence and picks the strongest phone that asked
 ## (server/lib/relay.mjs), so every phone can ask without a vote.
@@ -465,9 +474,10 @@ func _process(dt: float) -> void:
 		_claim_tick()
 	elif mode == "guest" and guest != null and my_role != "tv" and server_base() != "":
 		_claim_cool -= dt
-		var heir: Variant = client.view.get("heir", {})
-		if heir is Dictionary and not heir.is_empty() and _claim_cool <= 0.0 and guest.host_gone_for() >= claim_after:
-			_start_claim(heir)
+		if _claim_cool <= 0.0 and guest.host_gone_for() >= claim_after:
+			var heir := heir_card()
+			if not heir.is_empty():
+				_start_claim(heir)
 
 
 # ---------------------------------------------------------------- finding a table on the local network

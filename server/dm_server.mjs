@@ -27,7 +27,7 @@
 //   RELAY_HANDOFF_S seconds of host silence before another phone may take over (default 20, Duff's
 //                   lock). The CI autoplay bot sets it shorter so the run stays short.
 //   RELAY_IDLE_S    seconds with no play before a table falls asleep (default 1800); the bot's second
-//                   server sets 4
+//                   server sets 5
 //   RELAY_TABLES_PER_DAY  how many tables may open in a day (default 50)
 //
 // Remote play (slice 2, lib/relay.mjs): POST /v1/table opens a table room -> {code, host_key};

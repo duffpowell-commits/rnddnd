@@ -1259,9 +1259,37 @@ func test_rnd_a_sleeping_table_waits_for_its_host_to_play_on() -> void:
 	check(relay.status == "asleep", "the table passing a turn by itself wakes nothing")
 	a.act({"t": "no-such-move"})
 	check(relay.status == "asleep", "nor does a refused move")
+	check(not "wake=" in relay.host_url(), "a line that only redials (a dropped line, an app opened again) doesn't ask to wake the table")
 	a.act({"t": "listen"})
-	check(relay.status == "reconnecting", "somebody plays on: the host asks for its room again")
+	check(relay.status == "reconnecting" and "wake=1" in relay.host_url(), "somebody plays on: the host asks for its room again, and says so")
+	relay.status = "online"
+	relay.play_on()
+	check(relay.status == "online", "a table that is awake has nothing to wake")
 	relay.free()
+
+
+## Third review of PR #4: a phone that joins again by the code starts with an empty screen, and with
+## the host gone nobody tells it how to take the table over. It has to remember that itself.
+func test_rnd_an_app_that_joins_again_still_knows_how_to_take_the_table_over() -> void:
+	var c: RefCounted = Client.new()
+	c.role = "player"
+	c.on_msg({"t": "view", "v": {"role": "player", "heir": {"code": "zz9zz9", "heir": "heirkey"}}})
+	var net: Node = Net.new()
+	net.remote_code = "zz9zz9"
+	check(str(net.heir_card().get("heir", "")) == "heirkey" and str(net.heir_card().get("code", "")) == "zz9zz9", "joined again with no host to ask: this phone still has the key it was given")
+	net.remote_code = "yy8yy8"
+	check(net.heir_card().is_empty(), "but only for that table")
+	net.remote_code = ""
+	check(net.heir_card().is_empty(), "and not for a table on the Wi-Fi it knows nothing about")
+	net.client = c
+	check(str(net.heir_card().get("heir", "")) == "heirkey", "while the host answers, its own word counts")
+	var bot: RefCounted = Client.new()
+	bot.persist = false
+	bot.on_msg({"t": "view", "v": {"role": "player", "heir": {"code": "xx7xx7", "heir": "k"}}})
+	net.client = Client.new()
+	net.remote_code = "xx7xx7"
+	check(net.heir_card().is_empty(), "a stand-in seat keeps nothing on the device")
+	net.free()
 
 
 func test_rnd_only_app_players_and_the_dm_learn_the_heir_key() -> void:

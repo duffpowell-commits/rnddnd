@@ -24,9 +24,9 @@ DM_DIR=$(mktemp -d)
 PORT=$DM_PORT HOST=127.0.0.1 RELAY_HANDOFF_S=3 DM_PROVIDER=mock-metered DM_MOCK_PRICE_USD=0.34 DM_CAP_USD=1 DM_LEDGER="$DM_DIR/ledger.json" \
   node server/dm_server.mjs > "$DM_DIR/server.log" 2>&1 &
 DM_PID=$!
-# A second copy whose tables fall asleep after 4 s with no play (30 minutes on the real server).
+# A second copy whose tables fall asleep after 5 s with no play (30 minutes on the real server).
 IDLE_PORT=$((DM_PORT + 1))
-PORT=$IDLE_PORT HOST=127.0.0.1 RELAY_HANDOFF_S=3 RELAY_IDLE_S=4 DM_CAP_USD=0 DM_LEDGER="$DM_DIR/idle_ledger.json" \
+PORT=$IDLE_PORT HOST=127.0.0.1 RELAY_HANDOFF_S=3 RELAY_IDLE_S=5 DM_CAP_USD=0 DM_LEDGER="$DM_DIR/idle_ledger.json" \
   node server/dm_server.mjs > "$DM_DIR/idle_server.log" 2>&1 &
 IDLE_PID=$!
 trap 'kill $DM_PID $IDLE_PID 2>/dev/null || true' EXIT
@@ -34,7 +34,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
   node -e "fetch('http://127.0.0.1:$DM_PORT/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" && break
   sleep 0.5
 done
-XDG_DATA_HOME=$XDG timeout 540 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . \
+XDG_DATA_HOME=$XDG timeout 720 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . \
   --rendering-driver opengl3 --resolution "${RESOLUTION:-540x960}" -- --autoplay --shots="$SHOTS" --clip="$CLIP" \
   --dm-test-url="http://127.0.0.1:$DM_PORT" --idle-test-url="http://127.0.0.1:$IDLE_PORT" 2>&1 | tee autoplay.log
 # What the server itself counted (pretend dollars), next to what the bot saw from the phone's side.

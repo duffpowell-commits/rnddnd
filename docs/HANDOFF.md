@@ -37,8 +37,14 @@ scope contract (Google Doc "rnddnd — Slice 2 Scope Contract", locked 10:36 AM 
   LOBBY PRESENCE, CLOSED TABLE HANDOFF, SLEEPING TABLE, TABLE WAKES; LOBBY FIT really scrolls to START; `RESOLUTION=540x1170`.
 - Dec 22, second review: a table nobody played for 30 minutes falls ASLEEP (close code 4002): seats stop
   knocking and say so, no phone may take it over, and only its own host opens it again, by a move at its
-  table (`rnd_table.gd` `acted` -> `rnd_relay.gd` `_play_on`). The bot's second server sleeps after 4 s
-  (`RELAY_IDLE_S`). The local save still skips the lobby, so a host app restarted in the lobby starts over.
+  table (`rnd_table.gd` `acted` -> `rnd_relay.gd` `play_on`). The bot's second server sleeps after 5 s
+  (`RELAY_IDLE_S`). Third review: (1) an app phone keeps its takeover key on the device (`rnd_client.gd`
+  `_keep_heir`, `rnd_net.gd` `heir_card`), so a player who joins again by the code can take over a
+  table whose host is gone; (2) the room puts a table to sleep only on a word heard from the host
+  AFTER the quiet time, and a host that just went away gets replaced first; (3) a host line that only
+  redials, or CONTINUE after closing the app, wakes nothing: the host gets a WAKE THE TABLE sheet
+  (`game.gd` `_sleep_sheet`), and that or a move dials with `wake=1`. Autoplay: FROZEN AT THE IDLE
+  CLOSE, JOIN AGAIN NO HOST, HOST WAKES IT. The local save still skips the lobby, so a host app restarted in the lobby starts over.
 - Not done / not checked: real phones; deploy (and then `rnddnd/dm_server_url` in project.godot,
   which also turns on the live DM); an Android link that opens the app (the link opens the browser
   build; app users type the code); rooms don't hibernate yet; a modified client could claim to be
