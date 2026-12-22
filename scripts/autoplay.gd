@@ -1275,6 +1275,7 @@ func _table_checks() -> void:
 	var ann: Node = _host_seat(other, "Ann")                       # that table's own host phone
 	var cy: Node = _guest(other.ws_port, "player", "Cy")
 	await _until(func(): return ann.client.seat != "" and cy.client.seat != "")
+	var window_was := get_window().size
 	get_window().size = Vector2i(960, 540)
 	await _frames(10)
 	await _click("PLAY WITH FRIENDS")
@@ -1314,7 +1315,7 @@ func _table_checks() -> void:
 	await _shot("tv_fight")
 	_check(game.role() == "tv" and game.act_btn == null and game.rv.mode == "top" and game.say_label.text != "" and bool(game.view.fight),
 		"TV VIEW PASS (map, turn banner, narration and dice; no controls): \"%s\"" % game.say_label.text)
-	get_window().size = Vector2i(540, 960)
+	get_window().size = window_was                                 # not always 540x960: RESOLUTION picks a taller phone
 	await _frames(10)
 	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
 	await _frames(5)

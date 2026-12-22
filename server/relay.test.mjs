@@ -286,9 +286,11 @@ test("the room's own alarm clock notices a frozen host, also a second time (Clou
   let due = r.room.tick();
   const run = (ms) => {                                       // the alarm fires only at the time tick() asked for
     const end = r.now() + ms;
+    let fired = 0;
     while (due !== null && due <= end) {
       r.at(Math.max(0, due - r.now()));
       due = r.room.tick();
+      assert.ok(++fired < 100, "the alarm never asks for a time already past, over and over");
     }
     r.at(end - r.now());
   };
