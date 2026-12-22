@@ -344,9 +344,13 @@ test("a table that fell asleep stays asleep until its own host wakes it: no seat
 
 test("a table whose host line was already gone can still be taken over later", () => {
   const { r, h } = handoffRig();
+  const web = r.sock("web");                                     // a browser seat: it waits, it can't host
+  r.room.attach(web, { as: "seat" });
   r.room.detach(h);
   r.at(LIMITS.idleMs + 1000);
   r.room.tick();
+  assert.equal(web.closed?.code, 4002);
+  assert.equal(r.room.attach(r.sock("web2"), { as: "seat" }).ok, true, "it may join again");
   const { c } = claim(r, "bbb", 9);
   r.at(LIMITS.claimWindowMs);
   r.room.tick();
