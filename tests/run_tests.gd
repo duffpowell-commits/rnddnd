@@ -1739,7 +1739,8 @@ func test_town_every_hero_carries_one_weapon_everywhere() -> void:
 			for n in rv._vm_right.find_children("*", "MeshInstance3D", true, false):
 				got.append((n as MeshInstance3D).mesh.resource_path)
 			var dir := "res://assets/models/town_lo/" if light else "res://assets/models/town/"
-			check(got.size() == 1 and got[0].begins_with(dir) and got[0].contains("_hand_%s_" % want[h.cls]), "%s sees %s in the right hand (light %s)" % [h.cls, got, light])
+			check(got.size() == 2 and got[0].begins_with(dir) and got[1].begins_with(dir) and got[0].contains("_prop_%s_" % want[h.cls]) and got[1].contains("_fist_%s_" % h.cls),
+				"%s sees %s in the right hand (light %s)" % [h.cls, got, light])
 		rv.free()
 	st.values["low_graphics"] = was
 	for h in Rules.HEROES:

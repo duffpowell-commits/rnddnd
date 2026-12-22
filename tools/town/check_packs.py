@@ -7,7 +7,7 @@ Prints the list; last line TOWN PACKS PASS, or FAIL lines and exit 1."""
 import io, os, re, struct, sys, tempfile, zipfile
 BODIES = ["knight", "mage", "rogue", "barbarian", "bard", "guest", "footman"]
 CARRIED = ["sword", "staff", "knife", "axe", "rapier"]                   # one per hero, on the body
-FIRST_PERSON = ["hand_" + h for h in CARRIED] + ["hand_lamp", "hand_key"]  # what you see in your own hands
+FIRST_PERSON = ["fist_" + b for b in BODIES[:5]] + ["prop_blade", "prop_lamp", "prop_key"]  # your own hands, and what only they hold
 NEED = ["body_" + b for b in BODIES] + ["prop_" + h for h in CARRIED] + FIRST_PERSON
 
 
