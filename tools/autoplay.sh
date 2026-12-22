@@ -11,7 +11,7 @@ CLIP=$(mktemp -d)
 # and then the cap. No key, no account, no money.
 command -v node >/dev/null || { echo "autoplay failed: node is needed for the robot-DM server checks"; exit 1; }
 # --test-reporter=tap: newer node prints a different report by default, and the count below reads TAP.
-node --test --test-reporter=tap server/dm_server.test.mjs server/claude.test.mjs server/relay.test.mjs > dm_server_tests.log 2>&1 || { tail -40 dm_server_tests.log; echo "autoplay failed: robot-DM server tests"; exit 1; }
+node --test --test-reporter=tap server/dm_server.test.mjs server/claude.test.mjs server/relay.test.mjs server/bard.test.mjs > dm_server_tests.log 2>&1 || { tail -40 dm_server_tests.log; echo "autoplay failed: robot-DM server tests"; exit 1; }
 DM_TESTS=$(sed -n 's/^# pass //p' dm_server_tests.log)
 DM_FAILS=$(sed -n 's/^# fail //p' dm_server_tests.log)
 [ -n "$DM_TESTS" ] && [ "$DM_TESTS" -gt 0 ] && [ "$DM_FAILS" = "0" ] || { tail -40 dm_server_tests.log; echo "autoplay failed: could not read the robot-DM server test count (pass '$DM_TESTS', fail '$DM_FAILS')"; exit 1; }

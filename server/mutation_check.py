@@ -83,12 +83,16 @@ MUTS = [
  ("checkpoints are kept forever", RL, "    const saveGone = m.savedAt === 0 || t - m.savedAt > this.L.saveKeepMs;", "    const saveGone = m.savedAt === 0;"),
  ("tables a day are not capped", RL, "    if (d.n >= this.perDay) return false;", ""),
  ("an open code can be taken over by init", RL, "    if (this.meta && !this._expired()) return false;", ""),
+ # The bard (Dec 22)
+ ("the song beat is refused", P, '"ending_fallen", "side_note", "song",', '"ending_fallen", "side_note",'),
+ ("a song line that heals is kept", P, '    if (beat === "song" && SONG_POWERS.test(bare)) continue;      // the song given a power it doesn\'t have', ""),
+ ("the prompt doesn't say what the song does", P, '    "The bard\'s song only makes the others\' next attack more likely to hit: it never heals, harms, charms or summons.",', ""),
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]
 def run():
     try:
         # TAP on every node version: newer ones default to another report this parser cannot read.
-        out = subprocess.run(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs"), os.path.join(R, "relay.test.mjs")], capture_output=True, text=True, timeout=120).stdout
+        out = subprocess.run(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs"), os.path.join(R, "relay.test.mjs"), os.path.join(R, "bard.test.mjs")], capture_output=True, text=True, timeout=120).stdout
     except subprocess.TimeoutExpired:
         return ["(test run hung: counts as red)"]
     fails = [l[len("not ok "):].strip() for l in out.splitlines() if l.startswith("not ok ")]

@@ -1,5 +1,16 @@
 # Handoff: rnddnd (newest first)
 
+**Dec 22 2026, the bard (Duff: "Add a fifth"), branch `claude/rnddnd-bard` on top of slice 2:**
+five heroes (`Rules.HEROES`, each with a one-line `line`), four seats, no two alike. Lobby pick
+(`game.gd` `_hero_pick`, rule action `pick`): a phone that never picks keeps the first free hero in
+order; first tap wins a hero; only a player's own phone, only in the lobby. The bard's job:
+`song` (SING button, context action in a fight) gives every other standing hero in his sight
++`song_hit_bonus` (2) on their next attack roll, once, as his action; he hits with a d`bard_dmg_sides`
+(6) instead of d8. `tools/bard_sim.gd` plays seeded tables with and without him (BARD SIM PASS).
+Robot DM: beat `song`, prompt names the five heroes and the song's limits, `SONG_POWERS` drops a song
+line that heals/casts/charms (server/bard.test.mjs). Model: stand-in rogue body (`STAND_IN` in
+`rnd_room_view.gd`) until the art thread's bard lands.
+
 **State, Dec 21 2026 (Claude, builder), slice 2:** remote play + host handoff, per Duff's locked
 scope contract (Google Doc "rnddnd — Slice 2 Scope Contract", locked 10:36 AM CT). Branch
 `claude/rnddnd-slice2`, stacked on PR #3. Not merged, not deployed.

@@ -195,7 +195,7 @@ func _on_view() -> void:
 		rv.mode = "top"
 	_layout("%s|%s|%s|%s|%s|%s" % [role(), phase, _settings.get_value("left_handed"), size.x > size.y, map_open,
 		("%d%s%s%s%d%s" % [view.get("seats", []).size(), view.get("persona", ""), view.get("live", false), view.get("tone", ""),
-			view.get("join", {}).hash(), _net.relay != null and _net.relay.online()]) if phase == "lobby" else "0"])
+			view.get("join", {}).hash(), str(_hero_classes()) + str(_net.relay != null and _net.relay.online())]) if phase == "lobby" else "0"])
 	_refresh()
 	_new_lines()
 	if phase == "ended" and not _ending_shown:
@@ -550,6 +550,8 @@ func _lobby(bottom: VBoxContainer) -> void:
 	var who := UI.label("\n".join(names), 19)
 	who.name = "Seats"
 	box.add_child(who)
+	if role() == "player" and view.get("actors", {}).has(me()):
+		_hero_pick(box)
 	if role() == "tv":
 		box.add_child(UI.label("Waiting for the host to start.", 19, UI.DIM))
 		return
@@ -600,6 +602,46 @@ func _fit_lobby(scroll: ScrollContainer) -> void:
 	var want := minf(card.get_combined_minimum_size().y, room)
 	if absf(scroll.custom_minimum_size.y - want) > 0.5:
 		scroll.custom_minimum_size.y = want
+
+
+func _hero_classes() -> String:
+	var out: PackedStringArray = []
+	for id in view.get("actors", {}):
+		if str(view.actors[id].get("kind", "")) == "pc":
+			out.append("%s:%s" % [id, view.actors[id].cls])
+	return ",".join(out)
+
+
+## Pick your hero (Duff, Dec 21 2026: "Add a fifth"): five heroes, four seats, no two alike. A tap
+## asks the table; a hero someone else has shows who has it and can't be tapped.
+func _hero_pick(box: VBoxContainer) -> void:
+	var mine := str(view.actors[me()].cls)
+	box.add_child(UI.label("YOUR HERO", 19, UI.ACCENT))
+	var grid := GridContainer.new()
+	grid.name = "HeroPick"
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	for h in Rules.HEROES:
+		var cls := str(h.cls)
+		var holder := ""
+		for id in view.actors:
+			var a: Dictionary = view.actors[id]
+			if id != me() and str(a.get("kind", "")) == "pc" and str(a.cls) == cls:
+				holder = str(a.name)
+		var b := UI.button(str(h.name).to_upper() if holder == "" else "%s\n%s" % [str(h.name).to_upper(), holder],
+			func(): _net.client.act({"t": "pick", "cls": cls}))
+		b.name = "Hero_" + cls
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", UI.font_size(15))
+		b.disabled = holder != ""
+		if cls == mine:
+			UI.lit(b)
+		grid.add_child(b)
+	box.add_child(grid)
+	var line := UI.label("%s: %s" % [str(Rules.hero_info(mine).get("name", "")).to_upper(), str(Rules.hero_info(mine).get("line", ""))], 17, UI.DIM)
+	line.name = "HeroLine"
+	box.add_child(line)
 
 
 func _wifi_sheet() -> void:
@@ -700,6 +742,8 @@ func _act() -> void:
 		_net.client.act({"t": "leave"})
 	elif c == "use":
 		_net.client.act({"t": "use"})
+	elif c == "song":
+		_net.client.act({"t": "song"})
 
 
 func _sheet() -> void:
@@ -916,6 +960,8 @@ func _refresh() -> void:
 			label = "LEAVE BY THE STAIRS"
 		elif c == "use":
 			label = "DRINK THE DRAUGHT"
+		elif c == "song":
+			label = "SING: +%d TO THE OTHERS" % int(view.get("cfg", {}).get("song_hit_bonus", 2))
 		act_btn.text = label
 		act_btn.disabled = c == ""
 		if (c != "") != bool(act_btn.get_meta("lit", false)):       # gold when there is something to do

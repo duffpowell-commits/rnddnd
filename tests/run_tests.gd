@@ -1310,3 +1310,107 @@ func test_rnd_a_phone_gone_before_choosing_hands_gets_empty_hands() -> void:
 	var bh: String = Rules.actor_of_seat(rig.table.state, b.seat)
 	check(str(rig.table.state.phase) == "explore" and str(rig.table.state.actors[bh].hand) == "empty",
 		"a phone gone in the opening doesn't hold the table: its hero goes down with empty hands")
+
+
+# ---------------------------------------------------------------- the bard and the hero pick (Duff, Dec 21: "Add a fifth")
+
+func test_rnd_five_heroes_four_seats_and_no_two_alike() -> void:
+	var rig := Rig.new(2301)
+	var ps: Array = []
+	for n in ["A", "B", "C", "D"]:
+		ps.append(rig.join("player", n))
+	var clss: Array = []
+	for p in ps:
+		clss.append(str(rig.table.state.actors[str(p.view.you)].cls))
+	check(clss == ["knight", "mage", "rogue", "barbarian"], "a phone that never picks keeps the first free hero, in order")
+	check(Rules.HEROES.size() == 5 and str(Rules.HEROES[4].cls) == "bard", "the bard is the fifth hero")
+	check(rig.join("player", "E").seat == "", "five heroes, still four seats")
+	ps[1].act({"t": "pick", "cls": "bard"})
+	check(str(rig.table.state.actors[str(ps[1].view.you)].cls) == "bard", "a player picks the free bard in the lobby")
+	ps[2].act({"t": "pick", "cls": "bard"})
+	check(str(rig.table.state.actors[str(ps[2].view.you)].cls) == "rogue", "two players can't both be the bard: the first pick holds")
+	ps[2].act({"t": "pick", "cls": "mage"})
+	check(str(rig.table.state.actors[str(ps[2].view.you)].cls) == "mage", "the hero someone left is free again")
+	ps[0].act({"t": "start"})
+	ps[0].act({"t": "pick", "cls": "rogue"})
+	check(str(rig.table.state.actors[str(ps[0].view.you)].cls) == "knight", "no picking after START")
+	var back: RefCounted = rig.join("player", "B", ps[1].token)
+	check(str(rig.table.state.actors[str(back.view.you)].cls) == "bard", "a phone that rejoins mid-game is still its hero")
+
+
+func test_rnd_the_table_screen_and_dm_cant_pick_a_hero() -> void:
+	var rig := Rig.new(2302)
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var tv: RefCounted = rig.join("tv", "")
+	var a: RefCounted = rig.join("player", "A")
+	dm.act({"t": "pick", "cls": "bard"})
+	tv.act({"t": "pick", "cls": "bard"})
+	check(Rules.heroes(rig.table.state).size() == 1 and str(rig.table.state.actors[str(a.view.you)].cls) == "knight",
+		"only a player's own phone picks its hero")
+	a.act({"t": "pick", "cls": "dragon"})
+	check(str(rig.table.state.actors[str(a.view.you)].cls) == "knight", "only the five heroes can be picked")
+
+
+## A started table with a bard and a knight, at the knight standing next to a skeleton in a fight.
+func _bard_table(sd: int) -> Dictionary:
+	var rig := Rig.new(sd)
+	var k: RefCounted = rig.join("player", "K")
+	var b: RefCounted = rig.join("player", "B")
+	b.act({"t": "pick", "cls": "bard"})
+	k.act({"t": "start"})
+	k.act({"t": "hand", "item": "blade"})
+	b.act({"t": "hand", "item": "torch"})
+	return {"rig": rig, "k": k, "b": b}
+
+
+func test_rnd_the_bards_song_gives_the_others_their_next_hit() -> void:
+	var t := _bard_table(2303)
+	var rig: RefCounted = t.rig
+	var s: Dictionary = rig.table.state
+	var kh: String = str(t.k.view.you)
+	var bh: String = str(t.b.view.you)
+	check(int(s.actors[bh].dn) == int(s.cfg.bard_dmg_sides) and int(s.actors[kh].dn) == int(s.cfg.pc_dmg_sides),
+		"the bard hits with a lighter die than the others")
+	t.k.act({"t": "listen"})
+	t.k.act({"t": "end"})
+	check(Rules.active(s) == bh, "setup: the bard's turn")
+	t.b.act({"t": "song"})
+	check(int(s.actors[kh].get("inspired", 0)) == int(s.cfg.song_hit_bonus) and int(s.actors[bh].get("inspired", 0)) == 0,
+		"the song gives every other hero in sight +%d on their next attack, not the bard" % int(s.cfg.song_hit_bonus))
+	check(bool(s.acted), "singing is the bard's action for the turn")
+	t.b.act({"t": "song"})
+	var sang := 0
+	for e in s.log:
+		if str(e.text).contains("plays a rousing song"):
+			sang += 1
+	check(sang == 1, "only one song a turn")
+	# The knight's next attack carries the bonus once, then it's gone.
+	var m: Dictionary = s.actors["mob_minion"]
+	var ka: Dictionary = s.actors[kh]
+	ka.x = int(m.x) - 1
+	ka.y = int(m.y)
+	s.flags.fight = true
+	s.phase = "fight"
+	s.order = [kh, bh, "mob_minion", "mob_warrior"]
+	s.turn = 0
+	s.acted = false
+	t.k.act({"t": "attack", "target": "mob_minion"})
+	var mod := -99
+	for e in s.log:
+		if e.get("roll", {}) is Dictionary and not e.roll.is_empty() and str(e.get("who", "")) == kh and str(e.roll.get("label", "")) != "LISTEN":
+			mod = int(e.roll.mod)
+	check(mod == int(ka.hit) + int(s.cfg.song_hit_bonus), "the inspired attack rolls with the song's bonus (+%d)" % int(s.cfg.song_hit_bonus))
+	check(int(ka.get("inspired", 0)) == 0, "the bonus is used up by that one attack")
+
+
+func test_rnd_only_the_bard_sings_and_only_to_someone() -> void:
+	var t := _bard_table(2304)
+	var s: Dictionary = t.rig.table.state
+	t.k.act({"t": "listen"})
+	var before := int(s.rev)
+	t.k.act({"t": "song"})
+	check(not bool(s.acted) and int(s.actors[str(t.b.view.you)].get("inspired", 0)) == 0, "a knight can't sing")
+	t.k.act({"t": "end"})
+	s.actors[str(t.k.view.you)].alive = false
+	t.b.act({"t": "song"})
+	check(not bool(s.acted), "with nobody else standing, there's nobody to sing to")

@@ -931,6 +931,9 @@ func _settle(game: Node) -> void:
 
 
 ## Finish the session through the real controls: walk by tapping the map, fight in first person.
+var sings := 0                          # SING taps the bot made in _play_out (the bard's song)
+
+
 func _play_out(game: Node, fight_shot: String) -> void:
 	var guard := 0
 	while str(game.view.phase) != "ended" and guard < 2500:
@@ -961,6 +964,9 @@ func _play_out(game: Node, fight_shot: String) -> void:
 				await _click("LEAVE")
 			"use":
 				await _click("DRINK")
+			"song":
+				sings += 1
+				await _click("SING")
 			_:
 				await _click("END TURN")
 		await _settle(game)
@@ -1142,6 +1148,25 @@ func _table_checks() -> void:
 	await _frames(10)
 	_check(seated and Rules.heroes(net.table.state).size() == 2,
 		"JOIN PASS (a second phone and a table screen sat down over real sockets; no code typed)")
+	# The hero pick (Duff, Dec 21 2026: "Add a fifth"): five heroes, no two alike, tapped in the lobby.
+	var pick: Node = game.find_child("HeroPick", true, false)
+	var bo_cls: String = str(net.table.state.actors[str(bo.client.view.you)].cls)
+	var bo_btn: Button = game.find_child("Hero_" + bo_cls, true, false)
+	_check(pick != null and pick.get_child_count() == 5 and bo_btn != null and bo_btn.disabled and bo_btn.text.contains("Bo"),
+		"HERO PICK PASS (five heroes in the lobby; Bo's %s shows his name and can't be taken)" % bo_cls)
+	await _click_node(game.find_child("Hero_bard", true, false))
+	await _until(func(): return str(net.table.state.actors[game.me()].cls) == "bard", 5.0)
+	await _frames(10)
+	var line: Label = game.find_child("HeroLine", true, false)
+	var bard_lit: Button = game.find_child("Hero_bard", true, false)
+	_check(str(net.table.state.actors[game.me()].cls) == "bard" and line != null and line.text.begins_with("BARD:") and bard_lit != null,
+		"BARD PICK PASS (one tap made this phone the bard; the lobby says what he does: %s)" % (line.text if line != null else ""))
+	await _shot("hero_pick")
+	bo.client.act({"t": "pick", "cls": "bard"})
+	await _frames(10)
+	_check(str(net.table.state.actors[str(bo.client.view.you)].cls) == bo_cls, "BARD TAKEN PASS (another phone can't take the bard from this one)")
+	await _click_node(game.find_child("Hero_knight", true, false))
+	await _until(func(): return str(net.table.state.actors[game.me()].cls) == "knight", 5.0)
 	var url: String = net.join_url()
 	var has_wifi: bool = game.find_child("WifiCode", true, false) != null
 	var has_link: bool = game.find_child("TableCode", true, false) != null
@@ -1574,6 +1599,8 @@ func _remote_checks() -> void:
 	await _wait_scene("Game")
 	game = get_tree().current_scene
 	await _until(func(): return net.mode == "guest" and game.view.has("heir") and far2.client.seat != "", 10.0)
+	net.client.act({"t": "pick", "cls": "bard"})                    # this phone plays the bard
+	await _until(func(): return str(first.table.state.actors[str(game.view.get("you", ""))].cls) == "bard", 6.0)
 	pat.client.act({"t": "start"})
 	await _until(func(): return str(first.table.state.phase) == "opening", 6.0)
 	pat.client.act({"t": "hand", "item": "blade"})
@@ -1649,7 +1676,13 @@ func _remote_checks() -> void:
 	_check(refused and pat_back, "OLD HOST PASS (the old host's key is refused as host; that phone sits back down at its own hero through the server)")
 	var b1 := _bot_seat(far2, "torch")
 	var b2 := _bot_seat(pat2, "blade")
+	sings = 0
 	await _play_out(game, "handoff_fight")
+	var song_heard := false
+	for e in net.table.state.log:
+		if str(e.text).contains("plays a rousing song"):
+			song_heard = true
+	_check(sings > 0 and song_heard, "SING PASS (this phone played the bard: SING was tapped %d times in the fight and the table heard the song)" % sings)
 	var ended: bool = str(game.view.phase) == "ended"
 	await _frames(20)
 	_check(ended and (net.relay == null or net.relay.status == "off") and b1.acted + b2.acted > 0,

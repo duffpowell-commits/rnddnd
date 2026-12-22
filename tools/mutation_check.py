@@ -8,6 +8,15 @@ it rewrites each file and restores it from memory."""
 import subprocess, sys, os, tempfile
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MUTS = [
+ # The bard and the hero pick (Dec 22 2026)
+ ("two phones can be the same hero", "scripts/rnd_rules.gd", '	if hero_taken(state, cls):\n		return "someone else', '	if false:\n		return "someone else'),
+ ("heroes can be swapped after START", "scripts/rnd_rules.gd", '	if state.phase != "lobby":\n		return "heroes are picked before START"', '	if false:\n		return "heroes are picked before START"'),
+ ("anyone can sing", "scripts/rnd_rules.gd", '	if str(a.cls) != "bard":\n		return "only the bard sings"', '	if false:\n		return "only the bard sings"'),
+ ("the song is free", "scripts/rnd_rules.gd", "		names.append(str(state.actors[id].name))\n	state.acted = true", "		names.append(str(state.actors[id].name))"),
+ ("the song's bonus never reaches the roll", "scripts/rnd_rules.gd", '	var mod := int(a.hit) + int(a.get("inspired", 0))', '	var mod := int(a.hit)'),
+ ("the song's bonus is never used up", "scripts/rnd_rules.gd", "	a.inspired = 0\n	var total := r + mod", "	var total := r + mod"),
+ ("the bard hits as hard as the others", "scripts/rnd_rules.gd", '	a.dn = int(state.cfg.bard_dmg_sides) if str(a.cls) == "bard" else int(state.cfg.pc_dmg_sides)', '	a.dn = int(state.cfg.pc_dmg_sides)'),
+ ("the bard sings to himself", "scripts/rnd_rules.gd", "		if id != me and can_see(state, a, int(state.actors[id].x), int(state.actors[id].y)):", "		if can_see(state, a, int(state.actors[id].x), int(state.actors[id].y)):"),
  # Slice 2 fix: a phone gone on its own turn (Dec 22 2026)
  ("a gone phone's turn never passes", "scripts/rnd_table.gd", "	if _away_wait < away_pass:\n		return", "	if true:\n		return"),
  ("the turn passes the moment a phone drops", "scripts/rnd_table.gd", "	if _away_wait < away_pass:\n		return", "	if false:\n		return"),
