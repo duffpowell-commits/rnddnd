@@ -28,7 +28,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
   node -e "fetch('http://127.0.0.1:$DM_PORT/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" && break
   sleep 0.5
 done
-XDG_DATA_HOME=$XDG timeout 540 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . \
+XDG_DATA_HOME=$XDG timeout 780 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . \
   --rendering-driver opengl3 --resolution 540x960 -- --autoplay --shots="$SHOTS" --clip="$CLIP" \
   --dm-test-url="http://127.0.0.1:$DM_PORT" 2>&1 | tee autoplay.log
 # What the server itself counted (pretend dollars), next to what the bot saw from the phone's side.

@@ -36,7 +36,8 @@ func _ready() -> void:
 			clip = a.trim_prefix("--clip=")
 	if shots != "":
 		DirAccess.make_dir_recursive_absolute(shots)
-	get_tree().create_timer(420.0).timeout.connect(func(): _fail("timeout"))
+	# 660 s: the painted room takes a software renderer (CI, sandboxes) about 90 ms a frame where the KayKit room took 32.
+	get_tree().create_timer(660.0).timeout.connect(func(): _fail("timeout"))
 	_run.call_deferred()
 
 
