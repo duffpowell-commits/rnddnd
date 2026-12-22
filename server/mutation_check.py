@@ -4,7 +4,7 @@ red, then puts the file back. Same idea as tools/mutation_check.py, for server/.
 Usage: python3 server/mutation_check.py   (needs node 20+; about 30 s)
 Last line: SERVER MUTATIONS ALL CAUGHT (N)  or  SERVER MUTATIONS NOT CAUGHT: k.
 Never run it with unsaved edits: it rewrites each file and restores it from memory."""
-import os, re, subprocess, sys
+import os, re, signal, subprocess, sys
 R = os.path.dirname(os.path.abspath(__file__))
 L, P, V, S, W = "lib/ledger.mjs", "lib/prompt.mjs", "lib/providers.mjs", "dm_server.mjs", "worker.mjs"
 RL = "lib/relay.mjs"
@@ -123,8 +123,13 @@ MUTS = [
 def run():
     try:
         # TAP on every node version: newer ones default to another report this parser cannot read.
-        out = subprocess.run(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs"), os.path.join(R, "relay.test.mjs"), os.path.join(R, "cap_provider.test.mjs")], capture_output=True, text=True, timeout=120).stdout
+        # Its own process group: node runs each test file in a child, and a hung child left behind
+        # would keep a whole core busy for the rest of the run.
+        p = subprocess.Popen(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs"), os.path.join(R, "relay.test.mjs"), os.path.join(R, "cap_provider.test.mjs")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+        out = p.communicate(timeout=120)[0]
     except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.communicate()
         return ["(test run hung: counts as red)"]
     fails = [l[len("not ok "):].strip() for l in out.splitlines() if l.startswith("not ok ")]
     if not re.search(r"^# pass \d+", out, re.M) and not fails: fails = ["(no result line)"]

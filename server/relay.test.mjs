@@ -356,7 +356,8 @@ test("a host that froze just before the 30 minutes were up is replaced, not wait
     r.room.attach(app, { as: "seat" });
     let due = r.room.tick();
     const run = (until) => {                                     // Cloudflare's clock: only when tick() asked for it
-      while (due !== null && due <= until) {
+      for (let fired = 0; due !== null && due <= until; fired++) {
+        assert.ok(fired < 5000, "the alarm never asks for a time already past, over and over");
         r.at(Math.max(0, due - r.now()));
         due = r.room.tick();
       }
