@@ -84,8 +84,7 @@ MUTS = [
  ("tables a day are not capped", RL, "    if (d.n >= this.perDay) return false;", ""),
  ("an open code can be taken over by init", RL, "    if (this.meta && !this._expired()) return false;", ""),
  # The bard (Dec 22)
- ("the song beat is refused", P, '"ending_fallen", "side_note", "song",', '"ending_fallen", "side_note",'),
- ("a song line that heals is kept", P, '    if (beat === "song" && SONG_POWERS.test(bare)) continue;      // the song given a power it doesn\'t have', ""),
+ ("the server narrates the song (a new paid call)", P, '"ending_fallen", "side_note",\n]);', '"ending_fallen", "side_note", "song",\n]);'),
  ("the prompt doesn't say what the song does", P, '    "The bard\'s song only makes the others\' next attack more likely to hit: it never heals, harms, charms or summons.",', ""),
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]

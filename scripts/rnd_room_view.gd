@@ -367,6 +367,9 @@ func sync(v: Dictionary) -> void:
 	for id in v.get("actors", {}):
 		var a: Dictionary = v.actors[id]
 		seen[id] = true
+		if _actors.has(id) and str(_actors[id].cls) != str(a.cls):   # a hero picked in the lobby: new body
+			_actors[id].node.queue_free()
+			_actors.erase(id)
 		if not _actors.has(id):
 			_spawn(id, a)
 		var e: Dictionary = _actors[id]
