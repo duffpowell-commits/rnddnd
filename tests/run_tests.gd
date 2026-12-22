@@ -1583,10 +1583,13 @@ func test_town_every_hero_has_a_picture_for_the_pick_screen() -> void:
 ## Codex on b635acf: the things in your hands stayed on the room's render layer, so they missed their own soft light
 ## and the lamp beside them whited them out. Looks at the real meshes, every hero, every item, both sets.
 func test_town_what_you_hold_draws_on_the_hands_layer() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
 	for light in [false, true]:
-		Town.light = light
+		st.values["low_graphics"] = light                        # the room picks its set from Settings as it is built
 		var rv: Node3D = RoomView.new()
 		root.add_child(rv)
+		check(Town.light == light, "LOW graphics picks the light set, everything else the full one (%s)" % light)
 		rv.mode = "fp"
 		rv.watch = "me"
 		for cls in RoomView.WEAPON:
@@ -1600,13 +1603,16 @@ func test_town_what_you_hold_draws_on_the_hands_layer() -> void:
 					var bloom := Town.is_glow(mi)
 					held += 0 if bloom else 1
 					blooms += 1 if bloom else 0
+					if not bloom:
+						check(mi.mesh.resource_path.begins_with("res://assets/models/town_lo/" if light else "res://assets/models/town/"), "%s comes from the right set (light %s)" % [mi.mesh.resource_path, light])
 					check(mi.layers == (1 if bloom else RoomView.HANDS_LAYER), "%s with %s: %s draws on layer %d (light %s)" % [cls, item, "the lamp's bloom" if bloom else mi.mesh.resource_path.get_file(), mi.layers, light])
 				check(held >= 2, "%s holds something in both hands (%s)" % [cls, item])
 				check(blooms == (1 if item == "torch" else 0), "only the lamp has a bloom (%s)" % item)
 				var fills: Array = rv._vm.find_children("*", "OmniLight3D", true, false)
 				check(fills.size() == 1 and (fills[0] as OmniLight3D).light_cull_mask == RoomView.HANDS_LAYER, "one soft light, for the hands only")
-		check(rv._hand_light.light_cull_mask & RoomView.HANDS_LAYER == 0, "your own lamp lights the room, not the hand beside it")
+		check(rv._hand_light.light_cull_mask == 1, "your own lamp lights the room, and not the hand beside it (mask %d)" % rv._hand_light.light_cull_mask)
 		rv.free()
+	st.values["low_graphics"] = was
 	Town.light = false
 
 
@@ -1656,6 +1662,21 @@ func test_hero_tiles_say_who_has_whom() -> void:
 func test_town_every_hero_carries_one_weapon_everywhere() -> void:
 	var want := {"knight": "sword", "barbarian": "axe", "rogue": "knife", "mage": "staff", "bard": "rapier"}
 	check(want.size() == Rules.HEROES.size(), "every hero in the rules is on this list")
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:                                      # first person: the piece really built, from the right set
+		st.values["low_graphics"] = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		for h in Rules.HEROES:
+			rv._build_hands(h.cls, "torch")
+			var got: PackedStringArray = []
+			for n in rv._vm_right.find_children("*", "MeshInstance3D", true, false):
+				got.append((n as MeshInstance3D).mesh.resource_path)
+			var dir := "res://assets/models/town_lo/" if light else "res://assets/models/town/"
+			check(got.size() == 1 and got[0].begins_with(dir) and got[0].contains("_hand_%s_" % want[h.cls]), "%s sees %s in the right hand (light %s)" % [h.cls, got, light])
+		rv.free()
+	st.values["low_graphics"] = was
 	for h in Rules.HEROES:
 		var held := str(Town.HOLDS.get(RoomView.BODY.get(h.cls, ""), "")).get_slice("_", 1)
 		var seen := str(RoomView.WEAPON.get(h.cls, "")).get_slice("_", 1)
