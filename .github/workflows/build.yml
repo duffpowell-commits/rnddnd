@@ -139,6 +139,7 @@ jobs:
           godot --headless --path . --export-release "Web" build/web/index.html 2>&1 | tee export.log
           grep -A8 "configuration errors" export.log || true
           test -f build/web/index.html && test -f build/web/index.wasm && test -f build/web/index.pck
+          python3 tools/town/check_packs.py build/web/index.pck      # rnddnd: which art really shipped
           (cd build/web && zip -q -r "../../$WEBZIP" .)
           ls -la build/web "$WEBZIP"
       - uses: actions/setup-python@v5
@@ -260,6 +261,7 @@ jobs:
           # rnddnd: the APK must carry the browser client it serves to guests, or the build fails.
           unzip -l build/android/$APK | grep -E "webclient/index\.(html|wasm|pck|js)" | tee webclient_in_apk.txt
           [ "$(wc -l < webclient_in_apk.txt)" -ge 4 ] || { echo "::error::APK does not carry the browser client (webclient/)"; exit 1; }
+          python3 tools/town/check_packs.py build/android/$APK      # rnddnd: which art really shipped
       - name: Check the APK can update itself
         run: |
           AAPT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt

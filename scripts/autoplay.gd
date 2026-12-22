@@ -12,6 +12,7 @@ var shots := ""
 var clip := ""                          # --clip=DIR: save a gameplay clip's frames there
 const CLIP_SECS := 15.0                 # vertical 9:16 (the game is portrait), sized for Shorts/Reels/TikTok
 var failed := false
+const HeroTile = preload("res://scripts/hero_tile.gd")
 const Rules = preload("res://scripts/rnd_rules.gd")
 const Bot = preload("res://scripts/rnd_bot.gd")
 const Table = preload("res://scripts/rnd_table.gd")
@@ -1153,20 +1154,20 @@ func _table_checks() -> void:
 	var pick: Node = game.find_child("HeroPick", true, false)
 	var bo_cls: String = str(net.table.state.actors[str(bo.client.view.you)].cls)
 	var bo_btn: Button = game.find_child("Hero_" + bo_cls, true, false)
-	_check(pick != null and pick.get_child_count() == 5 and bo_btn != null and bo_btn.disabled and bo_btn.text.contains("Bo"),
+	_check(pick != null and pick.get_child_count() == 5 and bo_btn != null and bo_btn.disabled and bo_btn.get_node("Col/Who").text == "Bo",
 		"HERO PICK PASS (five heroes in the lobby; Bo's %s shows his name and can't be taken)" % bo_cls)
 	var faces := {}
 	if pick != null:
 		for b in pick.get_children():
-			if (b as Button).icon != null and (b as Button).size.y >= 150.0 and (b as Button).size.x >= 100.0:
-				faces[(b as Button).icon.resource_path] = true
+			if HeroTile.faults(b).is_empty() and (b as Button).size.y >= 150.0 and (b as Button).size.x >= 100.0:
+				faces[(b.get_node("Col/Picture") as TextureRect).texture.resource_path] = true
 	_check(faces.size() == 5, "HERO PICTURE PASS (each hero button shows its own hero: %d of 5)" % faces.size())
 	await _click_node(game.find_child("Hero_bard", true, false))
 	await _until(func(): return str(net.table.state.actors[game.me()].cls) == "bard", 5.0)
 	await _frames(10)
 	var line: Label = game.find_child("HeroLine", true, false)
 	var bard_lit: Button = game.find_child("Hero_bard", true, false)
-	_check(str(net.table.state.actors[game.me()].cls) == "bard" and line != null and line.text.begins_with("BARD:") and bard_lit != null,
+	_check(str(net.table.state.actors[game.me()].cls) == "bard" and line != null and line.text.begins_with("BARD:") and bard_lit != null and bard_lit.get_node("Col/Who").text == "YOU",
 		"BARD PICK PASS (one tap made this phone the bard; the lobby says what he does: %s)" % (line.text if line != null else ""))
 	await _shot("hero_pick")
 	bo.client.act({"t": "pick", "cls": "bard"})
@@ -1518,16 +1519,25 @@ func _remote_checks() -> void:
 	_check(sat and net.relay.remote_seats() == 1, "REMOTE JOIN PASS (a phone with no Wi-Fi to the host sat down through the server)")
 	# A full lobby (Dec 22 fix): all three join codes, four players and a table screen, at every text
 	# size. Nothing may cover the top bar (PAUSE + title), run off the sides, or push START out of reach.
-	var extra: Array = [_remote_guest(url, code, "player", "Cy"), _remote_guest(url, code, "player", "Di"), _remote_guest(url, code, "tv", "")]
+	var extra: Array = [_remote_guest(url, code, "player", "Cy"), _remote_guest(url, code, "player", "Bartholomew-Jo"), _remote_guest(url, code, "tv", "")]
 	await _until(func(): return game.view.get("seats", []).size() == 5, 10.0)
 	await _frames(10)
 	var st: Node = get_node("/root/Settings")
 	var size_was: int = int(st.get_value("text_size"))
 	var fits: PackedStringArray = []
 	var all_fit := true
+	var tiles: PackedStringArray = []                              # what the hero tiles got wrong, any size, both contrasts
+	var hc_was: bool = bool(st.get_value("high_contrast"))
 	for ts in [1, 3, 0, 2]:                                        # NORMAL, HUGE, SMALL, LARGE
 		st.set_value("text_size", ts)
+		st.set_value("high_contrast", true)
 		await _frames(12)
+		tiles.append_array(_hero_tiles(game))
+		if ts == 3:
+			await _shot("hero_pick_high_contrast_huge")
+		st.set_value("high_contrast", false)
+		await _frames(12)
+		tiles.append_array(_hero_tiles(game))
 		var why := _lobby_fit(game)
 		fits.append("%s %s" % [st.TEXT_NAMES[ts], "ok" if why == "" else why])
 		all_fit = all_fit and why == ""
@@ -1536,7 +1546,9 @@ func _remote_checks() -> void:
 		elif ts == 3:
 			await _shot("remote_lobby_full_huge")
 	st.set_value("text_size", size_was)
+	st.set_value("high_contrast", hc_was)
 	await _frames(10)
+	_check(tiles.is_empty(), "HERO TILES PASS (4 heroes taken, 4 text sizes, both contrasts: yours says YOU, theirs say their names in full%s)" % ("" if tiles.is_empty() else ": " + "; ".join(tiles)))
 	var codes_n := 0
 	for n in ["WifiCode", "TableCode", "RemoteCode"]:
 		if game.find_child(n, true, false) != null:
@@ -1713,6 +1725,20 @@ func _remote_checks() -> void:
 ## Why the lobby doesn't fit the screen, or "" when it does: the join card stays below the top bar
 ## (PAUSE fully visible and tappable, the title clear), inside the sides, and START is on screen or
 ## inside a scroll box that can reach it.
+func _hero_tiles(game: Node) -> PackedStringArray:
+	var out: PackedStringArray = []
+	var pick: Node = game.find_child("HeroPick", true, false)
+	if pick == null or pick.get_child_count() != 5:
+		return PackedStringArray(["no hero pick"])
+	var yours := 0
+	for b: Button in pick.get_children():
+		out.append_array(HeroTile.faults(b))
+		yours += 1 if bool(b.get_meta("mine")) else 0
+	if yours != 1:
+		out.append("%d tiles say YOU" % yours)
+	return out
+
+
 func _lobby_fit(game: Node) -> String:
 	var pause := _find("PAUSE")
 	var start := _find("START")

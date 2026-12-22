@@ -15,6 +15,7 @@ const SettingsSheet = preload("res://scripts/settings_sheet.gd")
 const BugReport = preload("res://scripts/bug_report.gd")
 const ControlsLegend = preload("res://scripts/controls_legend.gd")
 const Town = preload("res://scripts/rnd_town.gd")
+const HeroTile = preload("res://scripts/hero_tile.gd")
 const Rules = preload("res://scripts/rnd_rules.gd")
 const RoomView = preload("res://scripts/rnd_room_view.gd")
 const QR = preload("res://scripts/rnd_qr.gd")
@@ -625,7 +626,8 @@ func _hero_pick(box: VBoxContainer) -> void:
 		var w := floorf((grid.size.x - 16.0) / 3.0)
 		for c: Control in grid.get_children():
 			if absf(c.custom_minimum_size.x - w) > 0.5:
-				c.custom_minimum_size.x = w)
+				c.custom_minimum_size.x = w
+				HeroTile.fit(c, w))
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	for h in Rules.HEROES:
@@ -635,22 +637,7 @@ func _hero_pick(box: VBoxContainer) -> void:
 			var a: Dictionary = view.actors[id]
 			if id != me() and str(a.get("kind", "")) == "pc" and str(a.cls) == cls:
 				holder = str(a.name)
-		var b := UI.button(str(h.name).to_upper() if holder == "" else "%s\n%s" % [str(h.name).to_upper(), holder],
-			func(): _net.client.act({"t": "pick", "cls": cls}), 150 + UI.font_size(15) * 2)
-		b.name = "Hero_" + cls
-		for state in ["normal", "hover", "pressed", "disabled"]:      # the picture runs almost to the trim
-			var edge := UI.theme().get_stylebox(state, "Button").duplicate() as StyleBoxFlat
-			edge.set_content_margin_all(6)
-			b.add_theme_stylebox_override(state, edge)
-		b.add_theme_font_size_override("font_size", UI.font_size(15))
-		b.icon = load(Town.portrait(cls))                            # the hero over the name; a taken one goes dim
-		b.expand_icon = true
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.add_theme_color_override("icon_disabled_color", Color(1, 1, 1, 0.3))
-		b.disabled = holder != ""
-		if cls == mine:
-			UI.lit(b)
+		var b := HeroTile.make(h, holder, cls == mine, func(): _net.client.act({"t": "pick", "cls": cls}))
 		grid.add_child(b)
 	box.add_child(grid)
 	var line := UI.label("%s: %s" % [str(Rules.hero_info(mine).get("name", "")).to_upper(), str(Rules.hero_info(mine).get("line", ""))], 17, UI.DIM)

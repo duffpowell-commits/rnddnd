@@ -1,0 +1,120 @@
+extends RefCounted
+## One hero on the lobby's pick screen: picture, name, and whose it is. Three things say a hero is picked or taken,
+## and none of them is only a colour: a YOU tag, a thicker frame, and the player's name in full under a taken hero.
+## Why a tile and not a plain button (Codex on 12d1e0d): a disabled button dims its words with its picture (3.4:1),
+## high contrast showed no pick at all, and big text ran out of the button.
+
+const UI = preload("res://scripts/ui.gd")
+const Town = preload("res://scripts/rnd_town.gd")
+const PICTURE := 118.0
+const PAD := 7
+
+
+static func make(h: Dictionary, holder: String, mine: bool, on_press: Callable) -> Button:
+	var taken := holder != ""
+	var b := UI.button("", on_press, 150)
+	b.name = "Hero_" + str(h.cls)
+	b.disabled = taken
+	b.set_meta("cls", str(h.cls))
+	b.set_meta("mine", mine)
+	b.set_meta("holder", holder)
+	if mine:
+		UI.lit(b)
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var edge := (b.get_theme_stylebox(state) if b.has_theme_stylebox_override(state) else UI.theme().get_stylebox(state, "Button")).duplicate() as StyleBoxFlat
+		if mine:
+			edge.set_border_width_all(6 if UI.contrast() else 5)      # the frame doubles, on top of the tag
+		b.add_theme_stylebox_override(state, edge)
+	var col := VBoxContainer.new()
+	col.name = "Col"
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, PAD)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_theme_constant_override("separation", 2)
+	b.add_child(col)
+	var pic := TextureRect.new()
+	pic.name = "Picture"
+	pic.texture = load(Town.portrait(str(h.cls)))
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.custom_minimum_size = Vector2(0, PICTURE)
+	pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic.modulate = Color(1, 1, 1, 0.38) if taken else Color.WHITE
+	col.add_child(pic)
+	var title := UI.label(str(h.name).to_upper(), 16)
+	title.name = "HeroName"
+	title.add_theme_font_override("font", UI.head())
+	if mine and not UI.contrast():
+		title.add_theme_color_override("font_color", UI.ACCENT)
+	var who := UI.label("YOU" if mine else (holder if taken else "FREE"), 15)
+	who.name = "Who"
+	if mine:                                                         # a filled tag: dark on gold, or black on white
+		who.add_theme_font_override("font", UI.head())
+		who.add_theme_color_override("font_color", Color.BLACK if UI.contrast() else Color("171208"))
+		who.add_theme_stylebox_override("normal", UI.box(Color.WHITE if UI.contrast() else UI.ACCENT, Color.TRANSPARENT, 0, 5))
+	elif not taken and not UI.contrast():
+		who.add_theme_color_override("font_color", UI.DIM)
+	for l: Label in [title, who]:
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(l)
+	return b
+
+
+## Lay a tile out for a width: the hero's name shrinks to one line, a player's name wraps and is never cut, and the
+## tile grows as tall as its words need.
+static func fit(b: Button, w: float) -> void:
+	var col := b.get_node_or_null("Col") as VBoxContainer
+	if col == null or w < 40.0:
+		return
+	var inner := w - PAD * 2.0
+	var title := col.get_node("HeroName") as Label
+	var font := title.get_theme_font("font")
+	var px := UI.font_size(16) + 2
+	while px > 11 and font.get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > inner - 2.0:
+		px -= 1
+	title.add_theme_font_size_override("font_size", px)
+	var need := PICTURE + float(col.get_theme_constant("separation")) * 2.0
+	for l: Label in [title, col.get_node("Who")]:
+		var f := l.get_theme_font("font")
+		var s := l.get_theme_font_size("font_size")
+		var by_letter := f.get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x > inner and not l.text.contains(" ")
+		l.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY if by_letter else TextServer.AUTOWRAP_WORD_SMART
+		var h := f.get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_CENTER, inner, s, -1,
+			TextServer.BREAK_MANDATORY | (TextServer.BREAK_GRAPHEME_BOUND if by_letter else TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)).y
+		h += (roundf(h / f.get_height(s)) - 1.0) * float(l.get_theme_constant("line_spacing"))
+		l.custom_minimum_size = Vector2(0, ceilf(h))
+		need += ceilf(h)
+	b.custom_minimum_size.y = maxf(150.0, need + PAD * 2.0)
+
+
+## What's wrong with a tile on screen, for the rule test and the bot. Empty = fine.
+static func faults(b: Button) -> PackedStringArray:
+	var out: PackedStringArray = []
+	var cls := str(b.get_meta("cls"))
+	var pic := b.get_node("Col/Picture") as TextureRect
+	if pic.texture == null or not pic.texture.resource_path.contains("_hero_%s_" % cls) or pic.size.y < 100.0:
+		out.append("%s shows the wrong picture or none" % cls)
+	var back := (b.get_theme_stylebox("disabled" if b.disabled else "normal") as StyleBoxFlat)
+	var box := b.get_global_rect().grow(1.0)
+	for l: Label in [b.get_node("Col/HeroName"), b.get_node("Col/Who")]:
+		if not box.encloses(l.get_global_rect()) or l.get_visible_line_count() < l.get_line_count():
+			out.append("%s: '%s' runs out of its tile" % [cls, l.text])
+		var tag := l.get_theme_stylebox("normal") as StyleBoxFlat
+		var c := contrast(l.get_theme_color("font_color"), tag.bg_color if tag != null and tag.bg_color.a > 0.9 else back.bg_color)
+		if c < 4.5:
+			out.append("%s: '%s' is only %.1f:1 against its tile" % [cls, l.text, c])
+	var who := (b.get_node("Col/Who") as Label).text
+	if bool(b.get_meta("mine")) != (who == "YOU"):
+		out.append("%s: the YOU tag is %s" % [cls, "missing" if b.get_meta("mine") else "on the wrong hero"])
+	if bool(b.get_meta("mine")) != (back.get_border_width(SIDE_LEFT) >= 5):
+		out.append("%s: the thick frame is on the wrong tile" % cls)
+	if str(b.get_meta("holder")) != "" and (who != str(b.get_meta("holder")) or not b.disabled):
+		out.append("%s doesn't say %s has it" % [cls, b.get_meta("holder")])
+	return out
+
+
+## WCAG contrast ratio of two colours.
+static func contrast(a: Color, b: Color) -> float:
+	var x := a.srgb_to_linear().get_luminance()
+	var y := b.srgb_to_linear().get_luminance()
+	return (maxf(x, y) + 0.05) / (minf(x, y) + 0.05)
