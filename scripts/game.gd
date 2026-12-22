@@ -469,7 +469,7 @@ func _code_col(node_name: String, text: String, words: String, px: int, font: in
 	col.add_child(_qr(text, px))
 	var l := UI.label(words, font)
 	l.custom_minimum_size.x = px
-	_fit_words(l, font, px, 9999.0)                                # big text: shrink, never split a word
+	_fit_words(l, font + 2, px, 9999.0)                            # body text runs +2 (UI.label); big text shrinks, never splits a word
 	col.add_child(l)
 	return col
 
