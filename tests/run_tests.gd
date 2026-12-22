@@ -1611,14 +1611,25 @@ func test_rnd_two_phones_tap_the_bard_at_once() -> void:
 	rig.table.outbox.connect(func(p: int, m: Dictionary):
 		if str(m.get("t", "")) == "ack":
 			acks.append([p, bool(m.ok)]))
-	# Both taps reach the host before either phone hears back.
+	# Both taps reach the host before either phone hears back: nothing is delivered to the phones
+	# until both have been handled (the acks are only collected here).
+	rig.online[0] = false
+	rig.online[1] = false
 	rig.table.handle(1, {"t": "act", "a": {"t": "pick", "cls": "bard", "id": "b-1"}})
 	rig.table.handle(0, {"t": "act", "a": {"t": "pick", "cls": "bard", "id": "a-1"}})
+	rig.online[0] = true
+	rig.online[1] = true
 	var bards := 0
 	for id in Rules.heroes(rig.table.state):
 		bards += 1 if str(rig.table.state.actors[id].cls) == "bard" else 0
 	check(bards == 1 and str(rig.table.state.actors[str(b.view.you)].cls) == "bard", "the first tap to reach the host wins; there is one bard")
-	check(acks == [[1, true], [0, false]], "the second phone is told no (%s)" % [acks])
+	var wins := 0
+	var nos := 0
+	for k in acks:
+		wins += 1 if bool(k[1]) else 0
+		nos += 0 if bool(k[1]) else 1
+	check(acks.size() == 2 and wins == 1 and nos == 1 and acks[0] == [1, true] and acks[1] == [0, false],
+		"one winner, one refusal, in the order the taps arrived (%s)" % [acks])
 
 
 func test_rnd_a_missed_swing_still_uses_up_the_song() -> void:
@@ -1638,11 +1649,20 @@ func test_rnd_a_missed_swing_still_uses_up_the_song() -> void:
 	s.turn = 0
 	s.acted = false
 	t.k.act({"t": "attack", "target": "mob_minion"})
-	var label := ""
+	var swings: Array = []
 	for e in s.log:
-		if e.get("roll", {}) is Dictionary and str(e.get("who", "")) == kh:
-			label = str(e.roll.get("label", ""))
-	check(label != "" and int(ka.get("inspired", -1)) == 0, "the song's bonus is spent by the swing, hit or miss (%s)" % label)
+		if e.get("roll", {}) is Dictionary and str(e.get("who", "")) == kh and str(e.roll.get("label", "")) != "LISTEN":
+			swings.append(e.roll)
+	check(swings.size() == 1 and str(swings[0].label) == "MISS" and int(swings[0].mod) == int(ka.hit) + int(s.cfg.song_hit_bonus),
+		"the inspired swing misses with the song's bonus in its roll (%s)" % [swings])
+	check(int(ka.get("inspired", -1)) == 0, "the song's bonus is spent by the miss")
+	s.acted = false                                               # the next swing (a later turn) has no bonus
+	t.k.act({"t": "attack", "target": "mob_minion"})
+	var later: Array = []
+	for e in s.log:
+		if e.get("roll", {}) is Dictionary and str(e.get("who", "")) == kh and str(e.roll.get("label", "")) != "LISTEN":
+			later.append(e.roll)
+	check(later.size() == 2 and int(later[1].mod) == int(ka.hit), "the next attack rolls without it (%s)" % [later])
 
 
 func test_rnd_a_hero_who_changes_class_changes_body() -> void:
