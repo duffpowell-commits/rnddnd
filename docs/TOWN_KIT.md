@@ -24,9 +24,12 @@ A browser, or LOW graphics, gets `assets/models/town_lo/`: the same pieces, ligh
   in `tools/town/pack_bodies.gd`.
 
 - Paint only carries an alpha channel on pieces that glow (it costs double on the phone). The browser build ships
-  phone compression only; a desktop browser unpacks it, which is slower but right.
+  phone compression only; a desktop browser that can't read it is meant to
+  have Godot unpack it. Seen working in headless Chromium only; desktop Safari has not been tried.
 - Browser size, Dec 22 2026: 28 MB of game files plus the 32 MB engine, 29 MB if the host squeezes them (it doesn't
   yet). With KayKit the game files were 16 MB.
+- Everything you hold draws on `HANDS_LAYER`, with one soft light of its own; only the lamp's bloom stays with the room. A rule
+  test looks at the real layers. `tools/town/review_views.gd` takes the pictures reviewers ask for (`docs/renders/town_review.jpg`).
 
 ## Rebuild a piece
 pip: numpy scipy scikit-image numba trimesh embreex fast-simplification xatlas pillow. `export TOWN_OUT=/some/folder/`
