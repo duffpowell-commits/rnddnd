@@ -26,6 +26,7 @@ func go() -> void:
 	env.environment.background_mode = Environment.BG_COLOR
 	env.environment.background_color = Color("5c4c40")
 	root.add_child(env)
+	Town.light = OS.get_environment("LOW") == "1"
 	Town.set_fill(0.5)
 	var key := OmniLight3D.new()
 	key.light_color = Color("ffd6a4")
@@ -34,7 +35,7 @@ func go() -> void:
 	root.add_child(key)
 	var cam := Camera3D.new()
 	root.add_child(cam)
-	cam.set_perspective(14.0, 0.05, 50.0)
+	cam.set_perspective(float(OS.get_environment("FOV")) if OS.has_environment("FOV") else 14.0, 0.05, 50.0)
 	var sheet := Image.create(S.x * VIEWS.size(), S.y * who.size(), false, Image.FORMAT_RGB8)
 	for i in who.size():
 		for k in VIEWS.size():

@@ -2,13 +2,15 @@ extends SceneTree
 ## Puts the pick-screen pose and the closed grip (poses.gd) into the bodies already in the game, both sets, without baking them again.
 ## godot --headless --path . --script tools/town/add_poses.gd [-- name...]
 const Poses = preload("res://tools/town/poses.gd")
+const Town = preload("res://scripts/rnd_town.gd")
 
 
 func _initialize() -> void:
 	var who := OS.get_cmdline_user_args()
 	for d in ["town", "town_lo"]:
-		for n in Poses.GRIP:                                            # every hero, and the footman, who has no pose
-			if not who.is_empty() and not n in who:
+		Town.light = d == "town_lo"                                     # the grips close on this set's own pieces
+		for n in Town.HOLDS:                                            # everyone who carries something
+			if str(Town.HOLDS[n]) == "" or (not who.is_empty() and not n in who):
 				continue
 			var f := "res://assets/models/%s/rnddnd_town_body_%s_v1.scn" % [d, n]
 			var b: Node3D = (load(f) as PackedScene).instantiate()
