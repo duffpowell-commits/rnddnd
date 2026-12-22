@@ -267,18 +267,29 @@ static func sheet(parent: Node, width: int = 460) -> VBoxContainer:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	panel.add_child(scroll)
 	scroll.add_child(box)
-	var fit := func():
-		if is_instance_valid(scroll) and is_instance_valid(box):
-			scroll.custom_minimum_size.y = minf(box.get_combined_minimum_size().y, room.y - 64.0)
-	box.minimum_size_changed.connect(func(): fit.call_deferred())
-	(func():
-		if is_instance_valid(box):
-			two_up(box)
-			fit.call()
-			await parent.get_tree().process_frame                  # wrapped words settle their height a frame later
-			await parent.get_tree().process_frame
-			fit.call()).call_deferred()
+	var id := box.get_instance_id()                                  # by id: a sheet can be closed before these run
+	box.minimum_size_changed.connect(func(): _fit_sheet.call_deferred(id, room.y - 64.0))
+	_fill_sheet.call_deferred(id, room.y - 64.0)
 	return box
+
+
+static func _fill_sheet(id: int, most: float) -> void:
+	if is_instance_id_valid(id):
+		two_up(instance_from_id(id))
+		_fit_sheet(id, most)
+
+
+## As tall as what it holds, up to the screen; after that it scrolls.
+static func _fit_sheet(id: int, most: float) -> void:
+	if not is_instance_id_valid(id):
+		return
+	var box := instance_from_id(id) as VBoxContainer
+	var scroll := box.get_parent() as ScrollContainer
+	if scroll == null:
+		return
+	scroll.custom_minimum_size.y = minf(box.get_combined_minimum_size().y, most)
+	if scroll.is_inside_tree() and not scroll.get_tree().process_frame.is_connected(scroll.queue_sort):
+		scroll.get_tree().process_frame.connect(scroll.queue_sort, CONNECT_ONE_SHOT)      # the words settle a frame late
 
 
 ## Pair up what a sheet lists: buttons, text boxes, and a slider with its name, two to a row. An odd one keeps the full width.

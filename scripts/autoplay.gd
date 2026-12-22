@@ -175,7 +175,7 @@ func _run() -> void:
 		"HANDS PASS (first person shows what you hold: the knight's own fist round the sword, and round a lit lantern on the left)")
 	var blade_px: Vector2 = game.rv.cam.unproject_position(game.rv._vm_right.global_transform * Vector3(0, 0.2, 0))
 	var lamp_px: Vector2 = game.rv.cam.unproject_position(game.rv._vm_left.global_transform * Vector3(0, 0.1, 0))
-	var clear := game.corners.size() == 2
+	var clear: bool = game.corners.size() == 2
 	var reach_in := 0.0
 	for c: Control in game.corners:
 		var r := c.get_global_rect()
@@ -1745,6 +1745,7 @@ func _wide_checks(game: Node) -> void:
 	var was := [int(st.get_value("text_size")), bool(st.get_value("left_handed")), get_window().size]
 	var bad: PackedStringArray = []
 	var seen := 0
+	game.rv.visible = false                                          # only the words are checked: a software renderer takes 0.1 s to draw the room
 	for shape in [["S26 Ultra", Vector2i(1170, 540), 45.0], ["iPhone 11", Vector2i(1169, 540), 57.0], ["16:9", Vector2i(960, 540), 0.0]]:
 		get_window().size = shape[1]
 		UI.cutout = shape[2]
@@ -1770,7 +1771,10 @@ func _wide_checks(game: Node) -> void:
 				for f in _wide_faults(game, float(shape[2])):
 					bad.append("%s, %s, text %d: %s" % [shape[0], what, ts, f])
 				if ts == 3 and shape[0] == "iPhone 11" and what in ["room", "sheet"]:
+					game.rv.visible = true
+					await _frames(2)
 					await _shot("wide_huge_" + what)
+					game.rv.visible = false
 				if what == "pause":
 					continue
 				if what in ["sheet", "settings"]:
@@ -1784,8 +1788,10 @@ func _wide_checks(game: Node) -> void:
 	st.set_value("left_handed", was[1])
 	get_window().size = was[2]
 	UI.cutout = -1.0
+	game.rv.visible = true
 	game._sig = ""
 	game._on_view()
+	get_node("/root/Battery")._idle = 0.0                            # nobody touched the screen meanwhile
 	await _frames(8)
 	_check(bad.is_empty() and seen == 60, "WIDE FIT PASS (%d screens: 3 phone shapes, 4 text sizes, both hands, a camera hole at the end%s)" % [seen, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 6)) + " (%d in all)" % bad.size()])
 
@@ -1795,6 +1801,10 @@ func _wide_faults(from: Node, hole: float) -> PackedStringArray:
 	var view := from.get_viewport().get_visible_rect()
 	var sheets := get_tree().get_nodes_in_group("sheet")
 	var top: Node = from if sheets.is_empty() else sheets[-1]          # what is under a sheet is dimmed and can't be touched
+	for sc in top.find_children("SheetScroll", "ScrollContainer", true, false):
+		var holds := sc.get_child(0) as Control
+		if holds.size.y > maxf(holds.get_combined_minimum_size().y, sc.size.y) + 2.0:
+			out.append("a scroll bar runs past the end of the sheet (%d for %d)" % [int(holds.size.y), int(holds.get_combined_minimum_size().y)])
 	for c in top.find_children("*", "Control", true, false):
 		if not (c is Button or c is Label) or not c.is_visible_in_tree() or str(c.text).strip_edges() == "" or c.is_queued_for_deletion():
 			continue

@@ -528,7 +528,7 @@ func _code_col(node_name: String, text: String, words: String, px: int, font: in
 	var code := _qr(text, px)
 	code.mouse_filter = Control.MOUSE_FILTER_PASS                  # a tap shows it big enough to scan from across the table
 	code.gui_input.connect(func(e: InputEvent):
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		if e is InputEventMouseButton and not e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			_big_code(text, words))
 	col.add_child(code)
 	var l := UI.label(words, font)
