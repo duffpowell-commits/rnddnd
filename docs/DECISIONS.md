@@ -1,5 +1,14 @@
 # Decisions log (catch-up file for Claude, Grok and any agent)
 
+## 2026-12-22: the room in Duff's locked look
+Duff locked rnddnd's look on Dec 21, 2026 and ruled out a lamplighter hero; the bard is the fifth hero.
+Builder's calls inside that, open to his eye:
+- The dead stand taller than a hero (guest 1.14, footman 1.24) and keep their chins up, so in first person you meet a
+  face at eye height and not the top of a skull.
+- The torch item looks like a lantern on a hooked rod. The item, its name and its rules are the same.
+- The footman swings a candlestick. His numbers are the old warrior's.
+- The KayKit dungeon and skeleton files stay in the repo but out of both exports.
+
 ## 2026-12-18: duff-ok label retired
 Duff retired the `duff-ok` label on Dec 17, 2026 and confirmed it to Claude in chat on Dec 18
 ("retired the duff-ok label on Dec 17. Remove the label requirement from the starter's rule lock").

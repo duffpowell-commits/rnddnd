@@ -76,9 +76,9 @@ func _run() -> void:
 	var backdrop := get_tree().current_scene.get_node_or_null("Backdrop") as Node3D
 	var yaw0: float = backdrop.cam.rotation.y if backdrop != null else 0.0
 	await _frames(20)
-	_check(backdrop != null and backdrop.mode == "show" and backdrop._flames.size() >= 5 and absf(backdrop.cam.rotation.y - yaw0) > 0.0001
+	_check(backdrop != null and backdrop.mode == "show" and backdrop._torches.size() >= 5 and absf(backdrop.cam.rotation.y - yaw0) > 0.0001
 		and _find("PLAY SOLO") != null and _find("PLAY SOLO").get_global_rect().position.y > get_tree().current_scene.size.y * 0.4,
-		"TITLE ROOM PASS (the cellar is behind the menu: %d flames burning, the view drifting, the menu in the lower half)" % (backdrop._flames.size() if backdrop != null else 0))
+		"TITLE ROOM PASS (the cellar is behind the menu: %d lanterns lit, the view drifting, the menu in the lower half)" % (backdrop._torches.size() if backdrop != null else 0))
 	if "--only-remote" in OS.get_cmdline_user_args():              # dev shortcut: just the slice-2 checks
 		await _remote_checks()
 		print("REMOTE CHECKS DONE" if not failed else "REMOTE CHECKS FAILED")

@@ -1,7 +1,7 @@
 """python3 skin.py bard|ragged: joints and vertex weights for the game's skeleton (bone names and rest turns come from the game's own heroes)"""
 import sys,json; from bard import *
 if sys.argv[1] in("guest","footman"): from drown import *
-n=sys.argv[1]; J=trig(); d=np.load(core.OUT+'bd_'+n+'_skin.npz'); V=d['V']; names=d['names'][d['part']]
+n=sys.argv[1]; PFX='lo_' if float(os.environ.get('LOWF',0)) else ''; J=trig(); d=np.load(core.OUT+PFX+'bd_'+n+'_skin.npz'); V=d['V']; names=d['names'][d['part']]
 pl,nk=J['pel'],J['neck']; B={'root':A([0,0,0.]),'pelvis':pl-A([0,0,.005]),'spine_01':pl+A([0,0,.105]),'spine_02':pl+A([0,0,.215]),'spine_03':pl+A([0,0,.325]),'neck_01':nk+A([0,.004,.0]),'Head':nk+A([0,-.010,.060])}; FG=('index','middle','ring','pinky'); HL=1.0; HJ={}
 for k,s in(('L','_l'),('R','_r')):
     m=1 if k=='L' else -1; wr=J['wr'+k]; B['clavicle'+s]=nk+A([m*.022,-.02,-.035]); B['upperarm'+s]=J['sh'+k]; B['lowerarm'+s]=J['el'+k]; B['hand'+s]=wr; B['thigh'+s]=J['hip'+k]; B['calf'+s]=J['kn'+k]; B['foot'+s]=J['an'+k]; B['ball'+s]=A([J['an'+k][0],J['an'+k][1]-.105,.024])
@@ -48,5 +48,5 @@ m=grp(P('belt','bk','pch','rope')); put(m,pelvis=.75,spine_01=.25)
 m=grp(P('reed','rcord','shawl')); a=S(.13,.30,ax)*.62; put(m,spine_03=1-a); put(m&L,upperarm_l=a); put(m&~L,upperarm_r=a)
 torso(grp(np.ones(len(V),bool)),1.)
 W/=np.maximum(W.sum(1),1e-9)[:,None]; o=np.argsort(-W,1)[:,:4]; w4=np.take_along_axis(W,o,1); w4/=w4.sum(1)[:,None]; assert np.isfinite(w4).all() and (w4.sum(1)>.99).all()
-T=d['T']; tan=np.stack([T[:,0],T[:,2],-T[:,1],d['w']],1).astype('f4'); open(core.OUT+'bd_'+n+'.skn','wb').write(tan.tobytes()+o.astype('i4').tobytes()+w4.astype('f4').tobytes())
-json.dump({b:[float(B[b][0]),float(B[b][2]),float(-B[b][1])] for b in ORD},open(core.OUT+'bd_'+n+'_joints.json','w')); print(n,len(V),'verts skinned')
+T=d['T']; tan=np.stack([T[:,0],T[:,2],-T[:,1],d['w']],1).astype('f4'); open(core.OUT+PFX+'bd_'+n+'.skn','wb').write(tan.tobytes()+o.astype('i4').tobytes()+w4.astype('f4').tobytes())
+json.dump({b:[float(B[b][0]),float(B[b][2]),float(-B[b][1])] for b in ORD},open(core.OUT+PFX+'bd_'+n+'_joints.json','w')); print(n,len(V),'verts skinned')

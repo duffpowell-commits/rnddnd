@@ -85,7 +85,6 @@ var _cam_yaw := 0.0
 var _first_sync := true
 var _env: Environment
 var _moon: DirectionalLight3D
-var _flames: Array = []                 # [node, phase] for every flame that flickers
 var _dust: CPUParticles3D
 var _vm: Node3D                         # what your hands hold, hung in front of the first-person camera
 var _vm_key := ""
@@ -104,6 +103,7 @@ func _ready() -> void:
 	add_to_group("camera_rig")              # Feel.impact shakes whatever is in this group
 	var st: Node = get_node_or_null("/root/Settings")
 	_low = st != null and bool(st.get_value("low_graphics"))
+	Town.light = _low or OS.has_feature("web")
 	_build_world()
 	var dm: Node = get_node_or_null("/root/DebugMenu")
 	if dm != null and dm.has_method("apply_tune"):
@@ -452,11 +452,6 @@ func _process(dt: float) -> void:
 	for i in _torches.size():
 		var l: OmniLight3D = _torches[i]
 		l.light_energy = torch_energy * (0.84 + 0.16 * sin(_t * (7.0 + i)) * sin(_t * (3.1 + i * 0.7)))
-	for f in _flames:
-		var fl: Node3D = f[0]
-		if is_instance_valid(fl):
-			var ph: float = f[1]
-			fl.scale = Vector3(1.0 + 0.1 * sin(_t * 11.0 + ph), 1.0 + 0.2 * sin(_t * 8.3 + ph * 2.0) * sin(_t * 5.1 + ph), 1.0 + 0.1 * cos(_t * 9.7 + ph))
 	_fx_tick(dt)
 	for id in _actors:
 		var e: Dictionary = _actors[id]
@@ -693,9 +688,6 @@ func _tint(e: Dictionary) -> void:
 
 func _build_hands(cls: String, hand: String) -> void:
 	if _vm != null:
-		for f in _flames.duplicate():
-			if not is_instance_valid(f[0]) or _vm.is_ancestor_of(f[0]):
-				_flames.erase(f)
 		_vm.queue_free()
 		_vm = null
 	if cls == "":

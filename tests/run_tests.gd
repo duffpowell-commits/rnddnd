@@ -1437,6 +1437,15 @@ func _town_names() -> Array[String]:
 
 
 func test_town_every_piece_has_its_mesh_and_paint() -> void:
+	_town_pieces(false, 8000)
+
+
+func test_town_the_light_set_is_whole_and_light() -> void:
+	_town_pieces(true, 2600)
+
+
+func _town_pieces(light: bool, limit: int) -> void:
+	Town.light = light
 	var names := _town_names()
 	check(names.size() > 35, "the room asks for the whole kit (%d names)" % names.size())
 	for p in names:
@@ -1447,12 +1456,20 @@ func test_town_every_piece_has_its_mesh_and_paint() -> void:
 		var m: Mesh = load(Town.dir() + p + ".res")
 		for i in m.get_surface_count():
 			tris += m.surface_get_array_index_len(i) / 3
-		check(tris > 0 and tris <= 8000, "%s is %d triangles (limit 8,000)" % [p, tris])
+		check(tris > 0 and tris <= limit, "%s is %d triangles (limit %d)" % [p, tris, limit])
 		for k in ["col", "orm", "nrm"]:
 			check(ResourceLoader.exists("%s%s_%s.webp" % [Town.dir(), p, k]), "no %s paint for %s" % [k, p])
+	Town.light = false
 
 
 func test_town_bodies_can_play_every_move_the_room_asks_for() -> void:
+	_town_bodies(false, 50000)
+	_town_bodies(true, 16000)
+	Town.light = false
+
+
+func _town_bodies(light: bool, limit: int) -> void:
+	Town.light = light
 	for cls in RoomView.BODY:
 		var name: String = RoomView.BODY[cls]
 		check(Town.has_body(name), "no body for " + name)
@@ -1467,7 +1484,7 @@ func test_town_bodies_can_play_every_move_the_room_asks_for() -> void:
 		var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
 		check(sk != null and sk.find_bone("hand_r") >= 0, name + " has the house skeleton")
 		var tris: int = (b.find_child("Mesh", true, false) as MeshInstance3D).mesh.surface_get_array_index_len(0) / 3
-		check(tris <= 50000, "%s is %d triangles (limit 50,000)" % [name, tris])
+		check(tris <= limit, "%s is %d triangles (limit %d)" % [name, tris, limit])
 		b.free()
 
 

@@ -1,8 +1,8 @@
 extends RefCounted
 ## The town kit: Duff's locked look for rnddnd (Dec 21 2026), handmade in code by tools/town/src.
 ## Hands out pieces of the room with their paint already on. One material per piece, shared by every
-## copy. Phones that join through a browser get the light set (`town_lo`): same pieces, fewer
-## triangles, half the paint.
+## copy. The light set (`town_lo`: same pieces, a third of the triangles, half the paint) goes to phones
+## that join through a browser and to anyone who turns LOW graphics on.
 ## The kit is built in metres; the game's tile is 4 units and the kit's is 3.334 m, so SCALE is 1.2.
 
 const SCALE := 1.2
@@ -12,9 +12,11 @@ static var _mats := {}
 static var _hemi := 0.22
 
 
+static var light := OS.has_feature("web")   # the room sets this once, before it asks for its first piece
+
+
 static func dir() -> String:
-	var lo := "res://assets/models/town_lo/"
-	return lo if OS.has_feature("web") and DirAccess.dir_exists_absolute(lo) else "res://assets/models/town/"
+	return "res://assets/models/town_lo/" if light else "res://assets/models/town/"
 
 
 static func has(piece_name: String) -> bool:
@@ -22,7 +24,7 @@ static func has(piece_name: String) -> bool:
 
 
 static func paint(piece_name: String, shader := "town") -> ShaderMaterial:
-	var key := piece_name + "|" + shader
+	var key := ("lo|" if light else "") + piece_name + "|" + shader
 	if not _mats.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/%s.gdshader" % shader)
