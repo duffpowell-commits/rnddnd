@@ -823,6 +823,7 @@ func moving() -> bool:
 	return false
 
 
+const RING_OUT := 1.02                  # the lit ring's outer edge; the bot checks all of it is in sight
 ## Light up the tiles the active hero can walk to this turn. Shape cue: a ring, not only a colour.
 func show_reach(cells: Dictionary, color: Color) -> void:
 	for c in _reach.get_children():
@@ -833,7 +834,7 @@ func show_reach(cells: Dictionary, color: Color) -> void:
 		var m := MeshInstance3D.new()
 		var ring := TorusMesh.new()
 		ring.inner_radius = 0.85
-		ring.outer_radius = 1.02
+		ring.outer_radius = RING_OUT
 		ring.rings = 20
 		ring.ring_segments = 4
 		m.mesh = ring

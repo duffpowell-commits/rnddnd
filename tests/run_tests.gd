@@ -2422,17 +2422,23 @@ func test_wide_the_view_check_catches_a_covered_or_missing_sword() -> void:
 	var sword: PackedVector2Array = [Vector2(705, 58), Vector2(714, 120), Vector2(733, 200), Vector2(750, 280), Vector2(768, 350)]
 	var lamp: PackedVector2Array = [Vector2(340, 260), Vector2(460, 220), Vector2(400, 400)]
 	var held := {"the weapon": sword, "the other hand": lamp}
-	var tile := Vector2(585, 445)
+	var tile: PackedVector2Array = [Vector2(585, 445), Vector2(460, 445), Vector2(712, 445), Vector2(585, 392), Vector2(585, 504)]
 	var fine := {"the story card": Rect2(783, 94, 336, 180), "the button END TURN": Rect2(835, 354, 284, 64), "the roll": Rect2(213, 14, 422, 110)}
 	check(Bot.view_faults(held, tile, fine, screen).is_empty(), "today's layout is clear: %s" % str(Bot.view_faults(held, tile, fine, screen)))
 	var old := Bot.view_faults(held, tile, {"the story card": Rect2(255, 92, 660, 146)}, screen)
 	check(old.size() == 2 and "the weapon is 40% under the story card" in old, "the old card over the blade and the lantern's hook: %s" % str(old))
-	check("the tile ahead is 100% under the roll" in Bot.view_faults(held, tile, {"the roll": Rect2(359, 420, 452, 106)}, screen), "a roll over the tile ahead")
+	check("the tile ahead is 80% under the roll" in Bot.view_faults(held, tile, {"the roll": Rect2(359, 420, 452, 106)}, screen), "a roll over the tile ahead")
 	var pushed: PackedVector2Array = []
 	for p in sword:
 		pushed.append(p + Vector2(420, 0))
 	check("the weapon is 40% off the screen" in Bot.view_faults({"the weapon": pushed, "the other hand": lamp}, tile, {}, screen), "a sword off the end")
-	check("the tile ahead is 100% off the screen" in Bot.view_faults(held, Vector2(585, 560), {}, screen), "a tile below the bottom edge")
+	check("the tile ahead is 100% off the screen" in Bot.view_faults(held, [Vector2(585, 560), Vector2(500, 545)], {}, screen), "a tile below the bottom edge")
+	check("the tile ahead is 20% under a corner" in Bot.view_faults(held, tile, {"a corner": Rect2(705, 420, 200, 100)}, screen), "a panel on the ring's rim alone")
+	check("the tile ahead is 20% off the screen" in Bot.view_faults(held, tile, {}, Rect2(0, 0, 1170, 500)), "the ring's near edge off the bottom")
+	var blade: PackedVector2Array = [Vector2(700, 60), Vector2(724, 60), Vector2(768, 350)]      # one long triangle: a corner at each end, nothing between
+	var strip := {"a strip across the middle": Rect2(600, 200, 300, 8)}
+	check(Bot.view_faults({"the weapon": blade, "the other hand": lamp}, tile, strip, screen).is_empty(), "its corners alone miss a strip across the middle")
+	check(Bot.view_faults({"the weapon": Bot.filled(blade, 400.0, Bot.GRID), "the other hand": lamp}, tile, strip, screen).size() == 1, "filled in, it is caught")
 	check("the other hand isn't there" in Bot.view_faults({"the weapon": sword, "the other hand": PackedVector2Array()}, tile, {}, screen), "an empty hand that should hold something")
 
 

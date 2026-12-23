@@ -1809,7 +1809,7 @@ func _wide_checks(game: Node) -> void:
 		await _frames(4)
 		kinds = held.size()
 		var me := Vector2i(int(hero.x), int(hero.y))
-		var ahead: Vector2 = game.rv.screen_of_cell(me + Rules.DIRS[int(hero.f)])
+		var ahead := _ahead_points(game, me + Rules.DIRS[int(hero.f)])
 		for n in 8:
 			var ts := n / 2
 			st.set_value("left_handed", n % 2 == 1)
@@ -1873,7 +1873,7 @@ func _wide_checks(game: Node) -> void:
 	get_node("/root/Battery")._idle = 0.0                            # nobody touched the screen meanwhile
 	await _frames(8)
 	_check(bad.is_empty() and seen == 120, "WIDE FIT PASS (%d screens: 3 phone shapes, 4 text sizes, each in both hands, a camera hole at the end%s)" % [seen, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 6)) + " (%d in all)" % bad.size()])
-	_check(hidden.is_empty() and looks == 48 * kinds and kinds == 15, "WIDE VIEW PASS (%d looks: every weapon and everything in the other hand, above the fist, and the tile ahead are on the screen and under no panel, with a roll showing and with the longest lines too%s)" % [looks, "" if hidden.is_empty() else ": " + "; ".join(hidden.slice(0, 6)) + " (%d in all)" % hidden.size()])
+	_check(hidden.is_empty() and looks == 48 * kinds and kinds == 15, "WIDE VIEW PASS (%d looks: every weapon and everything in the other hand, above the fist, filled in on a 6-unit grid, and the whole ring of the tile ahead are on the screen and under no panel, with a roll showing and with the longest lines too%s)" % [looks, "" if hidden.is_empty() else ": " + "; ".join(hidden.slice(0, 6)) + " (%d in all)" % hidden.size()])
 
 
 ## The longest story line and whisper a DM can send (140 letters each), and a roll with a long name. Only the words on this phone.
@@ -1886,7 +1886,10 @@ func _long_words(game: Node) -> void:
 	game._land_die()
 
 
-## Where the things in your hands are drawn, in screen points: the skin of each piece above the top of its fist.
+## Where the things in your hands are drawn, in screen points: the whole area each piece covers above the top of its fist, every
+## triangle filled in on a grid finer than any panel's edge could slip through, and its corners.
+const GRID := 6.0
+
 func _held_points(game: Node) -> Dictionary:
 	var out := {}
 	for side in [["the weapon", game.rv._vm_right], ["the other hand", game.rv._vm_left]]:
@@ -1895,24 +1898,54 @@ func _held_points(game: Node) -> Dictionary:
 			out[side[0]] = PackedVector2Array()
 			continue
 		var fist := INF
-		for p in _mesh_points(game, parts[1]):
+		for p in _mesh_corners(game, parts[1]):
 			fist = minf(fist, p.y)
-		var seen := {}
-		var pts: PackedVector2Array = []
-		for p in _mesh_points(game, parts[0]):
-			var k := Vector2i(p / 4.0)
-			if p.y < fist and not seen.has(k):
-				seen[k] = true
-				pts.append(p)
-		out[side[0]] = pts
+		out[side[0]] = filled(_mesh_corners(game, parts[0]), fist, GRID)
 	return out
 
 
-func _mesh_points(game: Node, piece: MeshInstance3D) -> PackedVector2Array:
+## A piece's triangles on the screen, three points each.
+func _mesh_corners(game: Node, piece: MeshInstance3D) -> PackedVector2Array:
 	var out: PackedVector2Array = []
 	for i in piece.mesh.get_surface_count():
-		for v in piece.mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]:
-			out.append(game.rv.cam.unproject_position(piece.global_transform * v))
+		var arr := piece.mesh.surface_get_arrays(i)
+		var at: PackedVector2Array = []
+		for v in arr[Mesh.ARRAY_VERTEX]:
+			at.append(game.rv.cam.unproject_position(piece.global_transform * v))
+		if arr[Mesh.ARRAY_INDEX] == null or arr[Mesh.ARRAY_INDEX].is_empty():
+			out.append_array(at)
+		else:
+			for k in arr[Mesh.ARRAY_INDEX]:
+				out.append(at[k])
+	return out
+
+
+## One point for every grid square the triangles touch above `low`: the squares inside them, and the ones their corners sit in.
+static func filled(tri: PackedVector2Array, low: float, grid: float) -> PackedVector2Array:
+	var seen := {}
+	for i in range(0, tri.size() - 2, 3):
+		var a := tri[i]
+		var b := tri[i + 1]
+		var c := tri[i + 2]
+		for p in [a, b, c]:
+			if p.y < low:
+				seen[Vector2i((p / grid).floor())] = p
+		var from := Vector2i((a.min(b).min(c) / grid).floor())
+		var to := Vector2i((a.max(b).max(c) / grid).floor())
+		for x in range(from.x, to.x + 1):
+			for y in range(from.y, to.y + 1):
+				var mid := (Vector2(x, y) + Vector2(0.5, 0.5)) * grid
+				if mid.y < low and not seen.has(Vector2i(x, y)) and Geometry2D.point_is_inside_triangle(mid, a, b, c):
+					seen[Vector2i(x, y)] = mid
+	return PackedVector2Array(seen.values())
+
+
+## The tile you would step to, as it is drawn: its middle and the green ring round it, 24 points.
+func _ahead_points(game: Node, cell: Vector2i) -> PackedVector2Array:
+	var mid: Vector3 = Rules.cell_center(cell.x, cell.y)
+	var out: PackedVector2Array = [game.rv.cam.unproject_position(mid)]
+	for i in 24:
+		out.append(game.rv.cam.unproject_position(mid + Vector3(cos(TAU * i / 24.0), 0, sin(TAU * i / 24.0)) * game.rv.RING_OUT))
 	return out
 
 
@@ -1936,10 +1969,10 @@ func _panels(game: Node) -> Dictionary:
 
 
 ## What of the held things and the tile ahead can't be seen: off the screen, or under a panel. Pure, so tests can feed it a bad one.
-static func view_faults(held: Dictionary, ahead: Vector2, panels: Dictionary, screen: Rect2) -> PackedStringArray:
+static func view_faults(held: Dictionary, ahead: PackedVector2Array, panels: Dictionary, screen: Rect2) -> PackedStringArray:
 	var out: PackedStringArray = []
 	var things := held.duplicate()
-	things["the tile ahead"] = PackedVector2Array([ahead])
+	things["the tile ahead"] = ahead
 	for what in things:
 		var pts: PackedVector2Array = things[what]
 		if pts.is_empty():
@@ -1960,8 +1993,8 @@ static func view_faults(held: Dictionary, ahead: Vector2, panels: Dictionary, sc
 	return out
 
 
-## A turn played by finger, start to finish, in both hands on each phone shape: look round, swipe, map, sheet, pause, walk, end the
-## turn. Touches go in at the glass (window pixels), so every bit between the glass and the button is in the check.
+## A turn played by finger, start to finish, in both hands on each phone shape: look round, swipe, map, sheet, pause, walk,
+## a far tile on the map, end the turn; at the normal and the largest text. Touches go in at the glass (window pixels), so every bit between the glass and the button is in the check.
 func _touch_checks(game: Node) -> void:
 	var st: Node = get_node("/root/Settings")
 	var table: RefCounted = get_node("/root/Net").table
@@ -1975,7 +2008,8 @@ func _touch_checks(game: Node) -> void:
 			get_window().size = shape[1]
 			UI.cutout = shape[2]
 			st.set_value("left_handed", left)
-			st.set_value("text_size", 1)
+			var ts := 1 if (WIDE_SHAPES.find(shape) + int(left)) % 2 == 0 else 3
+			st.set_value("text_size", ts)
 			for k in keep:
 				table.state[k] = keep[k].duplicate(true) if keep[k] is Dictionary or keep[k] is Array else keep[k]
 			table.state.moves = 4                                    # a fresh turn, facing somewhere to walk to
@@ -1989,7 +2023,7 @@ func _touch_checks(game: Node) -> void:
 			game._sig = ""
 			game._on_view()
 			await _frames(12)
-			var where := "%s, %s-handed" % [shape[0], "left" if left else "right"]
+			var where := "%s, %s-handed, text %d" % [shape[0], "left" if left else "right", ts]
 			var hero := func() -> Dictionary: return game.view.actors[me]
 			var f0: int = int(hero.call().f)
 			var step := func(ok: bool, what: String) -> void:
@@ -2039,11 +2073,23 @@ func _touch_checks(game: Node) -> void:
 			await _finger(game.rv.screen_of_cell(to))
 			await _settle(game)
 			step.call(can and Vector2i(int(hero.call().x), int(hero.call().y)) == to, "a touch on the tile ahead didn't walk there")
+			await _finger(_mid("Map", game))
+			await _frames(20)
+			var reach: Dictionary = Rules.view_reach(game.view)
+			var far := Vector2i(-1, -1)
+			for c in reach:
+				if far.x < 0 or int(reach[c]) > int(reach[far]):
+					far = c
+			await _finger(game.rv.screen_of_cell(far))
+			await _settle(game)
+			step.call(far.x >= 0 and int(reach.get(far, 0)) >= 2 and Vector2i(int(hero.call().x), int(hero.call().y)) == far, "a touch on a far tile of the map didn't walk there")
+			await _finger(_mid("Map", game))
+			await _frames(5)
 			var round0: int = int(game.view.round)
 			await _finger(_mid("EndTurn", game))
 			await _until(func(): return int(game.view.round) > round0, 4.0)
 			step.call(int(game.view.round) == round0 + 1, "END TURN didn't end it")
-			touches += 11
+			touches += 14
 	for k in keep:
 		table.state[k] = keep[k]
 	table.refresh()
@@ -2054,7 +2100,7 @@ func _touch_checks(game: Node) -> void:
 	game._sig = ""
 	game._on_view()
 	await _frames(15)
-	_check(bad.is_empty() and touches == 66, "TOUCH TURN PASS (a whole turn by finger, 6 times: both hands on 3 phone shapes, %d touches and swipes, all landing%s)" % [touches, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 8)) + " (%d in all)" % bad.size()])
+	_check(bad.is_empty() and touches == 84, "TOUCH TURN PASS (a whole turn by finger, 6 times: both hands on 3 phone shapes, normal and largest text, a far map tile too, %d touches and swipes, all landing%s)" % [touches, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 8)) + " (%d in all)" % bad.size()])
 
 
 func _mid(node_name: String, game: Node) -> Vector2:

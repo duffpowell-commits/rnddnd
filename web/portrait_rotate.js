@@ -70,50 +70,81 @@
   // Screen point (sx, sy) -> unrotated canvas point: u = sy, v = screenWidth - sx.
   // Touches: remap on Touch.prototype. WebKit (iPhone Safari) ignores defineProperty on a Touch object, so the
   // per-touch fix below left taps unrotated there (found Dec 1, 2026 in WebKit; Chromium took either way).
-  var touchProto = false;
+  // Both values or neither: a browser that takes one and not the other gets its own back.
+  var touchProto = false, TP = window.Touch && window.Touch.prototype, tx, ty;
+  function own(n) { return Object.getOwnPropertyDescriptor(TP, n); }
   try {
-    var TP = window.Touch && window.Touch.prototype;
-    var tx = TP && Object.getOwnPropertyDescriptor(TP, "clientX"), ty = TP && Object.getOwnPropertyDescriptor(TP, "clientY");
+    tx = TP && own("clientX"); ty = TP && own("clientY");
     if (tx && tx.get && ty && ty.get && tx.configurable && ty.configurable) {
-      Object.defineProperty(TP, "clientX", { configurable: true, enumerable: true,
-        get: function () { return sideways() ? ty.get.call(this) : tx.get.call(this); } });
-      Object.defineProperty(TP, "clientY", { configurable: true, enumerable: true,
-        get: function () { return sideways() ? rw() - tx.get.call(this) : ty.get.call(this); } });
-      var nx = Object.getOwnPropertyDescriptor(TP, "clientX"), ny = Object.getOwnPropertyDescriptor(TP, "clientY");
-      touchProto = !!(nx && nx.get && nx.get !== tx.get && ny && ny.get && ny.get !== ty.get);   // did the browser keep them?
+      var gx = function () { return sideways() ? ty.get.call(this) : tx.get.call(this); };
+      var gy = function () { return sideways() ? rw() - tx.get.call(this) : ty.get.call(this); };
+      try {
+        Object.defineProperty(TP, "clientX", { configurable: true, enumerable: true, get: gx });
+        Object.defineProperty(TP, "clientY", { configurable: true, enumerable: true, get: gy });
+      } catch (e) {}
+      touchProto = own("clientX").get === gx && own("clientY").get === gy;   // did the browser keep both?
+      if (!touchProto) {
+        try { Object.defineProperty(TP, "clientX", tx); } catch (e) {}
+        try { Object.defineProperty(TP, "clientY", ty); } catch (e) {}
+      }
     }
   } catch (e) { touchProto = false; }
+  var half = !touchProto && !!tx && !!ty && (own("clientX").get !== tx.get || own("clientY").get !== ty.get);   // stuck with one of the two
   var hasTouch = !!window.Touch || "ontouchstart" in window;
-  var touchOk = !hasTouch || touchProto || probe(function () { return new Touch({ identifier: 1, target: document.documentElement, clientX: 3, clientY: 5 }); });
+  var touchOk = !hasTouch || touchProto || (!half && probe(function () { return new Touch({ identifier: 1, target: document.documentElement, clientX: 3, clientY: 5 }); }));
   var mouseOk = probe(function () { return new MouseEvent("mousemove", { clientX: 3, clientY: 5 }); });
   if (!swapped) say("off: the window's size can't be swapped");
   else if (!touchOk) giveUp("touches can't be turned");
   else if (!mouseOk) giveUp("clicks can't be turned");
   else say(touchProto ? "on" : "on, touch by touch");
-  function fix(o) {
-    var sx = o.clientX, sy = o.clientY;
+  // Turn one touch or click. True only when it now reads as the game must read it, both ways across.
+  function turn(o, shared) {
+    var sx, sy;
     try {
-      Object.defineProperty(o, "clientX", { configurable: true, value: sy });
-      Object.defineProperty(o, "clientY", { configurable: true, value: rw() - sx });
+      sx = shared ? tx.get.call(o) : o.clientX;
+      sy = shared ? ty.get.call(o) : o.clientY;
+      if (!shared) {
+        Object.defineProperty(o, "clientX", { configurable: true, value: sy });
+        Object.defineProperty(o, "clientY", { configurable: true, value: rw() - sx });
+      }
     } catch (e) {}
-    if (o.clientX !== sy || o.clientY !== rw() - sx) giveUp("a touch didn't turn");   // the probe was wrong: turn the page back
+    return sx !== undefined && o.clientX === sy && o.clientY === rw() - sx;
   }
+  function unturn(o) { try { delete o.clientX; } catch (e) {} try { delete o.clientY; } catch (e) {} }
+  // Every event is looked at, whichever way it was turned. One that didn't turn, or only half did, never reaches the game: the page
+  // turns back, what was turned in it is put back, and the rest of that press is dropped. A finger the game already holds still gets
+  // to lift, or the game would think it is held for ever.
+  var dropping = false, held = {};
   function onPointer(ev) {
-    if (!sideways() || ev.__rnddndFixed) return;
-    ev.__rnddndFixed = true;
-    if (ev.changedTouches) {
-      if (touchProto) return;  // already remapped by the Touch.prototype getters
-      var seen = [];
-      [ev.touches, ev.changedTouches, ev.targetTouches].forEach(function (list) {
-        if (!list) return;
-        for (var i = 0; i < list.length; i++) {
-          var t = list[i];
-          if (seen.indexOf(t) < 0 && !t.__rnddndFixed) { seen.push(t); fix(t); t.__rnddndFixed = true; }
-        }
+    var touch = !!ev.changedTouches, down = ev.type === "touchstart" || ev.type === "mousedown";
+    var up = ev.type === "touchend" || ev.type === "touchcancel" || ev.type === "mouseup";
+    var left = touch ? (ev.touches ? ev.touches.length : 0) : (up || !(down || held.mouse) ? 0 : 1);   // still pressed after this
+    var ids = [];
+    if (touch) for (var i = 0; i < ev.changedTouches.length; i++) ids.push("f" + ev.changedTouches[i].identifier);
+    else ids.push("mouse");
+    if (!dropping && sideways() && !ev.__rnddndFixed) {
+      ev.__rnddndFixed = true;
+      var all = [];
+      if (touch) [ev.touches, ev.changedTouches, ev.targetTouches].forEach(function (list) {
+        for (var i = 0; list && i < list.length; i++) if (all.indexOf(list[i]) < 0) all.push(list[i]);
       });
-    } else if (typeof ev.clientX === "number") {
-      fix(ev);
+      else if (typeof ev.clientX === "number") all.push(ev);
+      var ok = all.every(function (o) {
+        if (o !== ev && o.__rnddndFixed) return true;
+        var did = turn(o, touch && touchProto);
+        if (did && o !== ev) o.__rnddndFixed = true;
+        return did;
+      });
+      if (!ok) {
+        if (!(touch && touchProto)) all.forEach(unturn);
+        giveUp(touch ? "a touch didn't turn" : "a click didn't turn");
+        dropping = true;
+      }
     }
+    var lifts = up && ids.some(function (id) { return held[id]; });
+    if (dropping && !lifts) ev.stopImmediatePropagation();
+    ids.forEach(function (id) { if (up) delete held[id]; else if (down && !dropping) held[id] = true; });
+    if (!left) dropping = false;
   }
   ["touchstart", "touchmove", "touchend", "touchcancel", "mousedown", "mousemove", "mouseup"].forEach(function (n) {
     window.addEventListener(n, onPointer, { capture: true, passive: true });
