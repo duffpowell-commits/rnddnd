@@ -1051,6 +1051,31 @@ func test_rnd_host_restart_keeps_lines_still_on_their_way() -> void:
 	check(words.size() >= 2 and words[-1].begins_with("(live) ") and not words[0].begins_with("(live) "), "a line that had already come back is kept as it was: %s" % str(words))
 
 
+func test_rnd_an_answer_waiting_its_turn_is_on_the_saved_checkpoint() -> void:
+	# The real path: the phone's own save file, written by Net, read back by CONTINUE.
+	var net: Node = root.get_node("Net")
+	var save: Node = root.get_node("Save")
+	save.clear()
+	var fake := FakeDM.new()
+	fake.mode = "late"
+	net.next_seed = 42
+	net.start_solo("torch", "Solo")
+	var remote := Narrator.Remote.new()
+	remote.transport = fake.ask
+	net.table.narrator.use(remote)
+	net.client.act({"t": "start"})
+	net.client.act({"t": "hand", "item": "blade"})
+	check(fake.waiting.size() >= 2 and save.exists(), "two lines are on their way and the table is saved")
+	var last: Callable = fake.waiting.pop_back()
+	last.call()                                                 # the later one arrives first: it has to wait its turn
+	check(_said(net.table.state).is_empty(), "nothing is spoken out of turn")
+	check(net.resume(save.read()), "the app was closed and CONTINUE opens the table")
+	var words := _said(net.table.state)
+	check(words.size() >= 2 and words[-1].begins_with("(live) ") and not words[0].begins_with("(live) "), "the answer that had arrived kept its words, the other got the built-in line: %s" % str(words))
+	net.stop()
+	save.clear()
+
+
 func test_rnd_a_late_line_never_reaches_the_next_session() -> void:
 	# Quit while a line is on its way, open another table: the old answer must land on nothing.
 	var net: Node = load("res://scripts/rnd_net.gd").new()
@@ -1098,7 +1123,7 @@ func test_rnd_a_name_only_excuses_its_own_digits() -> void:
 		check(got == c.keep, "%s: got %s" % [c.why, str(got)])
 	# A phone's name can hold anything a keyboard can type: it is matched as text, never as a pattern.
 	check(Narrator.Remote.clean(["Rolls 7.", "Bones."], {"who": ".*", "target": "(", "dmg": 4}, 2) == ["Bones."], "a name full of pattern signs excuses nothing")
-	check(Narrator.Remote.clean(["Al.3 (x) strikes for 4."], {"who": "Al.3 (x)", "dmg": 4}, 2) == ["Al.3 (x) strikes for 4."], "a name with signs in it still keeps its own digits")
+	check(Narrator.Remote.clean(["Al.3(x) strikes for 4."], {"who": "Al.3(x)", "dmg": 4}, 2) == ["Al.3(x) strikes for 4."], "a name with signs in it still keeps its own digits")
 
 
 func test_rnd_live_dm_is_sent_the_beat_and_nothing_private() -> void:

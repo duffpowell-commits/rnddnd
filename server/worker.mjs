@@ -6,7 +6,7 @@
 // the deploy workflow copies from GitHub: DM_API_KEY (Duff's Claude key), DM_TABLE_PASS (optional).
 import { DurableObject } from "cloudflare:workers";
 import { createCore, handleFetch, CORS } from "./dm_server.mjs";
-import { Ledger, capFor } from "./lib/ledger.mjs";
+import { Ledger, capFor, kindOf } from "./lib/ledger.mjs";
 import { load } from "./lib/providers.mjs";
 import { Room, TableCounter, LIMITS, word, socketParams, codeFromPath } from "./lib/relay.mjs";
 
@@ -16,7 +16,7 @@ export class DmLedger extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     const kv = ctx.storage.kv;                       // synchronous storage on a SQLite-backed object
-    const ledger = new Ledger({ store: { read: () => kv.get("ledger"), write: (t) => kv.put("ledger", t) }, capMicro: capFor(env.DM_CAP_USD), provider: env.DM_PROVIDER });
+    const ledger = new Ledger({ store: { read: () => kv.get("ledger"), write: (t) => kv.put("ledger", t) }, capMicro: capFor(env.DM_CAP_USD), provider: env.DM_PROVIDER, kind: kindOf(env.DM_PROVIDER ?? "mock") });
     try {
       this.core = createCore({ provider: load(env), ledger, tablePass: String(env.DM_TABLE_PASS ?? ""), log });
     } catch (e) {

@@ -85,10 +85,71 @@ test("a lost ledger stops a server that costs money; only a person can start a n
   if (again.up) await again.kill();
   assert.equal(again.up, false);
   assert.match(again.err, /already a ledger/);
-  // The free mock has nothing to count: it still starts by itself.
+  // Lost, not new: the mark beside it says a ledger was here, so even the first-start setting waits.
+  fs.rmSync(DM_LEDGER);
+  const gone = await boot({ DM_LEDGER, DM_LEDGER_NEW: "yes" });
+  if (gone.up) await gone.kill();
+  assert.equal(gone.up, false, "a deleted ledger was started again from zero");
+  assert.match(gone.err, /was here before/);
+  // The free mock too: a ledger it made by itself would be a fresh zero for the next paid server.
   const free = await boot({ DM_LEDGER: path.join(dir(), "free.json"), DM_PROVIDER: "mock" });
-  assert.equal(free.up, true, free.err);
-  await free.kill();
+  if (free.up) await free.kill();
+  assert.equal(free.up, false, "the free mock made a ledger by itself");
+});
+
+test("a ledger made for free or pretend money is never read as another kind", async () => {
+  for (const [first, then] of [["mock", "mock-metered"], ["mock-metered", "mock"]]) {
+    const DM_LEDGER = path.join(dir(), "ledger.json");
+    const a = await boot({ DM_LEDGER, DM_LEDGER_NEW: "yes", DM_PROVIDER: first });
+    assert.equal(a.up, true, a.err);
+    await a.kill();
+    const b = await boot({ DM_LEDGER, DM_PROVIDER: then });
+    assert.equal(b.up, true, b.err);
+    const code = await b.ask();
+    const h = await b.health();
+    await b.kill();
+    assert.equal(code, 402, `${then} spent on a ledger made by ${first}`);
+    assert.equal(h.ok, false);
+  }
+});
+
+test("an older copy of the ledger put back later locks spending, and so does a lost mark", async () => {
+  for (const how of ["older copy", "no mark"]) {
+    const DM_LEDGER = path.join(dir(), "ledger.json");
+    const a = await boot({ DM_LEDGER, DM_LEDGER_NEW: "yes" });
+    assert.equal(await a.ask(), 200);
+    fs.copyFileSync(DM_LEDGER, DM_LEDGER + ".backup");
+    assert.equal(await a.ask(), 200);
+    await a.kill();
+    if (how === "older copy") fs.copyFileSync(DM_LEDGER + ".backup", DM_LEDGER);
+    else fs.rmSync(DM_LEDGER + ".mark", { force: true });
+    const b = await boot({ DM_LEDGER });
+    assert.equal(b.up, true, b.err);
+    const code = await b.ask("other");
+    const h = await b.health();
+    await b.kill();
+    assert.equal(code, 402, how);
+    assert.equal(h.ok, false, how);
+  }
+});
+
+test("a hard link is a second name for one ledger: neither name gets a second $5", async () => {
+  const d = dir();
+  const DM_LEDGER = path.join(d, "ledger.json");
+  const twin = path.join(d, "twin.json");
+  const a = await boot({ DM_LEDGER, DM_LEDGER_NEW: "yes" });
+  assert.equal(a.up, true, a.err);
+  fs.linkSync(DM_LEDGER, twin);
+  const b = await boot({ DM_LEDGER: twin });
+  if (b.up) await b.kill();
+  assert.equal(b.up, false, "a second server started through the hard link");
+  assert.match(b.err, /hard link/);
+  assert.equal(await a.ask(), 200);                       // this write splits the two names
+  const c = await boot({ DM_LEDGER: twin });
+  const code = c.up ? await c.ask() : 402;
+  if (c.up) await c.kill();
+  assert.equal(code, 402, "the split-off twin is an old copy, not a fresh $5");
+  await a.kill();
 });
 
 test("a second server on the same ledger is refused while the first one runs", async () => {
@@ -136,8 +197,9 @@ test("a server whose lock was taken away stops spending", async () => {
 });
 
 test("a ledger file with any field missing or odd locks spending", () => {
-  const good = { month, spent: 1, held: 0, calls: 1, refused: 0 };
+  const good = { kind: "", seq: 1, month, spent: 1, held: 0, calls: 1, refused: 0 };
   const file = path.join(dir(), "ledger.json");
+  fs.writeFileSync(file + ".mark", "1");
   const locked = (d) => { fs.writeFileSync(file, JSON.stringify(d)); return new Ledger({ file }).locked !== ""; };
   assert.equal(locked(good), false);
   for (const k of Object.keys(good)) {
@@ -145,5 +207,6 @@ test("a ledger file with any field missing or odd locks spending", () => {
     assert.equal(locked(rest), true, `no "${k}"`);
     assert.equal(locked({ ...good, [k]: null }), true, `"${k}" is null`);
   }
-  for (const k of ["spent", "held", "calls", "refused"]) assert.equal(locked({ ...good, [k]: -1 }), true, `"${k}" below zero`);
+  for (const m of ["2026-00", "2026-13", "2026-1", "0000-00"]) assert.equal(locked({ ...good, month: m }), true, `month ${m}`);
+  for (const k of ["seq", "spent", "held", "calls", "refused"]) assert.equal(locked({ ...good, [k]: -1 }), true, `"${k}" below zero`);
 });
