@@ -1483,6 +1483,12 @@ func test_rnd_a_phone_only_hosts_a_table_it_has_a_seat_at() -> void:
 	check(net.table_for(snap, a.token, "dm") == null, "its key in another role: no")
 	check(net.table_for(snap, "", "player") == null and net.table_for(snap, "made-up", "player") == null, "no key, or one the table doesn't know: no")
 	check(net.table_for({}, a.token, "player") == null and net.table_for(null, a.token, "player") == null, "a checkpoint that can't be read: no")
+	var data := JSON.stringify(JSON.from_native(rig.table.snapshot()))
+	net.my_role = "player"
+	net.client.token = a.token
+	check(net.answer_offer(data) == "take", "asked by the room to host its own table: take")
+	net.client.token = "sat-down-later"
+	check(net.answer_offer(data) == "pass" and net.answer_offer("") == "pass", "asked to host one its seat isn't in: pass")
 	net.free()
 
 

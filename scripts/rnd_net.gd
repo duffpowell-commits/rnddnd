@@ -395,9 +395,7 @@ func _claim_tick() -> void:
 			"offer":
 				# Can this phone host that checkpoint? Only if its own seat is in it. Nothing is taken from
 				# the old host before this answer, so a "no" costs the table nothing.
-				var parsed: Variant = JSON.parse_string(str(m.get("data", "")))
-				_claim_table = table_for(JSON.to_native(parsed) if parsed != null else null, str(client.token), my_role)
-				_claim_ws.send_text(JSON.stringify({"t": "take" if _claim_table != null else "pass"}))
+				_claim_ws.send_text(JSON.stringify({"t": answer_offer(str(m.get("data", "")))}))
 			"you_host":
 				_claim_ws.close()
 				_claim_ws = null
@@ -424,6 +422,13 @@ func _claim_done(switch: bool, cool := 10.0) -> void:
 	if switch and mode == "guest" and remote_code == "" and _claim_code != "":
 		join_remote(_claim_code, my_role, str(client.player_name), server_base(), str(client.token))
 		_claim_cool = cool                                         # joining starts it over; this answer still counts
+
+
+## "take" or "pass": this phone's answer to a checkpoint the room asks it to host.
+func answer_offer(data: String) -> String:
+	var parsed: Variant = JSON.parse_string(data) if data != "" else null
+	_claim_table = table_for(JSON.to_native(parsed) if parsed != null else null, str(client.token), my_role)
+	return "take" if _claim_table != null else "pass"
 
 
 ## The table in a checkpoint, if this phone has a seat at it (its key AND role, as at the table's own
