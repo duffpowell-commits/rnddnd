@@ -3026,3 +3026,24 @@ func test_rnd_the_apps_clear_still_removes_the_file() -> void:
 	save.clear()
 	check(not FileAccess.file_exists(save.path) and not save.exists(), "and gone")
 	save.free()
+
+
+## Found by playing 805d354 (Dec 23 2026): beside the open door the button still said OPEN, and a tap shut it.
+func test_wide_the_door_button_says_which_way_it_goes() -> void:
+	var s := Rules.new_state(7)
+	var me := Rules.add_hero(s, "s1", "A")
+	s.actors[me].x = 6
+	s.actors[me].y = 2
+	var v := {"you": me, "actors": s.actors, "door": false, "chest": false}
+	check(not Rules.would_shut(v), "a shut door is opened")
+	check(Rules._interact(s, me) == "" and bool(s.flags.door), "and it opens")
+	v.door = s.flags.door
+	check(Rules.would_shut(v), "an open door would be shut")
+	check(Rules._interact(s, me) == "" and not bool(s.flags.door), "and it shuts")
+	s.actors[me].x = 8                                              # the chest above is the first thing in reach there
+	s.actors[me].y = 2
+	check(Rules.tile(8, 1) == "c", "(the chest is above that tile)")
+	v.door = true
+	check(not Rules.would_shut(v), "with the shut chest first in reach, the button is about the chest")
+	v.chest = true
+	check(Rules.would_shut(v), "with the chest open, it is about the door again")

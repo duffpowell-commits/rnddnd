@@ -1308,7 +1308,7 @@ func _refresh() -> void:
 		elif c.begins_with("attack:"):
 			label = "ATTACK %s" % str(name_of.call(c.trim_prefix("attack:"))).to_upper()
 		elif c == "open":
-			label = "OPEN"
+			label = "SHUT THE DOOR" if Rules.would_shut(view) else "OPEN"
 		elif c == "leave":
 			label = "LEAVE BY THE STAIRS"
 		elif c == "use":

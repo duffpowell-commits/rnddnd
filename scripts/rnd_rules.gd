@@ -910,6 +910,19 @@ static func view_for(state: Dictionary, role: String, seat: String) -> Dictionar
 	}
 
 
+## Client-side helper for that button's words: "open" beside an open door shuts it. Same order as
+## _interact, so the word is about the thing the tap will move.
+static func would_shut(view: Dictionary) -> bool:
+	var a: Dictionary = view.actors[str(view.you)]
+	for d in DIRS:
+		var t := tile(int(a.x) + d.x, int(a.y) + d.y)
+		if t == "D":
+			return bool(view.door)
+		if t == "c" and not bool(view.chest):
+			return false
+	return false
+
+
 ## Client-side helper: what would the big context button do for `me` in this view? One of
 ## "listen", "attack:<id>", "open", "song" (the bard, in a fight), "use", "leave", "" (nothing).
 ## The host still decides (a song with nobody in sight is refused there).

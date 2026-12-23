@@ -2002,7 +2002,17 @@ func _sleeping_table_checks() -> void:
 
 	# Third review: the host freezes a moment BEFORE the quiet time is up. That is a lost host, not a
 	# sleeping table: this phone takes over (it froze about 1 s before the 5 s this server allows).
-	await get_tree().create_timer(4.4).timeout
+	# Counted on the wall clock from the last thing the host said that was play (its checkpoint): on a slow
+	# machine the frames and the phone sitting down ate the last half second, and the table slept first.
+	pat.client.act({"t": "tone", "tone": "spooky"})
+	var last_word := Time.get_ticks_msec()
+	var waited: float = rel._save_wait
+	while Time.get_ticks_msec() - last_word < 4100:
+		await get_tree().process_frame
+		if rel._save_wait < waited:                                    # it just sent one
+			last_word = Time.get_ticks_msec()
+		waited = rel._save_wait
+	var froze_after := Time.get_ticks_msec() - last_word
 	var awake_then: bool = rel.online() and net.status == "online"
 	first.set_process(false)
 	rel.set_process(false)
@@ -2010,7 +2020,8 @@ func _sleeping_table_checks() -> void:
 	rel.set_process(true)
 	var out: bool = await _until(func(): return rel.status == "not_host", 8.0)
 	_check(awake_then and took and out and str(net.client.seat) == seat,
-		"FROZEN AT THE IDLE CLOSE PASS (the host froze just before the table would have slept; this phone took it over, and the old host is out)")
+		"FROZEN AT THE IDLE CLOSE PASS (the host froze %.1f s into the 5 s; this phone took it over, and the old host is out)%s"
+		% [froze_after / 1000.0, "" if awake_then and took and out else " awake %s, took %s, out %s, host %s, this phone %s" % [awake_then, took, out, rel.status, net.status]])
 	pat.queue_free()
 	rel.stop()
 	rel.queue_free()

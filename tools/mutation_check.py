@@ -8,6 +8,9 @@ it rewrites each file and restores it from memory."""
 import subprocess, sys, os, tempfile
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MUTS = [
+ # The door button (Dec 23 2026)
+ ("the button by an open door says OPEN", "scripts/rnd_rules.gd", '			return bool(view.door)\n', '			return false\n'),
+ ("the button by the chest talks about the door", "scripts/rnd_rules.gd", '		if t == "c" and not bool(view.chest):\n			return false\n', '		if false:\n			return false\n'),
  # The bard and the hero pick (Dec 22 2026)
  ("two phones can be the same hero", "scripts/rnd_rules.gd", '	if hero_taken(state, cls):\n		return "someone else', '	if false:\n		return "someone else'),
  ("heroes can be swapped after START", "scripts/rnd_rules.gd", '	if state.phase != "lobby":\n		return "heroes are picked before START"', '	if false:\n		return "heroes are picked before START"'),
