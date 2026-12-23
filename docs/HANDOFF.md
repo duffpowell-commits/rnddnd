@@ -50,7 +50,10 @@ scope contract (Google Doc "rnddnd — Slice 2 Scope Contract", locked 10:36 AM 
   and a code with no table (4004, sent on an opened socket) stop the knocking like a sleeping one does
   (`rnd_guest.gd` `FINAL`). The end of a session reaches far phones as `{"t":"over"}` behind the last
   view, and the phone hangs up itself: a close right behind that view swallowed it, so they never saw
-  the ending. Autoplay: WRONG CODE, FINISHED TABLE. The local save still skips the lobby, so a host app restarted in the lobby starts over.
+  the ending. Fifth review: the room asks the picked phone first (`offer` -> `take` / `pass`,
+  `relay.mjs` `_offer`), so a phone whose seat isn't in the last checkpoint can't cost the old host its
+  key; and a new seat is saved before it is welcomed (`rnd_table.gd` `sat`). Autoplay NO SEAT NO
+  TAKEOVER. Autoplay: WRONG CODE, FINISHED TABLE. The local save still skips the lobby, so a host app restarted in the lobby starts over.
 - Not done / not checked: real phones; deploy (and then `rnddnd/dm_server_url` in project.godot,
   which also turns on the live DM); an Android link that opens the app (the link opens the browser
   build; app users type the code); rooms don't hibernate yet; a modified client could claim to be

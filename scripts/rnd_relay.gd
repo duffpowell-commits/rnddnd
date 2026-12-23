@@ -129,6 +129,9 @@ func watch(t: RefCounted) -> void:
 	table = t
 	table.changed.connect(func(): _dirty = true)
 	table.acted.connect(play_on)
+	table.sat.connect(func():
+		if online():
+			_save_now())
 
 
 ## Somebody at this table plays on: a move, or the host's WAKE THE TABLE button. Only this wakes a

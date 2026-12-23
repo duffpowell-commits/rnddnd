@@ -1454,6 +1454,25 @@ func test_rnd_an_app_that_joins_again_still_knows_how_to_take_the_table_over() -
 	net.free()
 
 
+## Fifth review: a new seat learned how to take the table over up to half a second before the room had
+## a checkpoint with that seat in it. The room gets the checkpoint first now.
+func test_rnd_a_new_seat_is_saved_before_it_hears_about_it() -> void:
+	var rig := Rig.new(2110)
+	rig.join("player", "A")
+	var order: Array = []
+	var snap := [{}]
+	rig.table.sat.connect(func():
+		order.append("save")
+		snap[0] = rig.table.snapshot())
+	rig.table.outbox.connect(func(_p: int, m: Dictionary): order.append(str(m.t)))
+	var b: RefCounted = rig.join("player", "B")
+	check(order.size() >= 2 and order[0] == "save" and order[1] == "welcome", "the save comes before the welcome")
+	check(Table.restore(snap[0]).seat_by_key(b.token, "player") == b.seat, "and the new seat is in it")
+	order.clear()
+	b.hello()
+	check(not "save" in order, "coming back to a seat the table already has saves nothing extra")
+
+
 ## Fourth review of PR #4: a phone handed a table it has no seat at must not become its host.
 func test_rnd_a_phone_only_hosts_a_table_it_has_a_seat_at() -> void:
 	var rig := Rig.new(2109)

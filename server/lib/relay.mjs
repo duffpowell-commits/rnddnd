@@ -23,7 +23,10 @@
 //                                            {"t":"host_back"}: say hello again (with your seat key), a
 //                                            host (maybe a new one) is listening now
 //   claim  ?as=claim&heir=H&id=..&score=..&name=..   a phone with the app asking to take over
-//                              room -> claim {"t":"host_here"} | {"t":"you_host","key","data","code"}
+//                              room -> claim {"t":"offer","data"}: can this phone host this checkpoint?
+//                              claim -> room {"t":"take"} | {"t":"pass"}, within 5 s. Until "take" the old host
+//                                            keeps its key and nobody is told anything
+//                              room -> claim {"t":"host_here"} | {"t":"you_host","key","code"} | {"t":"not_yours"}
 //                                            | {"t":"host_moved","name"} | {"t":"no_save"}
 //                              The answer is the claim's last word: the PHONE hangs up after reading it
 //                              (a close right behind a message can lose the message on some clients).
@@ -43,6 +46,7 @@ export const LIMITS = Object.freeze({
   handoffMs: 20_000,              // Duff's lock: 20 s of host silence before another phone takes over
   quietMs: 8_000,                 // a host with an open line that says nothing (no heartbeat) this long counts as away
   claimWindowMs: 3_000,           // after the first claim, wait this long for the others, then pick
+  offerMs: 5_000,                 // the picked phone has this long to say it can host; then the next one is asked
   answeredMs: 10_000,             // an answered claim the phone has not hung up on is closed after this
   idleMs: 30 * 60_000,            // nobody said anything for 30 min: the room closes
   saveKeepMs: 24 * 3_600_000,     // a checkpoint is deleted 24 h after the last one
@@ -180,7 +184,7 @@ export class Room {
         this._send(s, { t: "host_back" });                                   // each says hello again, key and all
       }
       for (const [s, info] of [...this.socks]) {
-        if (info.kind === "claim") this._answer(s, { t: "host_here" });
+        if (info.kind === "claim" || info.kind === "offered") this._answer(s, { t: "host_here" });
       }
       return { ok: true };
     }
@@ -219,6 +223,7 @@ export class Room {
   message(sock, text) {
     const info = this.socks.get(sock);
     if (!info || !this.meta) return false;
+    if (info.kind === "offered") return this._fromOffered(sock, info, text);
     if (info.kind !== "host") {
       this._fromSeat(info, text);
       return false;
@@ -238,7 +243,7 @@ export class Room {
     this._save();
     for (const [s, i] of [...this.socks]) {
       if (i.kind === "seat") this._send(s, { t: "host_awake" });
-      else if (i.kind === "claim") this._answer(s, { t: "host_here" });
+      else if (i.kind === "claim" || i.kind === "offered") this._answer(s, { t: "host_here" });
     }
   }
 
@@ -283,6 +288,15 @@ export class Room {
         return;
     }
     this._save();
+  }
+
+  /** The phone that was asked: "take" (its own seat is in the checkpoint) or "pass" (another one, please). */
+  _fromOffered(sock, info, text) {
+    const m = parseObj(text, this.L.seatMsg);
+    if (m?.t === "take") this._handoff(sock, info);
+    else if (m?.t === "pass") this._answer(sock, { t: "not_yours" });
+    else return false;
+    return true;
   }
 
   _fromSeat(info, text) {
@@ -365,19 +379,24 @@ export class Room {
     }
     const claims = [];
     let first = Infinity;
-    for (const [s, i] of this.socks) {
-      if (i.kind === "claim") {
+    let asked = Infinity;                                      // when the phone being asked must have answered
+    for (const [s, i] of [...this.socks]) {
+      if (i.kind === "offered") {
+        if (t - i.askedAt >= this.L.offerMs) this._answer(s, { t: "not_yours" });
+        else asked = i.askedAt + this.L.offerMs;
+      } else if (i.kind === "claim") {
         claims.push({ sock: s, ...i });
         first = Math.min(first, i.at);
       }
     }
     let next = Math.max(idleAt, this.meta.savedAt ? this.meta.savedAt + this.L.saveKeepMs : 0) + 1;
-    next = Math.min(next, idleNext, answeredNext);
+    next = Math.min(next, idleNext, answeredNext, asked);
     if (this._hostHere()) next = Math.min(next, this.heardAt + this.quietMs);
-    if (claims.length > 0 && !this._hostHere() && this.meta.hostGoneAt !== null) {
+    if (claims.length > 0 && asked === Infinity && !this._hostHere() && this.meta.hostGoneAt !== null) {
       const due = Math.max(this.meta.hostGoneAt + this.L.handoffMs, first + this.L.claimWindowMs);
       if (t >= due) {
-        this._handoff(claims);
+        this._offer(claims);
+        next = Math.min(next, t + this.L.offerMs);
       } else {
         next = Math.min(next, due);
       }
@@ -385,19 +404,25 @@ export class Room {
     return next;
   }
 
-  _handoff(claims) {
+  /** Ask the strongest phone whether it can host this checkpoint. Nothing changes hands until it says yes. */
+  _offer(claims) {
     const win = pickHeir(claims);
+    this.socks.set(win.sock, { ...this.socks.get(win.sock), kind: "offered", askedAt: this.now() });
+    this._send(win.sock, { t: "offer", data: this.checkpoint() });
+  }
+
+  _handoff(sock, win) {
     const key = word(this.rand, 24);
     if (this.host) this._hangup(this.host, 4003, "not_host");  // frozen with its line open: it wakes up as a seat
     this.meta.hostKey = key;
     this.meta.hostGoneAt = this.now();                       // the clock restarts for the new host
     this._save();
-    this.log("handoff", { code: this.meta.code, to: win.id, from: claims.length });
-    this._answer(win.sock, { t: "you_host", key, code: this.meta.code, data: this.checkpoint() });
-    for (const c of claims) {
-      if (c.sock !== win.sock) this._answer(c.sock, { t: "host_moved", name: win.name });
+    this.log("handoff", { code: this.meta.code, to: win.id });
+    this._answer(sock, { t: "you_host", key, code: this.meta.code });
+    for (const [s, i] of [...this.socks]) {
+      if (i.kind === "claim") this._answer(s, { t: "host_moved", name: win.name });
+      else if (i.kind === "seat") this._send(s, { t: "host_moved", name: win.name });
     }
-    for (const [s, i] of this.socks) if (i.kind === "seat") this._send(s, { t: "host_moved", name: win.name });
   }
 
   _seatByRid(rid) {

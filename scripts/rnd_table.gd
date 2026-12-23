@@ -16,6 +16,7 @@ const Narrator = preload("res://scripts/rnd_narrator.gd")
 const LOCAL_PEER := 0                           # the host phone's own screen; network peers start at 1
 
 signal outbox(peer: int, msg: Dictionary)
+signal sat                                      # a new seat was given out: save it before it hears about it
 signal acted                                    # somebody made a move (not the table passing a turn by itself)
 signal changed                                  # state moved: the host saves a checkpoint
 
@@ -105,9 +106,10 @@ func _hello(peer: int, msg: Dictionary) -> void:
 				outbox.emit(peer, {"t": "refused", "why": "The table is full or already playing. Join as the table screen to watch."})
 				return
 		_next_seat += 1
-		seats[seat] = {"token": _word(16), "name": who, "role": role, "peer": -1}
+		seats[seat] = {"token": _word(16), "name": who, "role": role, "peer": -1, "app": bool(msg.get("app", false))}
 		if role == "dm":
 			state.dm = "human"
+		sat.emit()
 	for id in seats:                                                 # one live connection per seat
 		if int(seats[id].peer) == peer:
 			seats[id].peer = -1

@@ -147,6 +147,13 @@ function claim(r, id, score, name = id, heir = "heir1") {
   return { c, res };
 }
 
+/** The phone the room picked says it has a seat in the checkpoint, as rnd_net.gd does. Returns its answer. */
+function take(r, c) {
+  assert.deepEqual(c.got.at(-1), { t: "offer", data: r.room.checkpoint() }, "the room asks first");
+  assert.equal(r.room.message(c, JSON.stringify({ t: "take" })), true);
+  return c.got.at(-1);
+}
+
 function handoffRig() {
   const r = rig();
   const h = host(r);
@@ -183,7 +190,7 @@ test("nobody takes over before the host has been silent for 20 seconds", () => {
   assert.equal(c.got.length, 0);
   r.at(2000);
   r.room.tick();
-  assert.equal(c.got[0].t, "you_host");
+  assert.equal(take(r, c).t, "you_host");
   assert.equal(c.got[0].data, "{\"session\":\"abcdef\"}");
 });
 
@@ -197,15 +204,18 @@ test("the strongest phone wins the takeover, only one wins, and the old host key
   const tie = claim(r, "yyy", 12, "Yo");
   r.at(LIMITS.handoffMs + LIMITS.claimWindowMs);
   r.room.tick();
-  const wins = [weak, strong, tie].filter((x) => x.c.got[0]?.t === "you_host");
+  const wins = [weak, strong, tie].filter((x) => x.c.got[0]?.t === "offer");
   assert.equal(wins.length, 1);
   assert.equal(wins[0], tie, "a tie goes to the lowest id, as in rnd_election.gd");
+  assert.equal(weak.c.got.length, 0, "the others wait until that phone has said yes");
+  const won = take(r, tie.c);
+  assert.equal(won.t, "you_host");
   assert.deepEqual(weak.c.got[0], { t: "host_moved", name: "Yo" });
   assert.deepEqual(seat.got.at(-1), { t: "host_moved", name: "Yo" });
   const old = r.sock("old");
   assert.equal(r.room.attach(old, { as: "host", key: "hostkey" }).ok, false, "the old host phone comes back as a seat, not the host");
   const nh = r.sock("newhost");
-  assert.equal(r.room.attach(nh, { as: "host", key: tie.c.got[0].key }).ok, true);
+  assert.equal(r.room.attach(nh, { as: "host", key: won.key }).ok, true);
   assert.deepEqual(nh.got[0], { join: 1 }, "the remote seat is handed to the new host");
   assert.deepEqual(seat.got.at(-1), { t: "host_back" }, "and asked to say hello to it with its own key");
 });
@@ -220,7 +230,7 @@ test("a late claim waits for the others before the pick", () => {
   const second = claim(r, "bbb", 9);
   r.at(LIMITS.claimWindowMs);
   r.room.tick();
-  assert.equal(second.c.got[0].t, "you_host");
+  assert.equal(take(r, second.c).t, "you_host");
 });
 
 test("a frozen host phone (line still open, nothing said) loses the table after the same 20 seconds", () => {
@@ -237,14 +247,16 @@ test("a frozen host phone (line still open, nothing said) loses the table after 
   assert.equal(c.got.length, 0, "not before 20 s of silence");
   r.at(1);
   r.room.tick();
-  assert.equal(c.got[0]?.t, "you_host");
+  assert.equal(h.closed, null, "nothing is taken from the old host before the new one says yes");
+  const won = take(r, c);
+  assert.equal(won.t, "you_host");
   assert.equal(h.closed?.code, 4003, "the frozen phone is hung up as no longer the host");
   assert.deepEqual(seat.got.at(-1), { t: "host_moved", name: "Bo" });
   r.room.message(h, JSON.stringify({ t: "save", data: "STALE" }));
   assert.equal(r.room.checkpoint(), "{\"session\":\"abcdef\"}", "whatever it says when it wakes up is too late");
   assert.equal(r.room.attach(r.sock("old"), { as: "host", key: "hostkey" }).ok, false);
   const nh = r.sock("newhost");
-  assert.equal(r.room.attach(nh, { as: "host", key: c.got[0].key }).ok, true);
+  assert.equal(r.room.attach(nh, { as: "host", key: won.key }).ok, true);
   assert.deepEqual(nh.got[0], { join: 1 });
 });
 
@@ -315,8 +327,8 @@ test("the room's own alarm clock notices a frozen host, also a second time (Clou
   assert.deepEqual(seat.got.map((m) => m.t), ["host_away", "host_awake", "host_away"]);
   const { c } = claim(r, "bbb", 9);
   due = r.room.tick();
-  run(LIMITS.handoffMs);
-  assert.equal(c.got[0]?.t, "you_host");
+  run(LIMITS.handoffMs - LIMITS.quietMs);
+  assert.equal(take(r, c).t, "you_host");
 });
 
 test("a table that fell asleep stays asleep until its own host wakes it: no seat revives it, no phone takes it", () => {
@@ -386,7 +398,7 @@ test("a host that froze just before the 30 minutes were up is replaced, not wait
     assert.equal(res.ok, true);
     due = r.room.tick();
     run(spoke + LIMITS.handoffMs);
-    assert.equal(c.got[0]?.t, "you_host", `froze ${idleAt - spoke} ms before the table would sleep`);
+    assert.equal(take(r, c).t, "you_host", `froze ${idleAt - spoke} ms before the table would sleep`);
   }
 });
 
@@ -427,7 +439,68 @@ test("a table whose host line was already gone can still be taken over later", (
   const { c } = claim(r, "bbb", 9);
   r.at(LIMITS.claimWindowMs);
   r.room.tick();
-  assert.equal(c.got[0]?.t, "you_host");
+  assert.equal(take(r, c).t, "you_host");
+});
+
+test("a phone whose seat isn't in the checkpoint says no, and the table stays the old host's", () => {
+  const { r, h } = handoffRig();                                 // it sat down after the last save, then the host froze
+  const seat = r.sock("remote");
+  r.room.attach(seat, { as: "seat" });
+  r.at(LIMITS.quietMs);
+  r.room.tick();
+  const { c } = claim(r, "bbb", 9);
+  r.at(LIMITS.handoffMs - LIMITS.quietMs);
+  r.room.tick();
+  assert.equal(c.got[0]?.t, "offer");
+  assert.equal(r.room.message(c, JSON.stringify({ t: "pass" })), true);
+  r.room.tick();
+  assert.deepEqual(c.got.at(-1), { t: "not_yours" });
+  assert.equal(h.closed, null, "the frozen phone keeps its line");
+  assert.equal(seat.got.some((m) => m.t === "host_moved"), false, "nobody is told the table moved");
+  r.room.message(h, JSON.stringify({ t: "beat" }));
+  assert.deepEqual(seat.got.at(-1), { t: "host_awake" });
+  r.room.detach(h);
+  assert.equal(r.room.attach(r.sock("again"), { as: "host", key: "hostkey" }).ok, true, "and its key still works");
+});
+
+test("when the picked phone says no, or says nothing for 5 seconds, the next one is asked", () => {
+  for (const silent of [false, true]) {
+    const { r, h } = handoffRig();
+    r.room.detach(h);
+    const best = claim(r, "aaa", 12, "Al");
+    const next = claim(r, "bbb", 9, "Bo");
+    r.at(LIMITS.handoffMs);
+    const due = r.room.tick();
+    assert.equal(best.c.got[0]?.t, "offer");
+    r.room.tick();
+    assert.equal(next.c.got.length, 0, "one phone is asked at a time");
+    if (silent) {
+      assert.ok(due <= r.now() + LIMITS.offerMs, "the alarm clock is set for its answer");
+      r.at(LIMITS.offerMs);
+    } else {
+      r.room.message(best.c, JSON.stringify({ t: "pass" }));
+    }
+    r.room.tick();
+    assert.deepEqual(best.c.got.at(-1), { t: "not_yours" });
+    assert.equal(take(r, next.c).t, "you_host");
+    assert.equal(r.room.message(best.c, JSON.stringify({ t: "take" })), false, "a late yes counts for nothing");
+    assert.equal(best.c.got.at(-1).t, "not_yours");
+  }
+});
+
+test("a host that wakes up while another phone is being asked keeps the table", () => {
+  const { r, h } = handoffRig();
+  r.at(LIMITS.quietMs);
+  r.room.tick();
+  const { c } = claim(r, "bbb", 9);
+  r.at(LIMITS.handoffMs - LIMITS.quietMs);
+  r.room.tick();
+  assert.equal(c.got[0]?.t, "offer");
+  r.room.message(h, JSON.stringify({ t: "beat" }));
+  assert.deepEqual(c.got.at(-1), { t: "host_here" });
+  r.room.message(c, JSON.stringify({ t: "take" }));
+  assert.equal(h.closed, null);
+  assert.deepEqual(c.got.at(-1), { t: "host_here" });
 });
 
 test("no checkpoint, no takeover", () => {
@@ -523,10 +596,12 @@ test("real WebSockets: open a table, a remote seat talks to the host, the host p
     hostWs.close();
     assert.ok(await until(() => seat.got.some((m) => m.t === "host_away")));
     const c = await dial(`${base}?as=claim&heir=heirkey&id=d1&score=5&name=Bo`);
+    assert.ok(await until(() => c.got.some((m) => m.t === "offer"), 3000));
+    assert.equal(c.got[0].data, "SNAP");
+    c.send(JSON.stringify({ t: "take" }));
     assert.ok(await until(() => c.got.some((m) => m.t === "you_host"), 3000));
     const won = c.got.find((m) => m.t === "you_host");
     c.close();                                     // the phone hangs up after the answer
-    assert.equal(won.data, "SNAP");
     seat.onmessage = (e) => {                       // a seat answers host_back with its key, as rnd_guest.gd does
       const m = JSON.parse(e.data);
       seat.got.push(m);
@@ -556,6 +631,8 @@ test("real WebSockets: the host phone freezes with its line open, and another ph
     assert.ok(await until(() => seat.got.some((m) => m.t === "host_away")), "told although the host never hung up");
     assert.equal(hostWs.readyState, WebSocket.OPEN);
     const c = await dial(`${base}?as=claim&heir=heirkey&id=d1&score=5&name=Bo`);
+    assert.ok(await until(() => c.got.some((m) => m.t === "offer")));
+    c.send(JSON.stringify({ t: "take" }));
     assert.ok(await until(() => c.got.some((m) => m.t === "you_host")));
     assert.equal(await hostWs.closed, 4003);
     c.close();

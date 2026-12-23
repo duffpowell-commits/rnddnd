@@ -237,8 +237,9 @@ The same Worker now also holds one **table room** per open table (`lib/relay.mjs
   knocking (`rnd_guest.gd` `hung_up`). If the host's line was already gone, a phone that joins again
   may still take the table over.
 - **Handoff**: when the host has been silent for 20 s, the room picks the strongest phone that
-  asked (same rule as `scripts/rnd_election.gd`), gives it the checkpoint and a new host key, and
-  the old key stops working. The other seats are asked to say hello again to the new host.
+  asked (same rule as `scripts/rnd_election.gd`) and shows it the checkpoint. The phone answers
+  `take` only if its own seat is in it. Then it gets a new host key and the old key stops working.
+  On `pass`, or no answer in 5 s, the next phone is asked; until a `take` nothing changes hands. The other seats are asked to say hello again to the new host.
 - **Limits**: 8 KB per seat message, 40-message burst then 4 a second per seat, 512 KB per host
   message, rooms fall asleep after 30 min with no play. Node copy: `RELAY_HANDOFF_S` (the bot uses 3 s),
   `RELAY_IDLE_S`,

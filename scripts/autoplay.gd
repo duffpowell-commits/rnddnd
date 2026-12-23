@@ -1795,7 +1795,7 @@ func _remote_checks() -> void:
 	var knocks: int = far2.reconnects + pat2.reconnects
 	await get_tree().create_timer(4.0).timeout                     # two knocks' worth
 	_check(ended and far2.refusal == far2.OVER and pat2.refusal == pat2.OVER and far2.reconnects + pat2.reconnects == knocks
-		and str(far2.client.view.get("phase", "")) == "ended",
+		and str(far2.client.view.get("phase", "")) == "ended" and str(pat2.client.view.get("phase", "")) == "ended",
 		"FINISHED TABLE PASS (the room closed behind the session: both far phones have the ending and stopped knocking)")
 	_check(ended and (net.relay == null or net.relay.status == "off") and b1.acted + b2.acted > 0,
 		"REMOTE SESSION PASS (the session finished on the new host with the far phone and the old host playing; the room was closed at the end)")
@@ -1812,6 +1812,7 @@ func _remote_checks() -> void:
 	get_tree().reload_current_scene()
 	await _frames(10)
 	await _frozen_host_checks(url)
+	await _unsaved_seat_checks(url)
 	net.dm_url = ""
 	net.claim_after = 8.0
 	net.beat_every = 3.0
@@ -1968,6 +1969,59 @@ func _absent_host_checks(game: Node, url: String) -> void:
 		"HOST WAKES IT PASS (the host was told its table fell asleep; closing the app and tapping CONTINUE woke nothing and a friend was still refused; WAKE THE TABLE let him back to his hero)")
 	pat3.stop()
 	pat3.queue_free()
+
+
+## Fifth review of PR #4: the only phone that could take over sat down after the room's last checkpoint,
+## and then the host froze. That phone must say no, the table must stay the host's, and when the host
+## wakes up everyone plays on. (The host saves a new seat at once now; that is switched off here.)
+func _unsaved_seat_checks(url: String) -> void:
+	var net: Node = get_node("/root/Net")
+	var first: Node = Host.new()
+	add_child(first)
+	first.lan_port = net.lan_port + 7
+	first.beat_every = net.beat_every
+	first.open(Table.open(20261227, {}, false), 8404, 8405)
+	var rel: Node = Relay.new()
+	rel.beat_every = net.beat_every
+	add_child(rel)
+	first.relay = rel
+	rel.opened.connect(func(c: String): first.table.remote = {"code": c, "heir": "autoplay-heir-5"})
+	rel.start(url, first.table, first, "", "", "autoplay-heir-5")
+	var pat: Node = _host_seat(first, "Pat")
+	await _until(func(): return rel.online() and rel.saves_sent >= 2, 10.0)
+	rel.save_every = 1000.0
+	for link in first.table.sat.get_connections():
+		first.table.sat.disconnect(link.callable)
+	var saves: int = rel.saves_sent
+	net.join_remote(str(rel.code), "player", "Me")
+	get_tree().change_scene_to_file("res://scenes/game.tscn")
+	await _wait_scene("Game")
+	var game := get_tree().current_scene
+	await _until(func(): return game.view.has("heir") and net.client.seat != "", 10.0)
+	var seat: String = str(net.client.seat)
+	var took_was: int = net.took_over
+	first.set_process(false)
+	rel.set_process(false)
+	var asked: bool = await _until(func(): return net._claim_ws != null, 15.0)
+	await get_tree().create_timer(6.0).timeout                     # the 3 s takeover wait, the question and its answer
+	var stayed: bool = net.mode == "guest" and net.took_over == took_was and rel.saves_sent == saves
+	first.set_process(true)
+	rel.set_process(true)
+	await _frames(20)
+	pat.client.act({"t": "tone", "tone": "grim"})
+	var on: bool = await _until(func(): return rel.online() and str(game.view.get("tone", "")) == "grim", 10.0)
+	_check(asked and stayed and on and rel.status == "online" and str(net.client.seat) == seat,
+		"NO SEAT, NO TAKEOVER PASS (the host froze before this phone's seat was saved; this phone was asked, said no, and the host woke up still the host)")
+	pat.queue_free()
+	rel.stop()
+	rel.queue_free()
+	first.close()
+	first.queue_free()
+	net.stop()
+	get_node("/root/Save").clear()
+	get_tree().change_scene_to_file("res://scenes/title.tscn")
+	await _wait_scene("Title")
+	await _frames(10)
 
 
 ## PR #4 review (Dec 22): the host phone FREEZES in the lobby (asleep, not dead: every line stays
