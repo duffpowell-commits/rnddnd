@@ -24,8 +24,12 @@ var key := ""                         # the host's key into the room (secret, th
 var heir := ""                        # what an app phone shows to take the table over
 var table: RefCounted
 var host: Node                        # rnd_host.gd: owns the peer numbers
-var invites := true
-var status := "off"                   # off, opening, online, reconnecting, not_host, failed
+var invites: bool:                    # the table's own switch, so its save and the next host carry it
+	get: return table == null or table.invites
+	set(on): table.invites = on
+var beat_every := 3.0                 # seconds between "still here"s: the room counts a silent host as gone
+var _beat := 0.0
+var status := "off"                   # off, opening, online, reconnecting, asleep, not_host, failed
 var save_every := 0.5                 # seconds between checkpoints while the table moves
 var redial_after := 2.0
 var saves_sent := 0
@@ -36,6 +40,7 @@ var _dirty := false
 var _save_wait := 0.0
 var _retry := 0.0
 var _was_open := false
+var _wake := false                    # somebody said to play on: the next dial may wake a sleeping room
 var _meta_sent := ""
 var _req: HTTPRequest
 var _kick_at: Dictionary = {}         # room seat id -> msec: refused seats are hung up on a moment later
@@ -66,10 +71,9 @@ static func seat_url(http_base: String, table_code: String) -> String:
 ## Open (code == "") or rejoin (code and key from a save or a takeover) the table's room.
 func start(server: String, t: RefCounted, h: Node, room_code := "", room_key := "", heir_key := "") -> void:
 	base = server.strip_edges().trim_suffix("/")
-	table = t
+	watch(t)
 	host = h
 	heir = heir_key
-	table.changed.connect(func(): _dirty = true)
 	if room_code != "":
 		code = room_code
 		key = room_key
@@ -105,14 +109,39 @@ func _fail() -> void:
 	status_changed.emit()
 
 
+func host_url() -> String:
+	return "%s/v1/table/%s?as=host&key=%s%s" % [ws_base(base), code, key, "&wake=1" if _wake else ""]
+
+
 func _dial() -> void:
 	_ws = WebSocketPeer.new()
 	_ws.inbound_buffer_size = 1 << 18
 	_ws.outbound_buffer_size = 1 << 20
 	_was_open = false
 	_meta_sent = ""
-	if _ws.connect_to_url("%s/v1/table/%s?as=host&key=%s" % [ws_base(base), code, key]) != OK:
+	if _ws.connect_to_url(host_url()) != OK:
 		status = "reconnecting"
+
+
+## The table this room is for: its checkpoints go out when it changes, and a sleeping room is opened
+## again when somebody makes a move at it.
+func watch(t: RefCounted) -> void:
+	table = t
+	table.changed.connect(func(): _dirty = true)
+	table.acted.connect(play_on)
+	table.sat.connect(func():
+		if online():
+			_save_now())
+
+
+## Somebody at this table plays on: a move, or the host's WAKE THE TABLE button. Only this wakes a
+## sleeping room; a line that redials by itself, or an app opened again, is told it is asleep.
+func play_on() -> void:
+	if status == "asleep":
+		_wake = true
+		status = "reconnecting"
+		status_changed.emit()
+		_dial()
 
 
 func online() -> bool:
@@ -131,6 +160,8 @@ func send(peer: int, msg: Dictionary) -> void:
 func set_invites(on: bool) -> void:
 	invites = on
 	_meta()
+	if online():
+		_save_now()                                          # a phone that takes over next must know this at once
 
 
 ## The session ended: the room forgets the table and its checkpoint.
@@ -176,17 +207,15 @@ func _meta() -> void:
 func _save_now() -> void:
 	_dirty = false
 	_save_wait = 0.0
-	_out({"t": "save", "data": JSON.stringify(JSON.from_native(table.snapshot()))})
+	_out({"t": "save", "data": JSON.stringify(JSON.from_native(table.snapshot())), "seats": table.host_proofs()})
 	saves_sent += 1
 
 
-## Is this hello one the table may hear? A seat key the table knows always is (a phone coming back).
+## Is this hello one the table may hear? One that opens a seat there always is (a phone coming back).
+## The table itself answers that, so the two doors can't disagree about what a key opens.
 func admits(msg: Dictionary) -> bool:
-	var tok := str(msg.get("token", ""))
-	if tok != "":
-		for id in table.seats:
-			if str(table.seats[id].token) == tok:
-				return true
+	if table.seat_by_key(str(msg.get("token", "")), str(msg.get("role", "player"))) != "":
+		return true
 	return invites and str(table.state.phase) == "lobby"
 
 
@@ -224,6 +253,7 @@ func _process(dt: float) -> void:
 	if st == WebSocketPeer.STATE_OPEN:
 		if not _was_open:
 			_was_open = true
+			_wake = false
 			status = "online"
 			_meta()
 			_save_now()
@@ -241,6 +271,10 @@ func _process(dt: float) -> void:
 				_kick_at.erase(rid)
 				if _peer_of.has(rid):
 					_out({"t": "kick", "rid": rid})
+		_beat -= dt
+		if _beat <= 0.0:
+			_beat = beat_every
+			_out({"t": "beat"})
 		_save_wait += dt
 		if _dirty and _save_wait >= save_every:
 			_save_now()
@@ -252,6 +286,11 @@ func _process(dt: float) -> void:
 		if _ws.get_close_code() == 4003:                     # another phone holds the table now
 			_ws = null
 			status = "not_host"
+			status_changed.emit()
+			return
+		if _ws.get_close_code() == 4002:                     # nobody played for 30 minutes: see play_on
+			_ws = null
+			status = "asleep"
 			status_changed.emit()
 			return
 		if _ws.get_close_code() == 4004 or _ws.get_close_code() == 4001:
