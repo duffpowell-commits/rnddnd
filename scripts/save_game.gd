@@ -12,19 +12,27 @@ extends Node
 ## needs seconds for that, and a browser killed meanwhile loses the last moves (Vig's play test of build
 ## 67, Dec 23 2026: a killed skeleton was back). So every save also goes straight into a small store of
 ## its own, in the same call (`_box`, BOX_JS), and settle() takes the newer of the two at start-up.
+##
+## Newer means the higher `_seq`: every save and every clear counts one up from whatever either copy
+## holds. Never the clock: it can stand still between two saves, and people set it back. In a browser a
+## clear is written like a save, as a note that says so, in both copies; whichever one arrives wins over
+## the finished run (Codex review of 815f8d2).
 
 const VERSION := 1
 const PROFILE_VERSION := 1
 var profile_path := "user://profile.json"
 var path := "user://run.json"
-var _box: Variant = null                  # the browser's own store: how() / text(name) / put(name, text); null in the app
+var _box: Variant = null                  # the browser's own store (BOX_JS); null in the app
+var _last := {}                           # file name -> the highest _seq this session has seen or written
 
 ## One IndexedDB store with a record per save. put() sends the text and the commit to the browser at
-## once and waits for nothing, so it holds even if this page never gets another turn.
+## once and waits for nothing, so it holds even if this page never gets another turn. The browser may
+## still turn it down (no space, a crash of its own): then the newest text is sent again, up to 5 times.
+## stored() says how the newest text of a save fared: 'wait', 'yes' or 'no'.
 const BOX_JS := """
 window.rndSaveBox = (function () {
 	let db = null, how = 'opening';
-	const got = {};
+	const got = {}, want = {}, fate = {}, tries = {};
 	const off = function () { how = 'off'; };
 	try {
 		const ask = indexedDB.open('saves:' + location.pathname, 1);
@@ -42,17 +50,35 @@ window.rndSaveBox = (function () {
 			};
 		};
 	} catch (e) { off(); }
+	const seqOf = function (text) { try { return Number(JSON.parse(text)._seq) || 0; } catch (e) { return 0; } };
+	const send = function (name) {
+		const text = want[name];
+		const t = db.transaction('s', 'readwrite', { durability: 'strict' });
+		t.oncomplete = function () { if (want[name] === text) fate[name] = 'yes'; };
+		t.onabort = function () {
+			if (want[name] !== text) return;           // a newer save is already on its way
+			tries[name] += 1;
+			try {
+				if (tries[name] > 5) throw t.error;
+				send(name);
+			} catch (e) {
+				fate[name] = 'no';
+				console.warn('save not stored by the browser: ' + e);
+			}
+		};
+		t.objectStore('s').put(text, name);
+		if (t.commit) t.commit();
+	};
 	return {
 		how: function () { return how; },
+		seq: function (name) { return seqOf(got[name] || ''); },
+		stored: function (name) { return fate[name] || 'wait'; },
 		text: function (name) { return got[name] || ''; },
 		put: function (name, text) {
-			if (!db) return false;
-			try {
-				const t = db.transaction('s', 'readwrite', { durability: 'strict' });
-				t.objectStore('s').put(text, name);
-				if (t.commit) t.commit();
-				return true;
-			} catch (e) { return false; }
+			want[name] = text;
+			tries[name] = 0;
+			fate[name] = 'wait';
+			try { send(name); return true; } catch (e) { fate[name] = 'no'; return false; }   // not open, or shut again
 		},
 	};
 })();
@@ -76,22 +102,35 @@ func settle() -> void:
 		_take_newer(target, str(_box.text(target.get_file())))
 
 
-## The browser's store has `text` for this save: if that is newer than the file, the file catches up.
-## A cleared save leaves a note with its time there, so an older file can't bring a finished run back.
+## `text` is what the browser's store has for this save. The copy with the higher _seq is the newer one,
+## and the other one catches up. A clear note counts like a save. On a tie the store's copy stands: it
+## got its text in the call that made it, the file some time later.
 func _take_newer(target: String, text: String) -> void:
-	var j := JSON.new()
-	if text == "" or j.parse(text) != OK or not j.data is Dictionary:
+	var boxed := _parse(text)
+	var filed := _raw(target)
+	if filed.is_empty() and boxed.is_empty():
 		return
-	if float(j.data.get("_saved_at", 0.0)) <= float(_read(target).get("_saved_at", 0.0)):
-		return
-	if bool(j.data.get("_cleared", false)):
-		_remove(target)
-	else:
+	if boxed.is_empty() or _seq_of(filed) > _seq_of(boxed):
+		_box.put(target.get_file(), FileAccess.get_file_as_string(target))
+	elif FileAccess.get_file_as_string(target) != text:
 		_put_file(target, text)
 
 
+func _seq_of(d: Dictionary) -> int:
+	return int(d.get("_seq", 0))
+
+
+## One more than anything either copy holds, or this session wrote.
+func _next_seq(target: String) -> int:
+	var name := target.get_file()
+	if not _last.has(name):
+		_last[name] = _seq_of(_raw(target))
+	_last[name] = maxi(int(_last[name]), int(_box.seq(name)) if _box != null else 0) + 1
+	return _last[name]
+
+
 func exists() -> bool:
-	return FileAccess.file_exists(path)
+	return FileAccess.file_exists(path) and not bool(_raw(path).get("_cleared", false))
 
 
 func write(state: Dictionary) -> bool:
@@ -106,6 +145,7 @@ func write_profile(state: Dictionary) -> bool:
 func _write(target: String, state: Dictionary, version: int) -> bool:
 	var data := state.duplicate(true)
 	data["_version"] = version
+	data["_seq"] = _next_seq(target)
 	data["_saved_at"] = Time.get_unix_time_from_system()
 	var text := JSON.stringify(data)
 	if _box != null:
@@ -139,23 +179,31 @@ func read_profile() -> Dictionary:
 
 
 func _read(target: String) -> Dictionary:
-	if not FileAccess.file_exists(target):
-		return {}
+	var d := _raw(target)
+	return {} if bool(d.get("_cleared", false)) else d
+
+
+## What the file holds, a clear note included.
+func _raw(target: String) -> Dictionary:
+	return _parse(FileAccess.get_file_as_string(target)) if FileAccess.file_exists(target) else {}
+
+
+func _parse(text: String) -> Dictionary:
 	var j := JSON.new()
-	if j.parse(FileAccess.get_file_as_string(target)) != OK or typeof(j.data) != TYPE_DICTIONARY:
+	if text == "" or j.parse(text) != OK or typeof(j.data) != TYPE_DICTIONARY:
 		return {}
 	return j.data
 
 
 func clear() -> void:
-	if _box != null:
-		_box.put(path.get_file(), JSON.stringify({"_cleared": true, "_saved_at": Time.get_unix_time_from_system()}))
-	_remove(path)
-
-
-func _remove(target: String) -> void:
-	if FileAccess.file_exists(target):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(target))
+	if _box == null:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+		return
+	# A removed file could come back with the browser's older copy: leave a note that outranks it, twice.
+	var text := JSON.stringify({"_cleared": true, "_seq": _next_seq(path)})
+	_box.put(path.get_file(), text)
+	_put_file(path, text)
 
 
 ## Old saves keep loading: bump VERSION and upgrade here when the save format changes.
