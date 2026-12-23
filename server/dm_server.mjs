@@ -20,12 +20,18 @@
 //   DM_PROVIDER     default "mock" (spends nothing); "claude" narrates on Claude (paid, needs the two below)
 //   DM_MODEL        claude-opus-5-5 (default), claude-sonnet-5-5 or claude-haiku-5-5 (lib/providers.mjs)
 //   DM_SPEND_OK     must be "duff-approved-spend" before a paid provider starts
-//   DM_CAP_USD      monthly cap; can only LOWER the hard $5 in lib/ledger.mjs
+//   DM_CAP_USD      monthly cap; can only LOWER the ceiling in lib/ledger.mjs: $5 (OpenAI alone: $70
+//                   until the end of Dec 26 2026 Central)
 //   DM_LEDGER       file that keeps the month's count; default ./dm_ledger.json
+//                   A missing file stops the server (it would forget the month). Its number of writes is
+//                   kept beside it in <file>.mark, so an older copy put back later locks spending
+//   DM_LEDGER_NEW   "yes" on the very first start only: makes the ledger file. Refused if one exists
 //   DM_TABLE_PASS   optional shared word the host phone must send (header x-table-pass)
 //   DM_API_KEY      a live provider's key. Read only by that provider. Never logged or returned.
 //   RELAY_HANDOFF_S seconds of host silence before another phone may take over (default 20, Duff's
 //                   lock). The CI autoplay bot sets it shorter so the run stays short.
+//   RELAY_IDLE_S    seconds with no play before a table falls asleep (default 1800); the bot's second
+//                   server sets 5
 //   RELAY_TABLES_PER_DAY  how many tables may open in a day (default 50)
 //
 // Remote play (slice 2, lib/relay.mjs): POST /v1/table opens a table room -> {code, host_key};
@@ -36,7 +42,8 @@
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { Ledger, capFor } from "./lib/ledger.mjs";
+import fs from "node:fs";
+import { Ledger, capFor, claimLedger, kindOf } from "./lib/ledger.mjs";
 import { readRequest, buildPrompt, cleanLines } from "./lib/prompt.mjs";
 import { load, worstCaseMicro, actualMicro } from "./lib/providers.mjs";
 import { randomBytes } from "node:crypto";
@@ -81,6 +88,8 @@ function samePass(a, b) {
  * hand it a fake provider with a price and a clock, and nothing real is ever called.
  */
 export function createCore({ provider, ledger, tablePass = "", tableLimit = new Limiter(40, 20), globalLimit = new Limiter(240, 60), log = () => {} }) {
+  // A ledger counting for one provider must never pay another: the $70 promo is OpenAI's alone.
+  if (ledger.provider !== "" && ledger.provider !== provider.name) throw new Error(`the ledger counts for "${ledger.provider}", not "${provider.name}"`);
   const maxTokens = provider.max_tokens ?? MAX_TOKENS;
   // What a typical call holds, for "capped": the month is used up when one more can't fit.
   const sample = buildPrompt({ beat: "pc_hit", persona: "enabler", facts: { who: "Skeleton Warrior", target: "Skeleton Warrior", dmg: 12, hands: [] } });
@@ -182,14 +191,16 @@ export function createRelay({ limits = LIMITS, perDay = 50, now = () => Date.now
       return [503, { error: "busy" }];
     },
     upgrade(req, socket) {
+      socket.on("error", () => {});              // a phone gone mid-refusal is no reason to crash (Dec 22)
       const code = codeFromPath((req.url ?? "").split("?")[0]);
-      const room = code ? rooms.get(code) : null;
-      if (!room || !room.live()) {
+      if (!code) {
         socket.end("HTTP/1.1 404 Not Found\r\n\r\n");
         return;
       }
       const ws = acceptUpgrade(req, socket, limits.hostMsg + 1024);
       if (!ws) return;
+      const room = rooms.get(code);
+      if (!room) return ws.close(4004, "no such table");
       const res = room.attach(ws, socketParams(req.url ?? ""));
       if (!res.ok) return ws.close(res.code, res.why);
       ws.onmessage = (text) => room.message(ws, text);
@@ -286,18 +297,41 @@ function withTimeout(promise, ms) {
   ]).finally(() => clearTimeout(timer));
 }
 
+/** The month's ledger file, for this server alone. Throws a plain sentence instead of counting from
+ *  zero: a blank path, a file that has gone missing, or another server already on it. */
+function openLedger(env, provider) {
+  const asked = env.DM_LEDGER ?? "dm_ledger.json";
+  if (String(asked).trim() === "") throw new Error("DM_LEDGER is blank. Give the ledger a file: without one the month's count would be lost at every restart.");
+  const wantNew = String(env.DM_LEDGER_NEW ?? "") === "yes";
+  const claim = claimLedger(asked);
+  try {
+    const found = fs.existsSync(claim.file);
+    if (found && wantNew) throw new Error(`There is already a ledger at ${claim.file}. Take DM_LEDGER_NEW away: it only makes the first one.`);
+    if (!found && wantNew && fs.existsSync(claim.file + ".mark")) throw new Error(`A ledger was here before (${claim.file}.mark is still there), so this is not a first start. Put the ledger back, or delete the mark if you really mean to count from zero.`);
+    if (!found && !wantNew) throw new Error(`No ledger at ${claim.file}. If this is the very first start, use DM_LEDGER_NEW=yes once. If it isn't, this month's count is lost: put the file back.`);
+    const ledger = new Ledger({ file: claim.file, create: wantNew, capMicro: capFor(env.DM_CAP_USD), provider: provider.name, kind: kindOf(provider.name), mine: claim.mine });
+    if (wantNew && ledger.locked !== "") throw new Error(`The ledger cannot be made: ${ledger.locked}`);
+    return { ledger, release: claim.release };
+  } catch (e) {
+    claim.release();
+    throw e;
+  }
+}
+
 /** Start from settings. Returns the http.Server (tests close it). */
 export function start(env = process.env) {
   const provider = load(env);
-  const ledger = new Ledger({ file: env.DM_LEDGER ?? "dm_ledger.json", capMicro: capFor(env.DM_CAP_USD) });
+  const { ledger, release } = openLedger(env, provider);
   const log = (what, extra = {}) => console.log(JSON.stringify({ at: new Date().toISOString(), what, ...extra }));
   const handoff = Number(env.RELAY_HANDOFF_S ?? 20);
   const relay = createRelay({ log, perDay: Number(env.RELAY_TABLES_PER_DAY ?? 50),
-    limits: { ...LIMITS, handoffMs: Number.isFinite(handoff) && handoff > 0 ? Math.round(handoff * 1000) : LIMITS.handoffMs } });
+    limits: { ...LIMITS, idleMs: Number(env.RELAY_IDLE_S) > 0 ? Math.round(Number(env.RELAY_IDLE_S) * 1000) : LIMITS.idleMs, handoffMs: Number.isFinite(handoff) && handoff > 0 ? Math.round(handoff * 1000) : LIMITS.handoffMs } });
   const server = http.createServer(createApp({ provider, ledger, tablePass: String(env.DM_TABLE_PASS ?? ""), log, relay }));
   server.on("upgrade", (req, socket) => relay.upgrade(req, socket));
   server.on("close", () => relay.stop());
   server.requestTimeout = 10000;
+  server.on("close", release);
+  process.once("exit", release);
   server.listen(Number(env.PORT ?? 8787), env.HOST ?? "0.0.0.0", () => {
     const s = ledger.status();
     log("listening", { port: server.address().port, provider: provider.name, paid: provider.paid, cap_usd: s.cap_usd, spent_usd: s.spent_usd, month: s.month, locked: s.locked !== "" });
