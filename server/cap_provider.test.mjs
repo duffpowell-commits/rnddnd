@@ -78,7 +78,7 @@ test("Cloudflare: OpenAI gets the $70 promo, the same settings on Claude stay at
 });
 
 test("Cloudflare: switching to Claude after $6 of OpenAI refuses the call before it leaves", async () => {
-  const saved = { kind: "paid", seq: 9, month: "2026-12", spent: 6_000_000, held: 0, calls: 40, refused: 0 };
+  const saved = { id: "test-ledger", kind: "paid", seq: 9, prev: "", month: "2026-12", spent: 6_000_000, held: 0, calls: 40, refused: 0 };
   const left = await at(DURING, async () => {
     const res = await narrate(worker(FOR.claude, saved));
     assert.equal(res.status, 402);
@@ -131,8 +131,8 @@ test("a ledger counting for OpenAI can't be handed to Claude", () => {
 test("Node server: OpenAI's $6 counts when the same ledger file is started again on Claude", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dmcap-"));
   const file = path.join(dir, "ledger.json");
-  fs.writeFileSync(file, JSON.stringify({ kind: "paid", seq: 9, month: "2026-12", spent: 6_000_000, held: 0, calls: 40, refused: 0 }));
-  fs.writeFileSync(file + ".mark", "9");
+  const first = new Ledger({ file, create: true, kind: "paid", provider: "openai", capMicro: capFor("70"), now: () => new Date(DURING) });
+  first.settle(first.reserve(6_000_000), 6_000_000);
   const quiet = mock.method(console, "log", () => {});
   const seen = [];
   try {
@@ -154,4 +154,20 @@ test("Node server: OpenAI's $6 counts when the same ledger file is started again
     fs.rmSync(dir, { recursive: true, force: true });
   }
   assert.deepEqual(seen, [["openai", 70, 6, 64, false], ["claude", 5, 6, 0, true], ["openai", 70, 6, 64, false]]);
+});
+
+test("killed in the middle of an OpenAI call, then started on Claude: the open hold counts against the $5", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "dmcap-")), "ledger.json");
+  const now = () => new Date(DURING);
+  const openai = new Ledger({ file, create: true, kind: "paid", provider: "openai", capMicro: capFor("70"), now });
+  openai.settle(openai.reserve(3_000_000), 3_000_000);
+  assert.notEqual(openai.reserve(1_900_000), null);                      // the call is out when the server dies
+  const claude = new Ledger({ file, kind: "paid", provider: "claude", capMicro: capFor("70"), now });
+  assert.equal(claude.locked, "");
+  assert.equal(claude.status().spent_usd, 4.9);
+  assert.equal(claude.reserve(200_000), null, "$0.20 more would pass $5");
+  assert.notEqual(claude.reserve(100_000), null);
+  const back = new Ledger({ file, kind: "paid", provider: "openai", capMicro: capFor("70"), now });
+  assert.equal(back.status().spent_usd, 5, "Claude's open hold counts for OpenAI too");
+  assert.equal(back.status().cap_usd, 70);
 });

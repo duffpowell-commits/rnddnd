@@ -975,11 +975,11 @@ func test_rnd_live_dm_falls_back_to_authored_lines() -> void:
 	# A transport that answers twice is heard once.
 	var twice := Narrator.Remote.new()
 	twice.transport = func(_b: Dictionary, done: Callable):
-		done.call(200, {"lines": ["one"]})
-		done.call(200, {"lines": ["two"]})
+		done.call(200, {"lines": ["dust"]})
+		done.call(200, {"lines": ["ash"]})
 	var heard: Array = []
 	twice.request("door", {}, "torch", func(lines: Array): heard.append_array(lines))
-	check(heard == ["one"], "one beat, one answer")
+	check(heard == ["dust"], "one beat, one answer")
 
 
 func _play_until(rig: Rig, stop_when: Callable) -> void:
@@ -1103,27 +1103,25 @@ func test_rnd_a_late_line_never_reaches_the_next_session() -> void:
 
 func test_rnd_live_dm_lines_are_cleaned_on_the_phone() -> void:
 	var R := Narrator.Remote
-	var ctx := {"who": "Ann", "target": "Bo2", "dmg": 4}
-	check(R.clean(["One.", "", "Two.", "Three."], ctx, 2) == ["One.", "Two."], "at most two lines")
-	check(R.clean(["One.", "Two.", "Three.", "Four."], ctx, 3).size() == 3, "three for the opening")
+	var ctx := {"who": "Ann", "target": "Bo", "dmg": 4}
+	check(R.clean(["Dust.", "", "Bone.", "Ash."], ctx, 2) == ["Dust.", "Bone."], "at most two lines")
+	check(R.clean(["Dust.", "Bone.", "Ash.", "Smoke."], ctx, 3).size() == 3, "three for the opening")
 	check(str(R.clean(["x".repeat(400)], ctx, 2)[0]).length() == Narrator.MAX_CHARS, "a long line is cut")
-	check(R.clean(["Ann hits Bo2 for 4.", "Bo2 loses 12 teeth."], ctx, 2) == ["Ann hits Bo2 for 4."], "a number the dice did not give is dropped; a name's own digit is fine")
+	check(R.clean(["Ann hits Bo for 4.", "Bo loses 12 teeth."], ctx, 2) == ["Ann hits Bo for 4."], "a number the dice did not give is dropped")
 	check(R.clean(["You find 3 potions."], {"who": "Ann"}, 2).is_empty(), "no damage in the facts: no numbers at all")
 	check(R.clean(["It\treels\nback."], ctx, 2) == ["It reels back."], "control characters become spaces")
 	check(R.clean("not a list", ctx, 2).is_empty() and R.clean([7, null, {"a": 1}], ctx, 2).is_empty(), "odd shapes are ignored")
 
 
-func test_rnd_a_name_only_excuses_its_own_digits() -> void:
-	# Vig's review of c9634a9: names were cut out of a line, letters inside other words included, before
-	# the tone and made-up-things checks. Same cases as the server's (server/line_cases.json).
+func test_rnd_one_number_once_and_only_the_damage() -> void:
+	# Same cases as the server's (server/line_cases.json).
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://server/line_cases.json"))
 	check(data.cases.size() >= 14, "the shared cases are there (%d)" % data.cases.size())
 	for c in data.cases:
 		var got: Array = Narrator.Remote.clean(c.text, {"who": c.who, "target": c.target, "dmg": int(c.dmg), "tone": c.tone}, 2)
 		check(got == c.keep, "%s: got %s" % [c.why, str(got)])
-	# A phone's name can hold anything a keyboard can type: it is matched as text, never as a pattern.
+	# A name is never read as a pattern, and never excuses a digit.
 	check(Narrator.Remote.clean(["Rolls 7.", "Bones."], {"who": ".*", "target": "(", "dmg": 4}, 2) == ["Bones."], "a name full of pattern signs excuses nothing")
-	check(Narrator.Remote.clean(["Al.3(x) strikes for 4."], {"who": "Al.3(x)", "dmg": 4}, 2) == ["Al.3(x) strikes for 4."], "a name with signs in it still keeps its own digits")
 
 
 func test_rnd_live_dm_is_sent_the_beat_and_nothing_private() -> void:
