@@ -178,6 +178,7 @@ func _run() -> void:
 			longest = maxi(longest, str(e.text).length())
 	_check(str(game.view.phase) == "explore" and said == 3 and longest <= 90 and str(game.view.actors[me].hand) == "torch",
 		"OPENING PASS (hand picked; the robot DM opens with %d short lines, longest %d characters)" % [said, longest])
+	_check(_offline_shown(game) and not bool(game.view.live), "OFFLINE DM PASS (no server on this phone: the story card says whose words these are)")
 	_check(game.rv.mode == "fp" and game.rv.watch == me, "FIRST PERSON PASS (the view is through your own hero's eyes)")
 	await _click("ROLL d20")
 	await _frames(10)
@@ -288,8 +289,14 @@ func _run() -> void:
 		and ui_bus >= 0 and AudioServer.get_bus_send(ui_bus) == &"SFX", "MASTER VOLUME PASS (saved, UI through SFX)")
 	if master != null:
 		master.value = 1.0
-	await _click("TEXT SIZE")
-	await _frames(5)
+	var tsb := _find("TEXT SIZE")                                    # Vig, playing build 61: changing it threw the list back to the top
+	(tsb.get_parent().get_parent().get_parent() as ScrollContainer).ensure_control_visible(tsb)
+	await _frames(4)
+	var y0: float = tsb.get_global_rect().get_center().y
+	await _tap_at(tsb.get_global_rect().get_center())
+	await _frames(6)
+	var y1: float = _find("TEXT SIZE").get_global_rect().get_center().y
+	_check(absf(y1 - y0) < 48.0, "SETTINGS STAYS PUT PASS (a new text size rebuilds the list, and TEXT SIZE is still under your finger: %d, then %d)" % [int(y0), int(y1)])
 	await _click("COLORBLIND")
 	await _click("LEFT-HANDED")
 	await _frames(10)
@@ -332,6 +339,7 @@ func _run() -> void:
 		if e.roll.has("target"):
 			fights += 1
 	_shot("ending")
+	_check(game.turn_waits >= 1, "TURN AFTER BLOW PASS (in the bot's own fight your turn waited %d times for a blow to finish)" % game.turn_waits)
 	_check(fights > rolls0 and game.fight_seen_fp, "FIGHT PASS (one first-person fight: %d attack rolls, all rolled by the host engine)" % fights)
 	var rv: Node3D = game.rv
 	_check(rv.swings >= 1 and rv.lunges >= 1 and rv.floats >= fights and rv.flashes >= 1,
@@ -1037,6 +1045,15 @@ func _hurt_check(game: Node, mob: String) -> void:
 	_check(struck and edge > 0.0,
 		"HURT FEEL PASS (a blow on you in first person: the view jolts, a red edge closes in, your hands flinch; look only, driven directly by the bot)")
 	_shot("hurt_first_person")
+	# Vig, playing build 60: "Your Turn appears during impact". The turn is announced when the blow has landed, not on top of it.
+	game._turn_told = ""                                           # as if the turn had just come round with that blow
+	rv._strike_fx(mob, game.me(), {"ok": true, "label": "HIT", "dmg": 3})
+	game._refresh()
+	var during: String = game.banner.text
+	await _until(func(): return not rv.blow_showing(), 2.0)
+	await _frames(3)
+	_check(ready and during.contains("STRIKES") and not during.contains("YOUR TURN") and game.banner.text.begins_with("YOUR TURN"),
+		"TURN WAITS PASS (\"%s\" while the blow shows, then \"%s\")" % [during.replace("\n", " "), game.banner.text.replace("\n", " ")])
 	await _until(func(): return rv.hurt <= 0.01 and rv._trauma <= 0.01, 2.0)
 	_check(rv.hurt <= 0.01 and rv._trauma <= 0.01, "HURT SETTLES PASS (the jolt and the red edge are gone inside two seconds)")
 	Engine.time_scale = scale_was
@@ -1123,6 +1140,7 @@ func _live_dm_checks() -> void:
 	_check(answered and opening.size() >= 2 and opening[0].begins_with("(mock) ") and remote.fell_back == 0,
 		"LIVE DM PASS (the opening came from the server over HTTP in %d ms: \"%s\")" % [Time.get_ticks_msec() - t0, opening[0] if opening.size() > 0 else ""])
 	await _frames(20)
+	_check(answered and not _offline_shown(game), "LIVE DM NOT OFFLINE PASS (while the server speaks, the story card doesn't say offline)")
 	_shot("live_dm_opening")
 	# ---- 2. The server's cap: the third call is refused there, and the built-in line covers the beat.
 	await _click("ROLL d20")
@@ -1130,6 +1148,8 @@ func _live_dm_checks() -> void:
 	var after: PackedStringArray = says.call(game)
 	_check(covered and remote.resting() and remote.asked == 3 and bool(game.view.first_roll) and not after[-1].begins_with("(mock)"),
 		"LIVE DM CAP PASS (the server refused call 3 at its cap; the built-in line \"%s\" covered the beat and the phone stopped asking)" % (after[-1] if after.size() > 0 else ""))
+	await _frames(5)
+	_check(covered and _offline_shown(game), "LIVE DM GOES OFFLINE PASS (the server stopped answering mid-game: the card says so from the first line it covers)")
 	await _click("PAUSE")
 	await _frames(5)
 	await _click("QUIT TO TITLE")
@@ -1161,6 +1181,11 @@ func _live_dm_checks() -> void:
 	get_tree().reload_current_scene()
 	await _frames(10)
 	_check(_find("CONTINUE") == null, "LIVE DM CLEANUP PASS (back at a clean title)")
+
+
+func _offline_shown(game: Node) -> bool:
+	var l := game.hud.find_child("OfflineDM", true, false) as Label
+	return l != null and l.is_visible_in_tree() and l.text.contains("OFFLINE") and game.say_label.get_parent().is_ancestor_of(l)
 
 
 func _table_checks() -> void:
@@ -1791,6 +1816,7 @@ func _wide_checks(game: Node) -> void:
 	var seen := 0
 	var looks := 0
 	var kinds := 0
+	var captions := 0
 	for shape in WIDE_SHAPES:
 		get_window().size = shape[1]
 		UI.cutout = shape[2]
@@ -1835,6 +1861,9 @@ func _wide_checks(game: Node) -> void:
 				for f in _wide_faults(game, float(shape[2])):
 					bad.append("%s, %s: %s" % [where, what, f])
 				if what == "room":
+					get_node("/root/Subs").clear()
+					get_node("/root/Subs").cue("[a whisper, just for you]")      # Vig, playing build 61: the caption crossed the lantern and the axe
+					await _frames(3)
 					for words in ["as it is", "the longest lines a DM can send"]:
 						if words != "as it is":
 							_long_words(game)
@@ -1850,6 +1879,8 @@ func _wide_checks(game: Node) -> void:
 								hidden.append("%s, %s, %s: %s" % [where, words, who, f])
 						if ts == 3 and (shape[0] == "iPhone 11" or n % 2 == 0):
 							await _shot("wide_%s_%s_%s" % ["huge" if words == "as it is" else "longest", str(shape[0]).to_lower().replace(" ", "").replace(":", "x"), "left" if n % 2 == 1 else "right"])
+					captions += int(get_node("/root/Subs").showing() != "")
+					get_node("/root/Subs").clear()
 					game._dice_left = 0.0
 					game.dice_box.visible = false
 					game.view.log = game.view.log.filter(func(e): return int(e.n) < 999998)
@@ -1873,7 +1904,7 @@ func _wide_checks(game: Node) -> void:
 	get_node("/root/Battery")._idle = 0.0                            # nobody touched the screen meanwhile
 	await _frames(8)
 	_check(bad.is_empty() and seen == 120, "WIDE FIT PASS (%d screens: 3 phone shapes, 4 text sizes, each in both hands, a camera hole at the end%s)" % [seen, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 6)) + " (%d in all)" % bad.size()])
-	_check(hidden.is_empty() and looks == 48 * kinds and kinds == 15, "WIDE VIEW PASS (%d looks: every weapon and everything in the other hand, above the fist, filled in on a 6-unit grid, and the whole ring of the tile ahead are on the screen and under no panel, with a roll showing and with the longest lines too%s)" % [looks, "" if hidden.is_empty() else ": " + "; ".join(hidden.slice(0, 6)) + " (%d in all)" % hidden.size()])
+	_check(hidden.is_empty() and looks == 48 * kinds and kinds == 15 and captions == 24, "WIDE VIEW PASS (%d looks: every weapon and everything in the other hand, above the fist, filled in on a 6-unit grid, and the whole ring of the tile ahead are on the screen and under no panel, with a caption, a roll and the longest lines showing too%s)" % [looks, "" if hidden.is_empty() else ": " + "; ".join(hidden.slice(0, 6)) + " (%d in all)" % hidden.size()])
 
 
 ## The longest story line and whisper a DM can send (140 letters each), and a roll with a long name. Only the words on this phone.
@@ -1952,6 +1983,9 @@ func _ahead_points(game: Node, cell: Vector2i) -> PackedVector2Array:
 ## Everything drawn over the room, by name.
 func _panels(game: Node) -> Dictionary:
 	var out := {}
+	var subs: Node = get_node("/root/Subs")
+	if subs.showing() != "":
+		out["the caption " + subs.showing()] = subs._bg.get_global_rect()
 	for c in game.hud.find_children("*", "Control", true, false):
 		if not c.is_visible_in_tree() or c.is_queued_for_deletion():
 			continue

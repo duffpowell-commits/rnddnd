@@ -1010,6 +1010,34 @@ func test_rnd_live_dm_is_sent_the_beat_and_nothing_private() -> void:
 		check(str(b.table) == str(rig.table.session), "the table's public code names the table")
 
 
+## Vig, playing build 60: "offline narration runs but no explicit offline indicator". Every seat is told whose words these are.
+func test_rnd_seats_are_told_when_the_dm_is_offline() -> void:
+	var plain := Rig.new(99, true)
+	var alone: RefCounted = plain.join("player", "Solo")
+	alone.act({"t": "start"})
+	check(bool(alone.view.get("dm_off", false)), "no server: the robot DM is offline, and the seat is told")
+	var fake := FakeDM.new()
+	var rig := _live_rig(99, fake)
+	var clock := {"ms": 0}
+	rig.table.narrator.provider.now = func() -> int: return clock.ms
+	var seat: RefCounted = rig.join("player", "Solo")
+	check(not bool(seat.view.get("dm_off", true)), "a server that hasn't been asked yet isn't called offline")
+	seat.act({"t": "start"})
+	check(not bool(seat.view.get("dm_off", true)), "the server speaks: not offline")
+	fake.mode = "down"
+	seat.act({"t": "hand", "item": "torch"})
+	check(bool(seat.view.get("dm_off", false)), "the server is gone and the built-in lines cover: offline")
+	fake.mode = "live"
+	clock.ms += 31000                                              # past the pause it takes after an error
+	seat.act({"t": "listen"})
+	check(not bool(seat.view.get("dm_off", true)), "it answers again: not offline")
+	var human := Rig.new(11)
+	var dm: RefCounted = human.join("dm", "Dee")
+	human.join("player", "Ann")
+	dm.act({"t": "start"})
+	check(not bool(dm.view.get("dm_off", true)), "a person at the DM's seat is never offline")
+
+
 func test_rnd_human_dm_table_never_calls_the_live_dm() -> void:
 	var fake := FakeDM.new()
 	var rig := Rig.new(11)

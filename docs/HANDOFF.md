@@ -14,7 +14,11 @@ when what you hold needs the room (`_corner_w`). The bot's WIDE VIEW projects ev
 fails for anything off the screen or under a panel (4 text sizes, both hands, 3 shapes, longest DM lines, a roll showing); TOUCH TURN
 plays whole turns by finger. `--autoplay --only-wide` runs just these in about 2 minutes. The browser page only turns if touches and
 clicks can be turned too, checks every one as it comes, and never lets a half-turned one reach the game
-(`web/portrait_rotate.test.mjs`, 15 tests); it says how it went in `data-rnddnd-turn` on the html element.
+(`web/portrait_rotate.test.mjs`, 16 tests); it says how it went in `data-rnddnd-turn` on the html element.
+From Vig's play of builds 60 and 61: your turn is announced once the blow before it has landed (`_blow_first`, "SKELETON STRIKES"
+meanwhile; the buttons work at once), the story card says OFFLINE DM while the built-in lines speak (`dm_off` in every view,
+`rnd_table.gd` `dm_offline`), captions stand in the left corner clear of the lantern (`Subs.dock`), and SETTINGS stays where it was
+when the text size changes.
 
 **Dec 22 2026, faces you can tell apart and hands that hold on (Vig's review: "Similar faces and awkward weapon grips"), branch
 `claude/rnddnd-faces-2` on top of the hands:** each hero has their own skull, jaw, nose, brow and expression; the bard is the same man,

@@ -30,10 +30,10 @@ static func open(parent: Node) -> VBoxContainer:
 	text_b.name = "text_size"
 	text_b.pressed.connect(func():
 		s.set_value("text_size", (int(s.get_value("text_size")) + 1) % s.TEXT_SCALES.size())
-		_reopen(box, parent))
+		_reopen(box, parent, "text_size"))
 	col.add_child(text_b)
 	_toggle(col, s, "SUBTITLES", "subtitles")
-	_toggle(col, s, "HIGH CONTRAST", "high_contrast", func(): _reopen(box, parent))
+	_toggle(col, s, "HIGH CONTRAST", "high_contrast", func(): _reopen(box, parent, "high_contrast"))
 	_toggle(col, s, "COLORBLIND COLORS", "colorblind")
 	_toggle(col, s, "LEFT-HANDED CONTROLS", "left_handed")
 	_toggle(col, s, "INVERT LOOK", "invert_y")
@@ -63,9 +63,20 @@ static func _open_credits(parent: Node) -> void:
 	box.add_child(UI.button("DONE", func(): UI.close_sheet(box)))
 
 
-static func _reopen(box: VBoxContainer, parent: Node) -> void:
+## Rebuilt in the new look, with the button you pressed still under your finger (Vig, Dec 23 2026: it jumped back to the top).
+static func _reopen(box: VBoxContainer, parent: Node, key: String) -> void:
+	var was: float = box.find_child(key, true, false).get_global_rect().get_center().y
 	UI.close_sheet(box)
-	open(parent)
+	var fresh := open(parent)
+	var list := fresh.find_children("*", "ScrollContainer", true, false)[0] as ScrollContainer
+	list.modulate.a = 0.0                                            # until it stands where it did
+	for i in 3:                                                      # the sheet pairs its buttons up and the words settle
+		await parent.get_tree().process_frame
+		if not is_instance_valid(list):
+			return
+	var b := fresh.find_child(key, true, false) as Control
+	list.scroll_vertical += int(b.get_global_rect().get_center().y - was)
+	list.modulate.a = 1.0
 
 
 static func _toggle(col: Control, s: Node, title: String, key: String, after: Callable = Callable()) -> void:

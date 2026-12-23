@@ -58,6 +58,7 @@ var _top := 30.0
 var corners: Array[Control] = []           # the two thumb clusters of a sideways phone, left then right
 var say_label: Label
 var whisper_label: Label
+var offline_label: Label                   # over the story: the robot DM is on its built-in lines (Vig, Dec 23 2026)
 var dice_box: PanelContainer
 var dice_label: Label
 var dice_title: Label
@@ -82,6 +83,11 @@ var _press := Vector2.ZERO
 var _pressed := false
 var _ending_shown := false
 var fight_seen_fp := false            # the bot notes that the fight was fought in first person
+
+
+var _turn_told := ""                       # the turn the banner last announced as yours, "round|hero"
+var _turn_waits_now := false
+var turn_waits := 0                       # the bot counts how often your turn waited for a blow to finish showing
 
 
 const TV_CANVAS := Vector2i(540, 960)         # grows to 1706 x 960 on a TV; phones use the project's 960 x 540
@@ -228,6 +234,7 @@ func _layout(sig: String) -> void:
 	order_label = null
 	say_label = null
 	whisper_label = null
+	offline_label = null
 	act_btn = null
 	end_btn = null
 	map_btn = null
@@ -257,6 +264,11 @@ func _layout(sig: String) -> void:
 		banner.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
 		banner.add_theme_constant_override("outline_size", 9)
 	hud.add_child(banner)
+	var subs: Node = get_node("/root/Subs")
+	if _story_side():                                              # captions stand on the left thumb's buttons, short of the lantern
+		subs.dock(_edge, _edge + _corner_w(false, CORNER_L), STORY_LOW)
+	else:
+		subs.place(0.5)                                            # clear of the control deck and the dice strip
 	if _story_side():                                              # what you hold stands in the middle: the words keep to the far corner
 		banner.anchor_left = 0.0 if left else 0.5
 		banner.anchor_right = 0.5 if left else 1.0
@@ -311,6 +323,11 @@ func _layout(sig: String) -> void:
 	var tv_box := VBoxContainer.new()
 	tv_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	talk.add_child(tv_box)
+	offline_label = UI.label("OFFLINE DM", 20 if role() == "tv" else 14, UI.DIM)
+	offline_label.name = "OfflineDM"
+	offline_label.visible = false
+	offline_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv_box.add_child(offline_label)
 	say_label = UI.label("", 30 if role() == "tv" else 21)
 	say_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv_box.add_child(say_label)
@@ -502,6 +519,8 @@ func _story_side() -> bool:
 func _fit_story() -> void:
 	var w := size.x * 0.5 - STORY_IN - _edge - 36.0
 	var room := STORY_LOW - (_top + UI.MIN_TOUCH + 8.0) - 26.0
+	if offline_label.visible:
+		room -= offline_label.get_theme_font("font").get_height(offline_label.get_theme_font_size("font_size")) + 7.0
 	var words: Array[Label] = [say_label, whisper_label]
 	var px := [UI.font_size(23), UI.font_size(21)]                 # what UI.label gives them
 	while px[1] > 12:
@@ -1200,6 +1219,15 @@ static func ai_budget_note(ai: Dictionary) -> String:
 	return ""
 
 
+## Your turn is announced when the blow before it has landed, not on top of it. The buttons work at once either way.
+func _blow_first() -> bool:
+	var turn := "%s|%s" % [view.get("round", 0), view.get("active", "")]
+	_turn_waits_now = my_turn() and turn != _turn_told and rv.blow_showing() and rv.striker != me()
+	if my_turn() and not _turn_waits_now:
+		_turn_told = turn
+	return _turn_waits_now
+
+
 func _refresh() -> void:
 	if banner == null or view.is_empty():
 		if banner != null:
@@ -1221,6 +1249,8 @@ func _refresh() -> void:
 		text = "BEFORE YOU GO DOWN"
 	elif phase == "ended":
 		text = "THE END"
+	elif _blow_first():
+		text = "%s\nSTRIKES" % str(name_of.call(rv.striker)).to_upper()
 	elif my_turn():
 		text = "ROLL TO LISTEN" if not bool(view.first_roll) else ("YOUR TURN\n%d STEP%s LEFT" % [int(view.moves), "" if int(view.moves) == 1 else "S"])
 	elif role() == "player":
@@ -1288,6 +1318,7 @@ func _refresh() -> void:
 		say_label.visible = said != ""
 		whisper_label.text = whisper
 		whisper_label.visible = whisper != ""
+		offline_label.visible = bool(view.get("dm_off", false)) and said != ""
 		if _story_side():
 			_fit_story()
 		say_label.get_parent().get_parent().visible = phase != "lobby" and (said != "" or whisper != "")
@@ -1402,6 +1433,9 @@ func _say_toast(err: String) -> void:
 
 
 func _process(dt: float) -> void:
+	if _turn_waits_now and not rv.blow_showing():
+		turn_waits += 1
+		_refresh()
 	if _die_spin > 0.0 and die_face != null:
 		_die_spin -= dt
 		if _die_spin <= 0.0:

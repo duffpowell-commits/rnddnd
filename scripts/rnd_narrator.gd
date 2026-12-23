@@ -58,6 +58,7 @@ class Remote extends RefCounted:
 	var asked := 0
 	var live := 0                              # beats the server answered
 	var fell_back := 0                         # beats the authored lines covered
+	var covered := false                       # the last beat was one of those: the server is offline as far as the table can tell
 	var now := func() -> int: return Time.get_ticks_msec()
 	var _rest_until := -1
 
@@ -113,6 +114,7 @@ class Remote extends RefCounted:
 	func request(beat: String, ctx: Dictionary, persona: String, done: Callable) -> void:
 		if not transport.is_valid() or resting():
 			fell_back += 1
+			covered = true
 			fallback.request(beat, ctx, persona, done)
 			return
 		asked += 1
@@ -134,9 +136,11 @@ class Remote extends RefCounted:
 			if lines.is_empty():
 				_rest_until = int(now.call()) + (rest_cap_ms if code == 402 else rest_error_ms)
 				fell_back += 1
+				covered = true
 				fallback.request(beat, ctx, persona, done)
 			else:
 				live += 1
+				covered = false
 				done.call(lines))
 
 

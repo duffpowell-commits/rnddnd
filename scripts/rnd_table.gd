@@ -278,6 +278,12 @@ func live_dm() -> bool:
 	return state.dm == "robot" and narrator.provider is Narrator.Remote and narrator.provider.transport.is_valid()
 
 
+## True while the robot DM speaks from its built-in lines: no server on this table, or the last beat got no answer (down, slow, capped).
+## A person in the DM's seat is never "offline".
+func dm_offline() -> bool:
+	return state.dm == "robot" and (not live_dm() or bool(narrator.provider.covered))
+
+
 func _broadcast() -> void:
 	for id in seats:
 		var p := int(seats[id].peer)
@@ -303,6 +309,7 @@ func view_of(seat: String) -> Dictionary:
 	v["solo"] = solo
 	v["join"] = public if state.phase == "lobby" else {}
 	v["live"] = live_dm()
+	v["dm_off"] = dm_offline()
 	v["ai"] = state.get("ai", {}).duplicate()
 	if not remote.is_empty() and str(seats[seat].role) in ["player", "dm"] and bool(seats[seat].get("app", false)):
 		v["heir"] = remote.duplicate()

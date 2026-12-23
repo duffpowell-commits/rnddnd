@@ -581,10 +581,18 @@ func add_trauma(x: float) -> void:
 	_trauma = minf(1.0, _trauma + x)
 
 
+var striker := ""                       # who struck the last blow shown
+
+## True while the last blow is still being shown: the step in, the flash, the jolt, your own swing.
+func blow_showing() -> bool:
+	return hurt > 0.02 or _recoil > 0.0 or _swing < 1.0 or _actors.values().any(func(e): return float(e.lunge) > 0.0 or float(e.flash) > 0.0)
+
+
 ## One attack roll, shown: the attacker steps in, the target flashes, a number floats up, sparks
 ## fly, and in first person your own weapon swings or your view takes the blow. Look only: the
 ## roll was made by the rules before any of this runs.
 func _strike_fx(who: String, target: String, die: Dictionary) -> void:
+	striker = who
 	var hit := bool(die.get("ok", false))
 	var crit := str(die.get("label", "")) == "CRIT"
 	var from: Dictionary = _actors[who]

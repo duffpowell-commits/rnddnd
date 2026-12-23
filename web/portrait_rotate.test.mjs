@@ -60,6 +60,11 @@ function phone({ shared = () => true, own = () => true, click = () => true, shad
       const on = type === "touchend" ? rest : [...rest, t];
       return send({ type, touches: on, changedTouches: [t], targetTouches: on }, (e) => [e.changedTouches[0].clientX, e.changedTouches[0].clientY]);
     },
+    // several fingers leave the glass in one event: what the game reads for each, or null
+    lift(...fs) {
+      const all = fs.map(([n, a, b]) => new Touch({ clientX: a, clientY: b, identifier: n }));
+      return send({ type: "touchend", touches: [], changedTouches: all, targetTouches: [] }, (e) => e.changedTouches.map((t) => [t.clientX, t.clientY]));
+    },
     click(x, y, type = "mousedown") { return send(new MouseEvent(type, { clientX: x, clientY: y }), (e) => [e.clientX, e.clientY]); },
     size: () => [window.innerWidth, window.innerHeight],
     get turned() { return /rotate/.test(canvas.style.transform || ""); },
@@ -161,6 +166,14 @@ test("a second finger that doesn't turn is dropped, and the first, which the gam
   assert.deepEqual(p.finger(55, 66, "touchend", [[2, 100, 300]], 1), [55, 66], "the first lifts, or the game would hold it for ever");
   assert.equal(p.finger(100, 300, "touchend", [], 2), null, "the second's lift is dropped with it");
   plain(p, /a touch didn't turn/);
+});
+test("a held and a dropped finger lift in one event: the game gets it, whole and plain, and nothing stays held", () => {
+  const p = phone({ shared: never, own: (k, nth) => nth < 2 || k === "clientX" });
+  p.finger(50, 60, "touchstart", [], 1);
+  assert.equal(p.finger(100, 300, "touchstart", [[1, 50, 60]], 2), null, "the second is dropped");
+  assert.deepEqual(p.lift([1, 55, 66], [2, 100, 300]), [[55, 66], [100, 300]]);
+  plain(p, /a touch didn't turn/);
+  assert.deepEqual(p.finger(20, 30, "touchstart", [], 1), [20, 30], "the next press is an ordinary one");
 });
 test("a mouse that only hovers when it fails: the next click is a whole, plain one", () => {
   const p = phone({ noTouch: true, click: (k, nth) => nth === 0 });

@@ -18,7 +18,7 @@ DM_FAILS=$(sed -n 's/^# fail //p' dm_server_tests.log)
 echo "DM SERVER TESTS PASS ($DM_TESTS tests, node $(node --version))"
 # The page script that turns the game on an upright phone, in made-up browsers that can and can't turn a touch.
 node --test --test-reporter=tap web/portrait_rotate.test.mjs > page_tests.log 2>&1 || { tail -40 page_tests.log; echo "autoplay failed: web/portrait_rotate.js tests"; exit 1; }
-grep -q '^# pass 15$' page_tests.log && echo "PAGE TURN TESTS PASS (15 tests)" || { tail -40 page_tests.log; echo "autoplay failed: could not read the page test count"; exit 1; }
+grep -q '^# pass 16$' page_tests.log && echo "PAGE TURN TESTS PASS (16 tests)" || { tail -40 page_tests.log; echo "autoplay failed: could not read the page test count"; exit 1; }
 rm -f page_tests.log
 DM_PORT=$((20000 + $$ % 20000))
 DM_DIR=$(mktemp -d)
