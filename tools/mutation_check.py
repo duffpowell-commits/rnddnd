@@ -42,6 +42,11 @@ MUTS = [
  ("a host frozen before its first heartbeat is never missed", "scripts/rnd_guest.gd", '	if not direct:\n		return', '	if true:\n		return'),
  ("a seat keeps knocking at a sleeping table", "scripts/rnd_guest.gd", '	if code in FINAL:', '	if code == 4001:'),
  ("the table wakes its room by itself", "scripts/rnd_relay.gd", '	table.changed.connect(func(): _dirty = true)', '	table.changed.connect(play_on)'),
+ # The browser's own save store (Dec 23 2026, Vig's play test of build 67)
+ ("a save never reaches the browser's own store", "scripts/save_game.gd", "		_box.put(target.get_file(), text)\n", "		pass\n"),
+ ("an old copy in the browser beats a newer file", "scripts/save_game.gd", '	if float(j.data.get("_saved_at", 0.0)) <= float(_read(target).get("_saved_at", 0.0)):', "	if false:"),
+ ("the newer save in the browser is ignored", "scripts/save_game.gd", "		_take_newer(target, str(_box.text(target.get_file())))", "		pass"),
+ ("a cleared run comes back", "scripts/save_game.gd", '		_box.put(path.get_file(), JSON.stringify({"_cleared"', '		_box.text(JSON.stringify({"_cleared"'),
  ("playing on never wakes the room", "scripts/rnd_relay.gd", '	if status == "asleep":\n		_wake = true', '	if false:\n		_wake = true'),
  ("a redial wakes a sleeping table", "scripts/rnd_relay.gd", '"&wake=1" if _wake else ""', '"&wake=1"'),
  ("the host never says it wakes the table", "scripts/rnd_relay.gd", '"&wake=1" if _wake else ""', '""'),
