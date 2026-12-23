@@ -12,10 +12,11 @@ name: dm-compare
 #   1. A request starts it: the label `run-dm-compare` on a PR, or Actions -> dm-compare -> Run
 #      workflow once this file is on main. Anyone who can label could ask, so that alone spends
 #      nothing.
-#   2. The `gate` job (no secrets) checks that the `dm-paid` environment exists AND requires a
-#      reviewer. If it can't confirm that, the run stops here, before any key is in reach.
-#   3. The `compare` job runs in the `dm-paid` environment, so GitHub pauses it until a required
-#      reviewer (Duff, set up once in Settings -> Environments) presses Approve. Only then are the
+#   2. The `gate` job (no secrets) checks that the `dm-paid` environment exists AND that Duff
+#      is its one and only required reviewer. If it can't confirm that, the run stops here, before
+#      any key is in reach.
+#   3. The `compare` job runs in the `dm-paid` environment, so GitHub pauses it until
+#      Duff (set up once in Settings -> Environments) presses Approve. Only then are the
 #      keys handed to the job. Agents never press Approve and never add the label.
 # tools/test_dm_compare_gate.py checks this shape on every PR (no keys, no spend).
 on:
@@ -44,21 +45,26 @@ jobs:
     permissions:
       actions: read
     steps:
-      - name: The dm-paid environment exists and needs a reviewer (else stop, fail closed)
+      - name: The dm-paid environment exists and only Duff can approve it (else stop, fail closed)
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          DUFF: duffpowell-commits            # his GitHub login: the only person who may approve paid runs
         run: |
           env_json=$(gh api "repos/$REPO/environments/dm-paid" 2>&1) || {
             echo "::error::No 'dm-paid' environment (or it can't be read): Duff sets it up once with himself as required reviewer (server/README.md). Nothing was spent."
             exit 1
           }
-          reviewers=$(printf '%s' "$env_json" | jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length')
-          [ "${reviewers:-0}" -gt 0 ] || {
-            echo "::error::'dm-paid' has no required reviewer, so nothing would stop a paid run. Add Duff as its required reviewer. Nothing was spent."
+          # Exactly one reviewer across every rule, a person (not a team), and that person is Duff.
+          # Anyone else on the list could press Approve in his place, so one extra name stops the run.
+          only_duff=$(printf '%s' "$env_json" | jq -s -r --arg duff "$DUFF" '
+            [.[0].protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?]
+            | length == 1 and .[0].type == "User" and .[0].reviewer.login == $duff' 2>/dev/null) || only_duff=false
+          [ "$only_duff" = true ] || {
+            echo "::error::'dm-paid' must have $DUFF as its one and only required reviewer (no one else, no team). Duff fixes that in Settings -> Environments. Nothing was spent."
             exit 1
           }
-          echo "dm-paid needs $reviewers reviewer(s): the paid job will wait for an Approve."
+          echo "dm-paid has $DUFF as its only reviewer: the paid job will wait for his Approve."
 
   compare:
     needs: gate

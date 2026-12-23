@@ -61,7 +61,9 @@ var my_role := "player"
 var host: Node                            # rnd_host.gd while this phone hosts
 var guest: Node                           # rnd_guest.gd while this phone is a seat at another table
 var relay: Node                           # rnd_relay.gd while this phone hosts and the server is reachable
-var invites := true                       # remote invites (Duff's lock: on in the lobby, one tap off)
+var invites: bool:                        # remote invites (Duff's lock: on in the lobby, one tap off); kept with the table
+	get: return table == null or table.invites
+var beat_every := 3.0                     # seconds between the host's heartbeats (the bot shortens this)
 var remote_code := ""                     # this seat came in through the server, at this table code
 var remote_base := ""
 var lan_ip_override := ""                 # autoplay only: pretend this is the phone's Wi-Fi address
@@ -119,6 +121,8 @@ func stop() -> void:
 	mode = ""
 	status = ""
 	refusal = ""
+	if table != null:
+		table.close()                                              # late lines from the DM server stay with the old table
 	table = null
 	if host != null:
 		host.close()
@@ -135,6 +139,7 @@ func stop() -> void:
 	if _claim_ws != null:
 		_claim_ws.close()
 	_claim_ws = null
+	_claim_cool = 0.0                                              # a "no" from one table says nothing about the next
 	remote_code = ""
 	lan_listen(false)
 	_seek_left = 0.0
@@ -188,7 +193,9 @@ func server_base() -> String:
 
 ## Remote invites on or off (the lobby's one tap). Seats already at the table keep their seats.
 func set_invites(on: bool) -> void:
-	invites = on
+	if table == null:
+		return
+	table.invites = on
 	if relay != null:
 		relay.set_invites(on)
 	publish()
@@ -205,7 +212,7 @@ func _start_relay(room_code := "", room_key := "") -> void:
 	relay = Relay.new()
 	relay.name = "TableRelay"
 	relay.table_pass = dm_pass
-	relay.invites = invites
+	relay.beat_every = beat_every
 	add_child(relay)
 	host.relay = relay
 	relay.opened.connect(func(c: String):
@@ -229,6 +236,8 @@ func _on_relay_status() -> void:
 			save.clear()
 		join_remote(code, my_role, who, base, tok)
 		return
+	if relay != null and relay.status == "asleep":
+		publish()                                                  # the lobby stops showing a code that lets nobody in
 	status_changed.emit()
 
 
@@ -275,6 +284,7 @@ func _serve() -> bool:
 	host.name = "TableHost"
 	host.lan_port = lan_port
 	host.device_id = device_id
+	host.beat_every = beat_every
 	add_child(host)
 	host.local.connect(func(msg: Dictionary): client.on_msg(msg))
 	return host.open(table, WS_PORT, HTTP_PORT)
@@ -307,7 +317,7 @@ func _checkpoint() -> void:
 
 ## Join a table as a guest. `session` lets this device find its old seat key (rejoin).
 func join(ip: String, port: int, role: String, player_name: String, session := "") -> void:
-	_join_url("ws://%s:%d" % [ip, port], role, player_name, Client.recall(session, role))
+	_join_url("ws://%s:%d" % [ip, port], role, player_name, Client.recall(session, role), true)
 
 
 ## Join a table from anywhere, through the server, by its 6-letter code (slice 2).
@@ -323,12 +333,13 @@ func join_remote(code: String, role: String, player_name: String, base := "", to
 		Client.remember("code:" + c, role, tok)
 
 
-func _join_url(url: String, role: String, player_name: String, token: String) -> void:
+func _join_url(url: String, role: String, player_name: String, token: String, direct := false) -> void:
 	stop()
 	mode = "guest"
 	my_role = role
 	guest = Guest.new()
 	guest.name = "TableGuest"
+	guest.direct = direct
 	add_child(guest)
 	client = guest.client
 	status = "connecting"
@@ -342,6 +353,18 @@ func _join_url(url: String, role: String, player_name: String, token: String) ->
 
 # ---------------------------------------------------------------- host handoff (slice 2)
 
+## How this phone may take its table over, {code, heir}: what its host last told it, or, when the
+## player joined again by the code and no host is there to say it, what this phone kept from before.
+func heir_card() -> Dictionary:
+	var told: Variant = client.view.get("heir", {})
+	if told is Dictionary and not told.is_empty():
+		return told
+	var kept := Client.recall("heir:" + remote_code, my_role) if remote_code != "" else ""
+	# It was given to one seat: only that seat, with its own key and role, may use it.
+	if str(client.token) == "" or str(client.token) != Client.recall("code:" + remote_code, my_role):
+		kept = ""
+	return {} if kept == "" else {"code": remote_code, "heir": kept}
+
 ## This seat has lost its host for a while: ask the table's room whether this phone should take
 ## the table over. The room waits for 20 s of host silence and picks the strongest phone that asked
 ## (server/lib/relay.mjs), so every phone can ask without a vote.
@@ -350,8 +373,9 @@ func _start_claim(heir: Dictionary) -> void:
 	_claim_code = str(heir.get("code", ""))
 	_claim_ws = WebSocketPeer.new()
 	_claim_open = false
-	var url := "%s/v1/table/%s?as=claim&heir=%s&id=%s&score=%d&name=%s" % [Relay.ws_base(server_base()), _claim_code,
-		str(heir.get("heir", "")).uri_encode(), device_id, Election.score(me), str(client.player_name).uri_encode()]
+	var url := "%s/v1/table/%s?as=claim&heir=%s&id=%s&score=%d&name=%s&seat=%s" % [Relay.ws_base(server_base()), _claim_code,
+		str(heir.get("heir", "")).uri_encode(), device_id, Election.score(me), str(client.player_name).uri_encode(),
+		Table.seat_proof(my_role, str(client.token))]
 	if _claim_ws.connect_to_url(url) != OK:
 		_claim_ws = null
 		_claim_cool = 10.0
@@ -367,18 +391,22 @@ func _claim_tick() -> void:
 		if not m is Dictionary:
 			continue
 		match str(m.get("t", "")):
+			"offer":
+				_claim_ws.send_text(JSON.stringify({"t": "take"}))     # still here: the room knows this phone's seat is in its checkpoint
 			"you_host":
 				_claim_ws.close()
 				_claim_ws = null
 				_take_over(str(m.get("data", "")), str(m.get("key", "")), str(m.get("code", _claim_code)))
 				return
-			"host_here", "host_moved", "no_save":
+			"host_here", "host_moved", "no_save", "not_yours":
 				_claim_ws.close()
 				_claim_done(true)
 				return
 	if st == WebSocketPeer.STATE_CLOSED:
-		if _claim_ws.get_close_code() == 4003:                  # the room says this phone is no heir
+		if _claim_ws.get_close_code() in [4001, 4003, 4004]:    # no heir, or no such table any more
 			_claim_done(false, 1e9)
+		elif _claim_ws.get_close_code() == 4002:                # asleep: its own host is still there
+			_claim_done(false, 60.0)
 		else:
 			_claim_done(false)
 
@@ -390,21 +418,31 @@ func _claim_done(switch: bool, cool := 10.0) -> void:
 	_claim_cool = cool
 	if switch and mode == "guest" and remote_code == "" and _claim_code != "":
 		join_remote(_claim_code, my_role, str(client.player_name), server_base(), str(client.token))
+		_claim_cool = cool                                         # joining starts it over; this answer still counts
+
+
+## The table in a checkpoint, if this phone has a seat at it (its key AND role, as at the table's own
+## door). A phone with no seat there would host a table where its player isn't sitting.
+func table_for(snap: Variant, token: String, role: String) -> RefCounted:
+	if not snap is Dictionary or not snap.has("state"):
+		return null
+	var t: RefCounted = Table.restore(snap)
+	return t if t.seat_by_key(token, role) != "" else null
 
 
 func _take_over(data: String, room_key: String, room_code: String) -> void:
 	var parsed: Variant = JSON.parse_string(data)
-	var snap: Variant = JSON.to_native(parsed) if parsed != null else null
-	if not snap is Dictionary or not snap.has("state"):
-		_claim_done(true)
-		return
 	var tok := str(client.token)
+	var mine := table_for(JSON.to_native(parsed) if parsed != null else null, tok, my_role)
+	if mine == null:                                              # the room checks this first: only a broken checkpoint gets here
+		_claim_done(true, 1e9)
+		return
 	var who := str(client.player_name)
 	var role := my_role
 	stop()
 	mode = "host"
 	my_role = role
-	_open_table(Table.restore(snap))
+	_open_table(mine)
 	_serve()
 	_start_relay(room_code, room_key)
 	client.token = tok
@@ -455,9 +493,10 @@ func _process(dt: float) -> void:
 		_claim_tick()
 	elif mode == "guest" and guest != null and my_role != "tv" and server_base() != "":
 		_claim_cool -= dt
-		var heir: Variant = client.view.get("heir", {})
-		if heir is Dictionary and not heir.is_empty() and _claim_cool <= 0.0 and guest.host_gone_for() >= claim_after:
-			_start_claim(heir)
+		if _claim_cool <= 0.0 and guest.host_gone_for() >= claim_after:
+			var heir := heir_card()
+			if not heir.is_empty():
+				_start_claim(heir)
 
 
 # ---------------------------------------------------------------- finding a table on the local network

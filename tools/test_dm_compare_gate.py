@@ -8,10 +8,11 @@ without keys, without GitHub and without spending:
   2. Only the `compare` job mentions secrets; it needs `gate` and runs in the `dm-paid`
      environment (GitHub holds it there until a required reviewer approves).
   3. The `gate` job's own script, run here against a fake `gh`, stops (exit 1) when dm-paid is
-     missing, unreadable or has no required reviewer, and passes only when it has one.
+     missing, unreadable, or has anyone but Duff as a required reviewer, and passes only when Duff is
+     the one and only reviewer (Vig's review of c9634a9: it used to count reviewers, not check who).
 Usage: python3 tools/test_dm_compare_gate.py   -> last line DM COMPARE GATE PASS
 """
-import os, subprocess, sys, tempfile
+import json, os, subprocess, sys, tempfile
 from pathlib import Path
 
 import yaml
@@ -45,23 +46,50 @@ check("if" not in paid, "the paid job has no condition of its own that could ski
 check("run-dm-compare" in str(gate.get("if", "")) and "workflow_dispatch" in str(gate.get("if", "")), "the gate only answers the label or a manual run")
 check(gate.get("permissions") == {"actions": "read"}, "the gate token can only read")
 
+check(gate["steps"][0]["env"].get("DUFF") == "duffpowell-commits", "the gate names Duff's own login")
+
 # 3. Run the gate's script against a fake gh.
 script = gate["steps"][0]["run"]
+DUFF = {"type": "User", "reviewer": {"login": "duffpowell-commits"}}
+OTHER = {"type": "User", "reviewer": {"login": "someone-else"}}
+TEAM = {"type": "Team", "reviewer": {"slug": "duffpowell-commits", "name": "duffpowell-commits"}}
+
+
+def env_with(*rules):
+    """What GitHub answers for the environment, as a fake `gh` that prints it."""
+    return "cat <<'JSON'\n" + json.dumps({"name": "dm-paid", "protection_rules": list(rules)}) + "\nJSON"
+
+
+def asks(*people):
+    return {"type": "required_reviewers", "reviewers": list(people)}
+
+
 CASES = [
     ("no dm-paid environment", "echo 'Not Found' >&2; exit 1", 1),
-    ("dm-paid with no protection rules", "echo '{\"name\":\"dm-paid\",\"protection_rules\":[]}'", 1),
-    ("dm-paid with only a wait timer", "echo '{\"protection_rules\":[{\"type\":\"wait_timer\",\"wait_timer\":5}]}'", 1),
-    ("dm-paid with an empty reviewer list", "echo '{\"protection_rules\":[{\"type\":\"required_reviewers\",\"reviewers\":[]}]}'", 1),
-    ("dm-paid with Duff as required reviewer", "echo '{\"protection_rules\":[{\"type\":\"required_reviewers\",\"reviewers\":[{\"type\":\"User\",\"reviewer\":{\"login\":\"duffpowell-commits\"}}]}]}'", 0),
+    ("no protection rules", env_with(), 1),
+    ("only a wait timer", env_with({"type": "wait_timer", "wait_timer": 5}), 1),
+    ("an empty reviewer list", env_with(asks()), 1),
+    ("someone else as the only reviewer", env_with(asks(OTHER)), 1),
+    ("Duff and someone else", env_with(asks(DUFF, OTHER)), 1),
+    ("someone else, then Duff", env_with(asks(OTHER, DUFF)), 1),
+    ("Duff in one rule and someone else in a second", env_with(asks(DUFF), asks(OTHER)), 1),
+    ("a team, even one named like Duff", env_with(asks(TEAM)), 1),
+    ("Duff and a team", env_with(asks(DUFF, TEAM)), 1),
+    ("a login that only starts like Duff's", env_with(asks({"type": "User", "reviewer": {"login": "duffpowell-commits2"}})), 1),
+    ("a reviewer with no login", env_with(asks({"type": "User", "reviewer": {}})), 1),
+    ("an answer that isn't JSON", "echo '<html>busy</html>'", 1),
+    ("an empty answer", "true", 1),
+    ("Duff as the only reviewer", env_with(asks(DUFF)), 0),
+    ("Duff as the only reviewer, plus a wait timer", env_with({"type": "wait_timer", "wait_timer": 5}, asks(DUFF)), 0),
 ]
 for what, fake, want in CASES:
     with tempfile.TemporaryDirectory() as d:
         gh = Path(d) / "gh"
         gh.write_text("#!/bin/sh\n" + fake + "\n")
         gh.chmod(0o755)
-        env = {**os.environ, "PATH": d + os.pathsep + os.environ["PATH"], "GH_TOKEN": "fake", "REPO": "o/r"}
+        env = {**os.environ, "PATH": d + os.pathsep + os.environ["PATH"], "GH_TOKEN": "fake", "REPO": "o/r", "DUFF": str(gate["steps"][0]["env"].get("DUFF", ""))}
         rc = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True).returncode
-    check(rc == want, f"gate with {what}: exit {rc} (want {want})")
+    check(rc == want, f"gate, dm-paid with {what}: exit {rc} (want {want})")
 
 print("DM COMPARE GATE PASS" if not bad else f"DM COMPARE GATE FAILED: {len(bad)}")
 sys.exit(1 if bad else 0)

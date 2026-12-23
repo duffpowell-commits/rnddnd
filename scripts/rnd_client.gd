@@ -22,6 +22,7 @@ var persist := true                          # keep the seat key on this device 
 var alias := ""                              # also keep the key under this name (a remote table's code)
 var app := not OS.has_feature("web")         # the app can take the table over if the host dies; a browser can't
 var pending: Dictionary = {}                 # action id -> action, until the host acks it
+var _heir_kept := ""
 var _tag := ""
 var _n := 0
 
@@ -68,6 +69,7 @@ func on_msg(msg: Dictionary) -> void:
 			var v: Variant = msg.get("v", {})
 			if v is Dictionary and not wrong_seat and str(v.get("role", role)) == role:
 				view = v
+				_keep_heir()
 				view_changed.emit()
 		"ack":
 			pending.erase(str(msg.get("id", "")))
@@ -75,6 +77,18 @@ func on_msg(msg: Dictionary) -> void:
 				rejected.emit(str(msg.get("err", "")))
 		"refused":
 			refused.emit(str(msg.get("why", "")))
+
+
+## An app seat is told how to take its table over if the host is lost. Kept on the device beside this
+## seat's own key, per table code and role, because after joining again there may be no host left to
+## say it. It is only good together with that seat (rnd_net.gd heir_card).
+func _keep_heir() -> void:
+	var h: Variant = view.get("heir", {})
+	if persist and h is Dictionary and str(h.get("heir", "")) != "" and str(h.heir) != _heir_kept:
+		_heir_kept = str(h.heir)
+		var by_code := str(h.get("code", ""))
+		remember("heir:" + by_code, role, _heir_kept)
+		remember("code:" + by_code, role, token)                   # a Wi-Fi seat may have to come back by the code
 
 
 # The token is the key to a seat, so it is kept on this device only, per table session AND per

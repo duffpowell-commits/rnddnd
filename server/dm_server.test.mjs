@@ -65,11 +65,14 @@ test("the hard cap is five dollars and a setting can only lower it", () => {
 
 test("the Dec 26 promo: up to $70 until the end of Dec 26 Central, then $5 by itself", () => {
   let t = new Date(Date.UTC(2026, 11, 21, 15));
-  const l = new Ledger({ capMicro: capFor("70"), now: () => t });
+  const l = new Ledger({ capMicro: capFor("70"), provider: "openai", now: () => t });
   assert.equal(capFor("1e9"), PROMO_CAP_MICRO, "no setting goes past the promo ceiling");
   assert.equal(PROMO_CAP_MICRO, 70_000_000);
   assert.equal(PROMO_UNTIL, "2026-12-27T06:00:00.000Z");
   assert.equal(l.capMicro, 70_000_000);
+  for (const provider of ["claude", "mock", "mock-metered", "OpenAI", "", undefined, null]) {
+    assert.equal(new Ledger({ capMicro: capFor("70"), provider, now: () => t }).capMicro, 5_000_000, `"${provider}" gets no promo`);
+  }
   const tk = l.reserve(20_000_000);
   l.settle(tk, 20_000_000);
   assert.equal(l.status().remaining_usd, 50, "$20 spent of $70");
@@ -130,7 +133,7 @@ test("a call is refused when its worst case would pass the cap, even if its real
 
 test("the count survives a restart, and a hold left open by a crash counts as spent", () => {
   const file = tmpFile();
-  const a = new Ledger({ file, capMicro: 5_000_000 });
+  const a = new Ledger({ file, create: true, capMicro: 5_000_000 });
   a.settle(a.reserve(2_000_000), 2_000_000);
   a.reserve(1_500_000);                                   // the server "dies" with this call in flight
   const b = new Ledger({ file, capMicro: 5_000_000 });
@@ -161,7 +164,7 @@ test("a ledger file that cannot be trusted locks spending instead of starting fr
 test("a new month starts from zero; the old month's count is not carried", () => {
   let now = new Date("2026-12-31T23:59:00Z");
   const file = tmpFile();
-  const ledger = new Ledger({ file, capMicro: 5_000_000, now: () => now });
+  const ledger = new Ledger({ file, create: true, capMicro: 5_000_000, now: () => now });
   ledger.settle(ledger.reserve(5_000_000), 5_000_000);
   assert.equal(ledger.reserve(1), null);
   now = new Date("2027-01-01T00:00:30Z");
@@ -242,13 +245,21 @@ test("every beat builds a prompt, in every voice", () => {
 });
 
 test("answers are cut to short lines and a made-up number is dropped", () => {
-  const facts = { who: "Ann", target: "Bo2", dmg: 4, hands: [] };
-  assert.deepEqual(cleanLines("One.\n\nTwo.\nThree.", facts), ["One.", "Two."]);
+  const facts = { who: "Ann", target: "Bo", dmg: 4, hands: [] };
+  assert.deepEqual(cleanLines("Dust.\n\nBone.\nAsh.", facts), ["Dust.", "Bone."]);
   assert.equal(cleanLines("x".repeat(300), facts)[0].length, MAX_CHARS);
-  assert.deepEqual(cleanLines("Ann hits Bo2 for 4.\nBo2 loses 12 teeth and 30 gold.", facts), ["Ann hits Bo2 for 4."]);
+  assert.deepEqual(cleanLines("Ann hits Bo for 4.\nBo loses 12 teeth and 30 gold.", facts), ["Ann hits Bo for 4."]);
   assert.deepEqual(cleanLines("You find 3 potions.", { ...facts, dmg: 0 }), []);
   assert.deepEqual(cleanLines("It\u0007 reels\t back.", facts), ["It reels back."]);
   assert.deepEqual(cleanLines("", facts), []);
+});
+
+test("a hero's digits never reach the AI, so it can't be asked to write one", () => {
+  const p = (who, target) => buildPrompt(readRequest({ ...BEAT, ctx: { who, target, dmg: 4 } })).user;
+  assert.match(p("Bo2", "x14"), /^Bo hit x for 4 damage/);
+  assert.match(p("takes 14", "Skeleton"), /^takes hit Skeleton for 4/);
+  assert.match(p("12", "５"), /^Someone hit it for 4/);
+  assert.match(p("José", "Аня"), /^José hit Аня for 4/);
 });
 
 test("a provider answer with nothing usable is an error, not an empty success", async () => {
@@ -406,6 +417,18 @@ test("made-up things: a line naming a creature or loot that isn't in the room is
   assert.deepEqual(cleanLines("A key hangs on the wall.", facts), []);
   assert.deepEqual(cleanLines("Ann raises her shield.\nThe torch gutters.", facts), ["Ann raises her shield.", "The torch gutters."], "a hero's own gear is fine");
   assert.deepEqual(cleanLines("Rattling bones.", facts), ["Rattling bones."], "whole words only: rattling is not rat");
-  // A hero named like a monster is still that hero.
-  assert.deepEqual(cleanLines("Wolf hits the Skeleton.", { ...facts, who: "Wolf" }), ["Wolf hits the Skeleton."]);
+  // Vig's review of c9634a9: a name excuses its own digits, never a word. A hero called Wolf gets the
+  // built-in line instead, because "Wolf" in a line can't be told from a wolf in the room.
+  assert.deepEqual(cleanLines("Wolf hits the Skeleton.", { ...facts, who: "Wolf" }), []);
+});
+
+test("names: the shared cases (server/line_cases.json; the phone runs the same ones)", () => {
+  const { cases } = JSON.parse(fs.readFileSync(new URL("./line_cases.json", import.meta.url), "utf8"));
+  assert.ok(cases.length >= 14);
+  const wrong = [];
+  for (const c of cases) {
+    const got = cleanLines(c.text.join("\n"), { who: c.who, target: c.target, dmg: c.dmg, hands: [] }, 2, c.tone);
+    if (JSON.stringify(got) !== JSON.stringify(c.keep)) wrong.push(`${c.why}: got ${JSON.stringify(got)}`);
+  }
+  assert.deepEqual(wrong, []);
 });
