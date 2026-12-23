@@ -1670,76 +1670,163 @@ func test_rnd_a_phone_gone_before_choosing_hands_gets_empty_hands() -> void:
 
 # ---------------------------------------------------------------- the browser's save (Vig's play test, Dec 23)
 
-## Stands in for the browser's own store (save_game.gd BOX_JS): keeps what it is given.
+## Stands in for the browser's own store (save_game.gd BOX_JS): keeps what it is given, or loses it
+## while saying it took it, as an aborted transaction does.
 class FakeBox:
 	extends RefCounted
 	var kept := {}
+	var aborts := false
 	func how() -> String:
 		return "ready"
 	func text(name: String) -> String:
 		return str(kept.get(name, ""))
+	func seq(name: String) -> int:
+		var d: Variant = JSON.parse_string(text(name)) if text(name).begins_with("{\"") else null
+		return int(d.get("_seq", 0)) if d is Dictionary else 0
 	func put(name: String, t: String) -> bool:
-		kept[name] = t
+		if not aborts:
+			kept[name] = t
 		return true
 
 
-func _browser_save(box: RefCounted) -> Node:
+const BROWSER_RUN := "test_browser_run.json"
+
+
+## A page opened on what the browser has: its store `box`, and the file its slower copy left ("" = none).
+func _browser_page(box: RefCounted, file: String) -> Node:
 	var save: Node = load("res://scripts/save_game.gd").new()
-	save.path = "user://test_browser_run.json"
+	save.path = "user://" + BROWSER_RUN
 	save.profile_path = "user://test_browser_profile.json"
 	save._box = box
+	if FileAccess.file_exists(save.path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save.path))
+	if file != "":
+		save._put_file(save.path, file)
+	save.settle()
 	return save
+
+
+func _browser_file() -> String:
+	return FileAccess.get_file_as_string("user://" + BROWSER_RUN)
 
 
 func test_rnd_a_browser_save_survives_losing_its_file() -> void:
 	var box := FakeBox.new()
-	var save: Node = _browser_save(box)
-	save.clear()
-	box.kept.clear()
+	var save: Node = _browser_page(box, "")
 	save.write({"rev": 1})
-	var old_file := FileAccess.get_file_as_string(save.path)
-	OS.delay_msec(5)
+	var old_file := _browser_file()
 	save.write({"rev": 2})
-	check("\"rev\":2" in box.text("test_browser_run.json"), "every save goes to the browser's own store in the same call")
-	# The browser was killed before it copied the second file: only the first one is there.
-	save._put_file(save.path, old_file)
-	check(int(save.read().rev) == 1, "(the older file is back)")
-	save.settle()
-	check(int(save.read().rev) == 2, "the newer save wins at start-up")
+	check("\"rev\":2" in box.text(BROWSER_RUN), "every save goes to the browser's own store in the same call")
 	save.free()
-	save = _browser_save(box)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(save.path))
-	save.settle()
+	save = _browser_page(box, old_file)                            # killed before the browser copied the second file
+	check(int(save.read().get("rev", 0)) == 2, "the newer save wins at start-up")
+	save.free()
+	save = _browser_page(box, "")
 	check(int(save.read().get("rev", 0)) == 2, "also when no file was copied at all")
+	save.clear()
+	save.free()
+
+
+func test_rnd_a_browser_save_doesnt_trust_the_clock() -> void:
+	var box := FakeBox.new()
+	var save: Node = _browser_page(box, "")
+	save.write({"rev": 1})
+	var d: Dictionary = JSON.parse_string(_browser_file())
+	save.write({"rev": 2})
+	var now := float(JSON.parse_string(_browser_file())._saved_at)
+	save.free()
+	for clock in [["set back an hour after the first save", now + 3600.0], ["standing still", now]]:
+		d["_saved_at"] = clock[1]
+		save = _browser_page(box, JSON.stringify(d))
+		check(int(save.read().get("rev", 0)) == 2, "the later save wins with the clock " + str(clock[0]))
+		save.free()
+	# The other way round: the store lost the second save, and its first one looks an hour newer.
+	save = _browser_page(FakeBox.new(), "")
+	save.write({"rev": 1})
+	var old := FakeBox.new()
+	d = JSON.parse_string(_browser_file())
+	d["_saved_at"] = now + 3600.0
+	old.kept[BROWSER_RUN] = JSON.stringify(d)
+	save.write({"rev": 2})
+	var file := _browser_file()
+	save.free()
+	save = _browser_page(old, file)
+	check(int(save.read().get("rev", 0)) == 2 and "\"rev\":2" in old.text(BROWSER_RUN), "the later file wins too, and the store catches up")
+	save.write({"rev": 3})
+	check(int(JSON.parse_string(_browser_file())._seq) == 3, "and counting goes on from there")
 	save.clear()
 	save.free()
 
 
 func test_rnd_a_cleared_browser_save_stays_cleared() -> void:
 	var box := FakeBox.new()
-	var save: Node = _browser_save(box)
+	var save: Node = _browser_page(box, "")
 	save.write({"rev": 7})
-	var old_file := FileAccess.get_file_as_string(save.path)
-	OS.delay_msec(5)
+	var old_file := _browser_file()
 	save.clear()
-	save._put_file(save.path, old_file)                            # killed before the browser dropped the file
-	save.settle()
-	check(not save.exists(), "a finished run doesn't come back")
-	OS.delay_msec(5)
+	check(not save.exists() and save.read().is_empty(), "cleared at once")
+	var note := _browser_file()
+	save.free()
+	save = _browser_page(box, old_file)                            # killed before the file's note was copied
+	check(not save.exists() and save.read().is_empty(), "a finished run doesn't come back from the file")
+	save.free()
+	var lost := FakeBox.new()                                      # the store never took the clear: it still has the run
+	lost.kept[BROWSER_RUN] = old_file
+	save = _browser_page(lost, note)
+	check(not save.exists() and save.read().is_empty(), "nor from the store, when the browser aborted the clear there")
+	check("_cleared" in lost.text(BROWSER_RUN), "and the store is told again")
 	save.write({"rev": 8})
-	save.settle()
-	check(int(save.read().get("rev", 0)) == 8, "and the next run is saved as usual")
+	var next := _browser_file()
+	save.free()
+	save = _browser_page(lost, note)
+	check(int(save.read().get("rev", 0)) == 8, "the next run is newer than the note")
+	save.free()
+	save = _browser_page(box, next)
+	check(int(save.read().get("rev", 0)) == 8, "in both copies")
 	save.clear()
 	save.free()
 
 
-func test_rnd_a_bad_or_older_browser_copy_changes_nothing() -> void:
+func test_rnd_a_browser_that_takes_no_save_still_has_the_file() -> void:
 	var box := FakeBox.new()
-	var save: Node = _browser_save(box)
-	save.write({"rev": 3})
-	for bad in ["", "{", "[1]", JSON.stringify({"rev": 1, "_saved_at": 5.0}), JSON.stringify({"_cleared": true, "_saved_at": 5.0})]:
-		box.kept["test_browser_run.json"] = bad
-		save.settle()
-		check(int(save.read().get("rev", 0)) == 3, "the file stands against: " + bad)
+	var save: Node = _browser_page(box, "")
+	save.write({"rev": 1})
+	box.aborts = true
+	save.write({"rev": 2})
+	var file := _browser_file()
+	save.free()
+	save = _browser_page(box, file)
+	check(int(save.read().get("rev", 0)) == 2, "the save the store lost is read from the file")
 	save.clear()
+	file = _browser_file()
+	save.free()
+	save = _browser_page(box, file)
+	check(not save.exists(), "and so is the clear")
+	save.free()
+
+
+func test_rnd_a_bad_browser_copy_changes_nothing() -> void:
+	var box := FakeBox.new()
+	var save: Node = _browser_page(box, "")
+	save.write({"rev": 3})
+	var file := _browser_file()
+	save.free()
+	for bad in ["", "{", "[1]", JSON.stringify({"rev": 1, "_saved_at": 9e9}), JSON.stringify({"_cleared": true})]:
+		box.kept[BROWSER_RUN] = bad
+		save = _browser_page(box, file)
+		check(int(save.read().get("rev", 0)) == 3, "the file stands against: " + bad)
+		save.free()
+	box.kept.clear()
+	save = _browser_page(box, "{ half a fi")
+	check(not save.exists() or save.read().is_empty(), "two bad copies are no save")
+	save.free()
+
+
+func test_rnd_the_apps_clear_still_removes_the_file() -> void:
+	var save: Node = load("res://scripts/save_game.gd").new()
+	save.path = "user://test_app_run.json"
+	save.write({"rev": 1})
+	check(save.exists() and int(save.read().rev) == 1, "saved")
+	save.clear()
+	check(not FileAccess.file_exists(save.path) and not save.exists(), "and gone")
 	save.free()
