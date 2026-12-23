@@ -1,17 +1,17 @@
 // The month's count must survive what really happens to a server: a kill, a restart, a second copy
 // started by mistake, a blank or lost path. Real processes, real files, the metered mock (pretend
 // dollars), no network beyond this machine. Vig's review of 7d5ea58, finding 1.
-import test, { afterEach } from "node:test";
+import test, { afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Ledger } from "./lib/ledger.mjs";
 
 const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "dm_server.mjs");
-const month = new Date().toISOString().slice(0, 7);
 const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), "dmrestart-"));
 const running = new Set();
 afterEach(() => { for (const p of running) p.kill("SIGKILL"); });      // a failed test leaves no server behind
@@ -196,11 +196,97 @@ test("a server whose lock was taken away stops spending", async () => {
   assert.equal(h.ok, false);
 });
 
-test("a ledger file with any field missing or odd locks spending", () => {
-  const good = { kind: "", seq: 1, month, spent: 1, held: 0, calls: 1, refused: 0 };
+test("another ledger of the same kind can't stand in for this one, however many writes it has", async () => {
+  // Vig's case (review of 1608e43): refused calls count as writes too, so a ledger with little spent can
+  // have a higher number than the one it replaces.
+  const DM_LEDGER = path.join(dir(), "ledger.json");
+  const other = path.join(dir(), "other.json");
+  const a = await boot({ DM_LEDGER, DM_LEDGER_NEW: "yes" });
+  assert.deepEqual([await a.ask(), await a.ask()], [200, 200]);          // $5 spent: nothing left
+  await a.kill();
+  const o = await boot({ DM_LEDGER: other, DM_LEDGER_NEW: "yes", DM_CAP_USD: "0" });
+  for (let i = 0; i < 12; i++) assert.equal(await o.ask(), 402);         // nothing spent, many writes
+  await o.kill();
+  assert.ok(JSON.parse(fs.readFileSync(other, "utf8")).seq > JSON.parse(fs.readFileSync(DM_LEDGER, "utf8")).seq);
+  fs.copyFileSync(other, DM_LEDGER);
+  const b = await boot({ DM_LEDGER });
+  assert.equal(b.up, true, b.err);
+  const code = await b.ask();
+  const h = await b.health();
+  await b.kill();
+  assert.equal(code, 402, "a stranger's ledger gave a second $5");
+  assert.equal(h.ok, false);
+});
+
+test("an edited balance locks, and a crash between the ledger and its mark does not", () => {
   const file = path.join(dir(), "ledger.json");
-  fs.writeFileSync(file + ".mark", "1");
-  const locked = (d) => { fs.writeFileSync(file, JSON.stringify(d)); return new Ledger({ file }).locked !== ""; };
+  const a = new Ledger({ file, create: true });
+  a.settle(a.reserve(3_000_000), 3_000_000);
+  const text = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, text.replace('"spent":3000000', '"spent":1000000'));
+  assert.notEqual(new Ledger({ file }).locked, "", "a smaller balance typed in by hand");
+  // A crash after the ledger was written and before its mark was: exactly one write ahead, naming the marked one.
+  fs.writeFileSync(file, text);
+  const mark = fs.readFileSync(file + ".mark", "utf8");
+  const b = new Ledger({ file });
+  assert.equal(b.locked, "");
+  b.reserve(500_000);                                                    // one write: the hold
+  const held = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file + ".mark", mark);
+  const c = new Ledger({ file });
+  assert.equal(c.locked, "");
+  assert.equal(c.spent, 3_500_000, "the hold is counted");
+  // Crash again at the same spot, during the write that opening it just made: still only one ahead.
+  const again = fs.readFileSync(file, "utf8");
+  const d2 = path.join(dir(), "ledger.json");
+  fs.writeFileSync(d2, held);
+  fs.writeFileSync(d2 + ".mark", mark);
+  const real = fs.renameSync;
+  const seen = [];
+  const spy = mock.method(fs, "renameSync", (from, to) => { real(from, to); seen.push([to.endsWith(".mark") ? "mark" : "ledger", JSON.parse(fs.readFileSync(to, "utf8")).seq]); });
+  assert.equal(new Ledger({ file: d2 }).locked, "");
+  spy.mock.restore();
+  assert.deepEqual(seen.map((x) => x[0]), ["mark", "ledger", "mark"], "the mark catches up before the next count is written");
+  assert.equal(fs.readFileSync(d2, "utf8"), again, "same count as the first time");
+  // Two writes ahead of the mark can't come from a crash.
+  c.reserve(100_000);
+  c.reserve(100_000);
+  fs.writeFileSync(file + ".mark", mark);
+  assert.notEqual(new Ledger({ file }).locked, "");
+});
+
+test("opening a ledger that vanished a moment ago locks; making one never writes over anything", () => {
+  const file = path.join(dir(), "ledger.json");
+  const a = new Ledger({ file, create: true });
+  a.settle(a.reserve(4_000_000), 4_000_000);
+  // The server looked and saw the file; now it is gone (Vig's race, review of 1608e43).
+  for (const gone of [[file], [file, file + ".mark"]]) {
+    for (const f of gone) fs.rmSync(f, { force: true });
+    const b = new Ledger({ file });
+    assert.notEqual(b.locked, "", "opened from zero");
+    assert.equal(b.reserve(1), null);
+    assert.equal(fs.existsSync(file), false, "opening wrote a new ledger");
+  }
+  fs.writeFileSync(file, "somebody's count");
+  assert.notEqual(new Ledger({ file, create: true }).locked, "");
+  assert.equal(fs.readFileSync(file, "utf8"), "somebody's count");
+  fs.rmSync(file);
+  fs.writeFileSync(file + ".mark", "somebody's mark");
+  assert.notEqual(new Ledger({ file, create: true }).locked, "");
+  assert.equal(fs.existsSync(file), false);
+});
+
+test("a ledger file with any field missing or odd locks spending", () => {
+  const file = path.join(dir(), "ledger.json");
+  new Ledger({ file, create: true });
+  const good = JSON.parse(fs.readFileSync(file, "utf8"));
+  // Each try gets a mark that fits it, so what locks is the field and not the fingerprint.
+  const locked = (d) => {
+    const text = JSON.stringify(d);
+    fs.writeFileSync(file, text);
+    fs.writeFileSync(file + ".mark", JSON.stringify({ id: d.id, seq: d.seq, last: createHash("sha256").update(text).digest("hex") }));
+    return new Ledger({ file }).locked !== "";
+  };
   assert.equal(locked(good), false);
   for (const k of Object.keys(good)) {
     const { [k]: _, ...rest } = good;

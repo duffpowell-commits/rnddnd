@@ -133,7 +133,7 @@ test("a call is refused when its worst case would pass the cap, even if its real
 
 test("the count survives a restart, and a hold left open by a crash counts as spent", () => {
   const file = tmpFile();
-  const a = new Ledger({ file, capMicro: 5_000_000 });
+  const a = new Ledger({ file, create: true, capMicro: 5_000_000 });
   a.settle(a.reserve(2_000_000), 2_000_000);
   a.reserve(1_500_000);                                   // the server "dies" with this call in flight
   const b = new Ledger({ file, capMicro: 5_000_000 });
@@ -164,7 +164,7 @@ test("a ledger file that cannot be trusted locks spending instead of starting fr
 test("a new month starts from zero; the old month's count is not carried", () => {
   let now = new Date("2026-12-31T23:59:00Z");
   const file = tmpFile();
-  const ledger = new Ledger({ file, capMicro: 5_000_000, now: () => now });
+  const ledger = new Ledger({ file, create: true, capMicro: 5_000_000, now: () => now });
   ledger.settle(ledger.reserve(5_000_000), 5_000_000);
   assert.equal(ledger.reserve(1), null);
   now = new Date("2027-01-01T00:00:30Z");
@@ -245,13 +245,21 @@ test("every beat builds a prompt, in every voice", () => {
 });
 
 test("answers are cut to short lines and a made-up number is dropped", () => {
-  const facts = { who: "Ann", target: "Bo2", dmg: 4, hands: [] };
-  assert.deepEqual(cleanLines("One.\n\nTwo.\nThree.", facts), ["One.", "Two."]);
+  const facts = { who: "Ann", target: "Bo", dmg: 4, hands: [] };
+  assert.deepEqual(cleanLines("Dust.\n\nBone.\nAsh.", facts), ["Dust.", "Bone."]);
   assert.equal(cleanLines("x".repeat(300), facts)[0].length, MAX_CHARS);
-  assert.deepEqual(cleanLines("Ann hits Bo2 for 4.\nBo2 loses 12 teeth and 30 gold.", facts), ["Ann hits Bo2 for 4."]);
+  assert.deepEqual(cleanLines("Ann hits Bo for 4.\nBo loses 12 teeth and 30 gold.", facts), ["Ann hits Bo for 4."]);
   assert.deepEqual(cleanLines("You find 3 potions.", { ...facts, dmg: 0 }), []);
   assert.deepEqual(cleanLines("It\u0007 reels\t back.", facts), ["It reels back."]);
   assert.deepEqual(cleanLines("", facts), []);
+});
+
+test("a hero's digits never reach the AI, so it can't be asked to write one", () => {
+  const p = (who, target) => buildPrompt(readRequest({ ...BEAT, ctx: { who, target, dmg: 4 } })).user;
+  assert.match(p("Bo2", "x14"), /^Bo hit x for 4 damage/);
+  assert.match(p("takes 14", "Skeleton"), /^takes hit Skeleton for 4/);
+  assert.match(p("12", "５"), /^Someone hit it for 4/);
+  assert.match(p("José", "Аня"), /^José hit Аня for 4/);
 });
 
 test("a provider answer with nothing usable is an error, not an empty success", async () => {

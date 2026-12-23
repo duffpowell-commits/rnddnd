@@ -11,7 +11,7 @@ const SPEND = { DM_PROVIDER: "claude", DM_SPEND_OK: "duff-approved-spend", DM_AP
 const BEAT = { table: "abc123", beat: "pc_hit", persona: "torch", ctx: { who: "Mara", target: "Skeleton", dmg: 4 } };
 const OK = {
   stop_reason: "end_turn",
-  content: [{ type: "thinking", thinking: "" }, { type: "text", text: "Bone splinters under Mara's blade.\nFour cuts deep. The Skeleton reels." }],
+  content: [{ type: "thinking", thinking: "" }, { type: "text", text: "Bone splinters under Mara's blade.\nThe edge cuts deep. The Skeleton reels." }],
   usage: { input_tokens: 300, output_tokens: 40, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
 };
 function fake(reply) {
@@ -32,7 +32,7 @@ test("claude: sends the model's settings and reads back the lines and the real t
     assert.deepEqual(sent.messages, [{ role: "user", content: "U" }]);
     assert.equal(sent.system, "S");
     assert.deepEqual(sent.output_config, { effort: "low" });
-    assert.equal(r.text, "Bone splinters under Mara's blade.\nFour cuts deep. The Skeleton reels.");
+    assert.equal(r.text, "Bone splinters under Mara's blade.\nThe edge cuts deep. The Skeleton reels.");
     assert.equal(r.input_tokens, 300);
     assert.equal(r.output_tokens, 40);
   }

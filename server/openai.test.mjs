@@ -9,7 +9,7 @@ import { createCore, Limiter } from "./dm_server.mjs";
 const SPEND = { DM_PROVIDER: "openai", DM_SPEND_OK: "duff-approved-spend", DM_API_KEY: "sk-test" };
 const BEAT = { table: "abc123", beat: "pc_hit", persona: "torch", ctx: { who: "Mara", target: "Skeleton", dmg: 4 } };
 const OK = {
-  choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Bone splinters under Mara's blade.\nFour cuts deep. The Skeleton reels.", refusal: null } }],
+  choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Bone splinters under Mara's blade.\nThe edge cuts deep. The Skeleton reels.", refusal: null } }],
   usage: { prompt_tokens: 300, completion_tokens: 40, prompt_tokens_details: { cached_tokens: 0 }, completion_tokens_details: { reasoning_tokens: 0 } },
 };
 function fakeFetch(body, status = 200) {

@@ -23,8 +23,11 @@
 // One server per ledger file, enforced: claimLedger() takes `<file>.lock` before the file is read, and
 // a second server on the same file refuses to start. Two servers on two FILES would each allow the
 // full cap: nothing here can see that, so give them one path.
-// Each write also bumps a number kept beside the ledger in `<file>.mark`: an older copy put back later
-// is behind the mark, and locks. (Putting BOTH old files back can't be told from the truth.)
+// Every write names the one before it (`prev`, a fingerprint of the whole text), and `<file>.mark` keeps
+// the fingerprint of the last one. So only the very ledger that was written last here opens again: an
+// older copy, another ledger or an edited one locks. (Putting BOTH old files back together can't be
+// told from the truth.)
+// Making a ledger and opening one are two different steps. Opening never starts from zero.
 // Free, pretend and real money never share a file: each ledger remembers its `kind`.
 // A missing file is not a fresh start. Only DM_LEDGER_NEW=yes makes a new ledger, and only where
 // there is none (dm_server.mjs start).
@@ -34,7 +37,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 export const HARD_CAP_MICRO = 5_000_000;
 export const PROMO_CAP_MICRO = 70_000_000;
@@ -63,6 +66,11 @@ export function capFor(requestedUsd) {
 /** What a provider's calls are made of. A ledger of one kind is never read as another. */
 export function kindOf(providerName) {
   return { mock: "free", "mock-metered": "pretend" }[providerName] ?? "paid";
+}
+
+/** What a ledger's text boils down to: any change at all gives another one. */
+function fingerprint(text) {
+  return createHash("sha256").update(text).digest("hex");
 }
 
 /** One path per file, however it was written (relative, through a link). */
@@ -166,11 +174,12 @@ export class Ledger {
    *        keeps the count somewhere other than a file (a Durable Object); wins over `file`
    * @param {number} o.capMicro   already clamped by capFor()
    * @param {string} [o.provider] who is being paid (DM_PROVIDER); left out = no promo, $5 at most
+   * @param {boolean} [o.create]  make the file (refused if it or its mark exists); otherwise it must be there
    * @param {string} [o.kind]     free, pretend or paid (kindOf); a file of another kind locks
    * @param {() => Date} [o.now]
    * @param {() => boolean} [o.mine]  still the only server on this file? (claimLedger); asked before every write
    */
-  constructor({ file = null, store = null, capMicro = HARD_CAP_MICRO, provider = "", kind = "", now = () => new Date(), mine = () => true } = {}) {
+  constructor({ file = null, store = null, capMicro = HARD_CAP_MICRO, provider = "", create = false, kind = "", now = () => new Date(), mine = () => true } = {}) {
     this.file = file;
     this.store = store;
     this.requestedMicro = Math.max(0, Math.floor(capMicro));      // held under ceilingAt(now, provider) on every read
@@ -178,7 +187,9 @@ export class Ledger {
     this.now = now;
     this.mine = mine;
     this.kind = kind;
-    this.seq = 0;                       // counts every write; the mark beside the file holds the last one
+    this.id = randomUUID();             // this ledger's own name for life; the mark carries it too
+    this.seq = 0;                       // counts every write
+    this.prev = "";                     // fingerprint of the last text written
     this.locked = "";
     this.month = monthKey(now());
     this.spent = 0;
@@ -186,13 +197,23 @@ export class Ledger {
     this.refused = 0;
     this.holds = new Map(); // ticket id -> micro
     this._next = 1;
-    this._load();
+    if (create) this._create(); else this._load();
+  }
+
+  /** The first write. Never over anything: a ledger or a mark that is already here is somebody's count. */
+  _create() {
+    if (!this.file) return;
+    if (fs.existsSync(this.file) || fs.existsSync(this.file + ".mark")) {
+      this.locked = "a ledger or its mark is already here";
+      return;
+    }
+    this._save();
   }
 
   _read() {
     if (this.store) return this.store.read();
-    if (!this.file || !fs.existsSync(this.file)) return undefined;
-    return fs.readFileSync(this.file, "utf8");
+    if (!this.file) return undefined;
+    return fs.readFileSync(this.file, "utf8");              // missing = locked, whoever looked before
   }
 
   _load() {
@@ -200,18 +221,20 @@ export class Ledger {
     try {
       text = this._read();
     } catch (e) {
-      this.locked = "ledger store unreadable: " + e.message;
+      this.locked = "ledger cannot be read: " + e.message;
       return;
     }
     if (text === undefined || text === null) return;
     try {
       const d = JSON.parse(text);
       const ok = typeof d.month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(d.month) &&
-        typeof d.kind === "string" && ["seq", "spent", "held", "calls", "refused"].every((k) => Number.isSafeInteger(d[k]) && d[k] >= 0);
+        [d.kind, d.id, d.prev].every((v) => typeof v === "string") && ["seq", "spent", "held", "calls", "refused"].every((k) => Number.isSafeInteger(d[k]) && d[k] >= 0);
       if (!ok) throw new Error("ledger fields are not what this server writes");
       if (d.kind !== this.kind) throw new Error(`it counts ${d.kind || "unnamed"} money, not ${this.kind || "unnamed"}`);
-      if (!this.store && d.seq < this._mark()) throw new Error("it is older than the last count written here");
+      if (!this.store) this._matches(text, d);
+      this.id = d.id;
       this.seq = d.seq;
+      this.prev = fingerprint(text);
       this.month = d.month;
       // Holds left open by a crash may have been billed: count them.
       this.spent = d.spent + d.held;
@@ -228,11 +251,15 @@ export class Ledger {
     return Math.min(this.requestedMicro, ceilingAt(this.now(), this.provider));
   }
 
-  /** The last write this ledger's neighbour remembers. A ledger without its mark can't be trusted either. */
-  _mark() {
-    const text = fs.readFileSync(this.file + ".mark", "utf8").trim();
-    if (!/^\d+$/.test(text)) throw new Error("its mark cannot be read");
-    return Number(text);
+  /** Is `text` the very last thing written here? Or the one write after it, when a crash came between
+   *  the ledger and its mark: then it must name the marked one as its `prev`. Throws otherwise. */
+  _matches(text, d) {
+    const m = JSON.parse(fs.readFileSync(this.file + ".mark", "utf8"));
+    const last = m.id === d.id && m.seq === d.seq && m.last === fingerprint(text);
+    const next = m.id === d.id && m.seq + 1 === d.seq && m.last === d.prev;
+    if (!last && !next) throw new Error("it is not the ledger that was written here last");
+    // Catch the mark up before anything else is written, so a second crash is still only one ahead.
+    if (next) putFile(this.file + ".mark", JSON.stringify({ id: d.id, seq: d.seq, last: fingerprint(text) }));
   }
 
   _held() {
@@ -249,16 +276,18 @@ export class Ledger {
     }
     try {
       this.seq += 1;
-      const text = JSON.stringify({ kind: this.kind, seq: this.seq, month: this.month, spent: this.spent, held: this._held(), calls: this.calls, refused: this.refused });
+      const text = JSON.stringify({ id: this.id, kind: this.kind, seq: this.seq, prev: this.prev, month: this.month, spent: this.spent, held: this._held(), calls: this.calls, refused: this.refused });
       if (this.store) {
         this.store.write(text);
+        this.prev = fingerprint(text);
         return true;
       }
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      // The count first, then its mark: a crash between the two leaves a ledger AHEAD of its mark, which
-      // is fine. Both are on the disk before the call they pay for.
+      // The count first, then its mark: a crash between the two leaves a ledger ONE ahead of its mark,
+      // naming it, and that opens (_matches). Both are on the disk before the call they pay for.
       putFile(this.file, text);
-      putFile(this.file + ".mark", String(this.seq));
+      this.prev = fingerprint(text);
+      putFile(this.file + ".mark", JSON.stringify({ id: this.id, seq: this.seq, last: this.prev }));
       return true;
     } catch (e) {
       this.locked = "ledger cannot be written: " + e.message;
@@ -306,11 +335,6 @@ export class Ledger {
     this.spent += cost;
     this.calls += 1;
     this._save();
-  }
-
-  /** Put a brand-new ledger on the disk before anything is spent. Returns false when it can't. */
-  create() {
-    return this._save();
   }
 
   status() {
