@@ -6,7 +6,7 @@
 // the deploy workflow copies from GitHub: DM_API_KEY (Duff's Claude key), DM_TABLE_PASS (optional).
 import { DurableObject } from "cloudflare:workers";
 import { createCore, handleFetch, CORS } from "./dm_server.mjs";
-import { Ledger, capFor } from "./lib/ledger.mjs";
+import { Ledger, capFor, kindOf } from "./lib/ledger.mjs";
 import { load } from "./lib/providers.mjs";
 import { Room, TableCounter, LIMITS, word, socketParams, codeFromPath } from "./lib/relay.mjs";
 
@@ -16,7 +16,7 @@ export class DmLedger extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     const kv = ctx.storage.kv;                       // synchronous storage on a SQLite-backed object
-    const ledger = new Ledger({ store: { read: () => kv.get("ledger"), write: (t) => kv.put("ledger", t) }, capMicro: capFor(env.DM_CAP_USD) });
+    const ledger = new Ledger({ store: { read: () => kv.get("ledger"), write: (t) => kv.put("ledger", t) }, capMicro: capFor(env.DM_CAP_USD), provider: env.DM_PROVIDER, kind: kindOf(env.DM_PROVIDER ?? "mock") });
     try {
       this.core = createCore({ provider: load(env), ledger, tablePass: String(env.DM_TABLE_PASS ?? ""), log });
     } catch (e) {
@@ -71,14 +71,15 @@ export class TableRoom extends DurableObject {
       return json(ok ? 200 : 409, { ok });
     }
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return json(426, { error: "websocket only" });
-    if (!this.room.live()) return json(404, { error: "no such table" });
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
     const res = this.room.attach(server, socketParams(request.url));
     if (!res.ok) {
       server.close(res.code, res.why);
     } else {
-      server.addEventListener("message", (e) => this.room.message(server, typeof e.data === "string" ? e.data : ""));
+      server.addEventListener("message", (e) => {
+        if (this.room.message(server, typeof e.data === "string" ? e.data : "")) this._wake();
+      });
       server.addEventListener("close", () => { this.room.detach(server); this._wake(); });
       server.addEventListener("error", () => { this.room.detach(server); this._wake(); });
       this._wake();

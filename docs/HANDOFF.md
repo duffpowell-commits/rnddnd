@@ -47,6 +47,37 @@ scope contract (Google Doc "rnddnd — Slice 2 Scope Contract", locked 10:36 AM 
   the room under PAUSE and the title, scrolls to START when the card is taller; lobby buttons wrap;
   join-code labels shrink instead of splitting a word. Autoplay LOBBY FIT fills the table (4 players +
   TV, 3 codes) and checks NORMAL/HUGE/SMALL/LARGE text for top-bar overlap, sides, split words and START.
+- Dec 22, PR #4 review fixes: (1) a FROZEN host phone (line open, nothing said) is replaced like a dead
+  one: the host beats every 3 s to its room (`rnd_relay.gd`) and to Wi-Fi phones (`rnd_host.gd`), the room
+  calls it away after 8 s (`relay.mjs` `quiet`) and hands over 20 s after its last word, hanging up on it
+  with 4003 (Wi-Fi phones time the silence themselves from the moment their line opens, `rnd_guest.gd`
+  `direct`); if it speaks in time it keeps the table (`host_awake`). A phone that is only in the
+  background counts as silent too. (2) The invite switch lives on the table (`rnd_table.gd` `invites`) and in its
+  checkpoint, so a closed table stays closed on the next host; a NEW
+  table opens with invites on. (3) One question for both doors: `rnd_table.gd` `seat_by_key` (key AND
+  role); `rnd_relay.gd` `admits` asks it. Also: the lobby redraws when a phone goes away or comes back
+  (`game.gd` `_on_view`), and the Node server survives a phone vanishing mid-refusal. Autoplay: FROZEN HOST,
+  LOBBY PRESENCE, CLOSED TABLE HANDOFF, SLEEPING TABLE, TABLE WAKES; LOBBY FIT really scrolls to START; `RESOLUTION=540x1170`.
+- Dec 22, second review: a table nobody played for 30 minutes falls ASLEEP (close code 4002): seats stop
+  knocking and say so, no phone may take it over, and only its own host opens it again, by a move at its
+  table (`rnd_table.gd` `acted` -> `rnd_relay.gd` `play_on`). The bot's second server sleeps after 5 s
+  (`RELAY_IDLE_S`). Third review: (1) an app phone keeps its takeover key on the device (`rnd_client.gd`
+  `_keep_heir`, `rnd_net.gd` `heir_card`), so a player who joins again by the code can take over a
+  table whose host is gone; (2) the room puts a table to sleep only on a word heard from the host
+  AFTER the quiet time, and a host that just went away gets replaced first; (3) a host line that only
+  redials, or CONTINUE after closing the app, wakes nothing: the host gets a WAKE THE TABLE sheet
+  (`game.gd` `_sleep_sheet`), and that or a move dials with `wake=1`. Autoplay: FROZEN AT THE IDLE
+  CLOSE, JOIN AGAIN NO HOST, HOST WAKES IT. Fourth review: the kept takeover key belongs to one seat
+  (same table code, role and seat key; a Wi-Fi seat's key is kept under the code too), and a phone
+  hosts a checkpoint only if its own seat is in it (`rnd_net.gd` `table_for`). A finished table (4001)
+  and a code with no table (4004, sent on an opened socket) stop the knocking like a sleeping one does
+  (`rnd_guest.gd` `FINAL`). The end of a session reaches far phones as `{"t":"over"}` behind the last
+  view, and the phone hangs up itself: a close right behind that view swallowed it, so they never saw
+  the ending. Fifth and sixth review: a phone may ask for the table only with a proof
+  that its seat is in the last checkpoint (`rnd_table.gd` `host_proofs`, `relay.mjs` `_hasSeat`); the room
+  asks the picked one if it is still there (`offer` -> `take`, 5 s) before the old host loses its key,
+  and shows the checkpoint only then; and a new seat is saved before it is welcomed (`rnd_table.gd` `sat`). Autoplay NO SEAT NO
+  TAKEOVER. Autoplay: WRONG CODE, FINISHED TABLE. The local save still skips the lobby, so a host app restarted in the lobby starts over.
 - Not done / not checked: real phones; deploy (and then `rnddnd/dm_server_url` in project.godot,
   which also turns on the live DM); an Android link that opens the app (the link opens the browser
   build; app users type the code); rooms don't hibernate yet; a modified client could claim to be
