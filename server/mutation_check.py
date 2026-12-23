@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Proves the robot-DM server tests bite: breaks one guard at a time, runs `node --test`, expects
 red, then puts the file back. Same idea as tools/mutation_check.py, for server/.
-Usage: python3 server/mutation_check.py   (needs node 20+; about 30 s)
+Usage: python3 server/mutation_check.py   (needs node 20+; about 3 minutes, three copies at a time)
 Last line: SERVER MUTATIONS ALL CAUGHT (N)  or  SERVER MUTATIONS NOT CAUGHT: k.
-Never run it with unsaved edits: it rewrites each file and restores it from memory."""
-import os, re, signal, subprocess, sys
+It breaks copies in a temp folder, never the files here."""
+import concurrent.futures, os, queue, re, shutil, signal, subprocess, sys, tempfile
 R = os.path.dirname(os.path.abspath(__file__))
 L, P, V, S, W = "lib/ledger.mjs", "lib/prompt.mjs", "lib/providers.mjs", "dm_server.mjs", "worker.mjs"
 RL = "lib/relay.mjs"
@@ -147,13 +147,19 @@ MUTS = [
  # Vig's review of c5c9544 (Dec 22): numbers in other scripts
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]
-def run():
+TESTS = ['dm_server.test.mjs', 'ledger_restart.test.mjs', 'claude.test.mjs', 'openai.test.mjs', 'relay.test.mjs', 'cap_provider.test.mjs']
+WORKERS = 3                 # each in its own copy; CI has 4 cores and stops this job after 10 minutes
+
+
+def run(d):
+    """The tests in folder d: the names that failed, or a line saying why there is no result."""
+    # TAP on every node version: newer ones default to another report this parser cannot read.
+    # Its own process group: node runs each test file in a child, and a hung child left behind
+    # would keep a whole core busy for the rest of the run. (An honest run takes about 3 s.)
+    p = subprocess.Popen(["node", "--test", "--test-reporter=tap", *[os.path.join(d, t) for t in TESTS]],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True)
     try:
-        # TAP on every node version: newer ones default to another report this parser cannot read.
-        # Its own process group: node runs each test file in a child, and a hung child left behind
-        # would keep a whole core busy for the rest of the run.
-        p = subprocess.Popen(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "ledger_restart.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs"), os.path.join(R, "relay.test.mjs"), os.path.join(R, "cap_provider.test.mjs")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True)
-        out = p.communicate(timeout=120)[0]
+        out = p.communicate(timeout=30)[0]
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL)
         p.communicate()
@@ -161,20 +167,43 @@ def run():
     fails = [l[len("not ok "):].strip() for l in out.splitlines() if l.startswith("not ok ")]
     if not re.search(r"^# pass \d+", out, re.M) and not fails: fails = ["(no result line)"]
     return fails
-base = run()
-print("baseline:", "GREEN" if not base else base)
-bad = 0 if not base else 1
-for name, f, old, new in MUTS:
-    p = os.path.join(R, f); src = open(p).read()
-    if src.count(old) != 1:
-        print("SKIP (pattern count %d): %s" % (src.count(old), name)); bad += 1; continue
-    open(p, "w").write(src.replace(old, new))
+
+
+def check(m):
+    """Break one guard in a spare copy, run the tests, put it back. True when a test went red."""
+    name, f, old, new = m
+    d = spare.get()
     try:
-        fails = run()
+        p = os.path.join(d, f); src = open(p).read()
+        if src.count(old) != 1:
+            return False, "SKIP (pattern count %d): %s" % (src.count(old), name)
+        open(p, "w").write(src.replace(old, new))
+        try:
+            fails = run(d)
+        finally:
+            open(p, "w").write(src)
+        return bool(fails), ("RED  " if fails else "STILL GREEN  ") + name + " -> " + "; ".join(f[:60] for f in fails)
     finally:
-        open(p, "w").write(src)
-    print(("RED  " if fails else "STILL GREEN  ") + name + " -> " + "; ".join(f[:60] for f in fails))
-    if not fails: bad += 1
-print("after restore:", "GREEN" if not run() else "NOT GREEN")
+        spare.put(d)
+
+
+base = run(R)
+print("baseline:", "GREEN" if not base else base, flush=True)
+bad = 0 if not base else 1
+with tempfile.TemporaryDirectory() as tmp:
+    spare = queue.Queue()
+    for k in range(WORKERS):
+        d = os.path.join(tmp, str(k), "server")
+        shutil.copytree(R, d, symlinks=True, ignore=shutil.ignore_patterns("node_modules"))
+        if os.path.isdir(os.path.join(R, "node_modules")):
+            os.symlink(os.path.join(R, "node_modules"), os.path.join(d, "node_modules"))
+        spare.put(d)
+    with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
+        for caught, line in pool.map(check, MUTS):
+            print(line, flush=True)
+            bad += not caught
+    after = [run(os.path.join(tmp, str(k), "server")) for k in range(WORKERS)]
+print("after restore:", "GREEN" if not any(after) else after)
+bad += any(after)
 print("SERVER MUTATIONS", "ALL CAUGHT (%d)" % len(MUTS) if not bad else "NOT CAUGHT: %d" % bad)
 sys.exit(1 if bad else 0)
