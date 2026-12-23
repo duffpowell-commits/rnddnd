@@ -2248,6 +2248,7 @@ func _wide_checks(game: Node) -> void:
 	var looks := 0
 	var kinds := 0
 	var captions := 0
+	var put_off := 0
 	for shape in WIDE_SHAPES:
 		get_window().size = shape[1]
 		UI.cutout = shape[2]
@@ -2330,6 +2331,9 @@ func _wide_checks(game: Node) -> void:
 						if what != "settings" or sh != game.sheet_box.get_meta("sheet"):
 							sh.queue_free()
 					await _frames(2)
+				if what == "asleep":                                     # put off with NOT NOW, then the next word from the table: the sheet is forgotten
+					game._on_view()
+					put_off += int(typeof(game._sleep_box) == TYPE_NIL)     # a freed sheet still counts as an object, and == null hides that
 			game.resume()
 			await _frames(2)
 	st.set_value("text_size", was[0])
@@ -2342,6 +2346,7 @@ func _wide_checks(game: Node) -> void:
 	get_node("/root/Battery")._idle = 0.0                            # nobody touched the screen meanwhile
 	await _frames(8)
 	_check(bad.is_empty() and seen == 144, "WIDE FIT PASS (%d screens: 3 phone shapes, 4 text sizes, each in both hands, a camera hole at the end%s)" % [seen, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 6)) + " (%d in all)" % bad.size()])
+	_check(put_off == 24, "SLEEP PUT OFF PASS (the \"table fell asleep\" pop-up closed by hand is forgotten by the next view, %d of 24)" % put_off)
 	_check(hidden.is_empty() and looks == 48 * kinds and kinds == 15 and captions == 24, "WIDE VIEW PASS (%d looks: every weapon and everything in the other hand, above the fist, filled in on a 6-unit grid, and the whole ring of the tile ahead are on the screen and under no panel, with a caption, a roll and the longest lines showing too%s)" % [looks, "" if hidden.is_empty() else ": " + "; ".join(hidden.slice(0, 6)) + " (%d in all)" % hidden.size()])
 
 

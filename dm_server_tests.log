@@ -1,0 +1,562 @@
+TAP version 13
+# Subtest: the song is not a beat the server narrates (no new paid call)
+ok 1 - the song is not a beat the server narrates (no new paid call)
+  ---
+  duration_ms: 1.469071
+  type: 'test'
+  ...
+# Subtest: every prompt names the five heroes and says the song only helps the next attack
+ok 2 - every prompt names the five heroes and says the song only helps the next attack
+  ---
+  duration_ms: 2.103056
+  type: 'test'
+  ...
+# Subtest: claude: sends the model's settings and reads back the lines and the real token count
+ok 3 - claude: sends the model's settings and reads back the lines and the real token count
+  ---
+  duration_ms: 5.441575
+  type: 'test'
+  ...
+# Subtest: claude: prices match the price list by hand
+ok 4 - claude: prices match the price list by hand
+  ---
+  duration_ms: 0.19649
+  type: 'test'
+  ...
+# Subtest: claude: cache tokens, if any ever appear, are charged, never free
+ok 5 - claude: cache tokens, if any ever appear, are charged, never free
+  ---
+  duration_ms: 0.216158
+  type: 'test'
+  ...
+# Subtest: claude: a refusal gives no text (the phone uses its own line) and is still paid for
+ok 6 - claude: a refusal gives no text (the phone uses its own line) and is still paid for
+  ---
+  duration_ms: 3.106246
+  type: 'test'
+  ...
+# Subtest: claude: the hold covers the worst a call can cost at that model's max_tokens
+ok 7 - claude: the hold covers the worst a call can cost at that model's max_tokens
+  ---
+  duration_ms: 0.421907
+  type: 'test'
+  ...
+# Subtest: the cap stops Claude: once the month can't fit one more call, Claude is never called
+ok 8 - the cap stops Claude: once the month can't fit one more call, Claude is never called
+  ---
+  duration_ms: 5.735738
+  type: 'test'
+  ...
+# Subtest: health is the read-only spend report: warn at 80%, capped, resets, model; no key in it
+ok 9 - health is the read-only spend report: warn at 80%, capped, resets, model; no key in it
+  ---
+  duration_ms: 0.898517
+  type: 'test'
+  ...
+# Subtest: Cloudflare wrapper: same answers through the fetch API, body limit, CORS
+ok 10 - Cloudflare wrapper: same answers through the fetch API, body limit, CORS
+  ---
+  duration_ms: 8.475418
+  type: 'test'
+  ...
+# Subtest: Durable Object store: the count survives a restart, a crash's hold is counted, junk locks
+ok 11 - Durable Object store: the count survives a restart, a crash's hold is counted, junk locks
+  ---
+  duration_ms: 1.575936
+  type: 'test'
+  ...
+# Subtest: the hard cap is five dollars and a setting can only lower it
+ok 12 - the hard cap is five dollars and a setting can only lower it
+  ---
+  duration_ms: 6.000866
+  type: 'test'
+  ...
+# Subtest: the Dec 26 promo: up to $70 until the end of Dec 26 Central, then $5 by itself
+ok 13 - the Dec 26 promo: up to $70 until the end of Dec 26 Central, then $5 by itself
+  ---
+  duration_ms: 1.032374
+  type: 'test'
+  ...
+# Subtest: calls stop at the cap and the provider is not called again
+ok 14 - calls stop at the cap and the provider is not called again
+  ---
+  duration_ms: 103.027133
+  type: 'test'
+  ...
+# Subtest: many calls at once cannot pass the cap together
+ok 15 - many calls at once cannot pass the cap together
+  ---
+  duration_ms: 55.862617
+  type: 'test'
+  ...
+# Subtest: a call is refused when its worst case would pass the cap, even if its real cost would not
+ok 16 - a call is refused when its worst case would pass the cap, even if its real cost would not
+  ---
+  duration_ms: 0.31465
+  type: 'test'
+  ...
+# Subtest: the count survives a restart, and a hold left open by a crash counts as spent
+ok 17 - the count survives a restart, and a hold left open by a crash counts as spent
+  ---
+  duration_ms: 12.999241
+  type: 'test'
+  ...
+# Subtest: a ledger file that cannot be trusted locks spending instead of starting from zero
+ok 18 - a ledger file that cannot be trusted locks spending instead of starting from zero
+  ---
+  duration_ms: 30.942135
+  type: 'test'
+  ...
+# Subtest: a new month starts from zero; the old month's count is not carried
+ok 19 - a new month starts from zero; the old month's count is not carried
+  ---
+  duration_ms: 14.209183
+  type: 'test'
+  ...
+# Subtest: a failed or unreadable provider answer is charged the full hold
+ok 20 - a failed or unreadable provider answer is charged the full hold
+  ---
+  duration_ms: 14.752614
+  type: 'test'
+  ...
+# Subtest: the worst-case price is never below what the provider can bill
+ok 21 - the worst-case price is never below what the provider can bill
+  ---
+  duration_ms: 0.736702
+  type: 'test'
+  ...
+# Subtest: only known beats are accepted, and the phone cannot send its own prompt
+ok 22 - only known beats are accepted, and the phone cannot send its own prompt
+  ---
+  duration_ms: 15.729594
+  type: 'test'
+  ...
+# Subtest: every beat builds a prompt, in every voice
+ok 23 - every beat builds a prompt, in every voice
+  ---
+  duration_ms: 1.041105
+  type: 'test'
+  ...
+# Subtest: answers are cut to short lines and a made-up number is dropped
+ok 24 - answers are cut to short lines and a made-up number is dropped
+  ---
+  duration_ms: 2.711975
+  type: 'test'
+  ...
+# Subtest: a hero's digits never reach the AI, so it can't be asked to write one
+ok 25 - a hero's digits never reach the AI, so it can't be asked to write one
+  ---
+  duration_ms: 0.808565
+  type: 'test'
+  ...
+# Subtest: a provider answer with nothing usable is an error, not an empty success
+ok 26 - a provider answer with nothing usable is an error, not an empty success
+  ---
+  duration_ms: 12.501798
+  type: 'test'
+  ...
+# Subtest: the mock answers for free and says it is a mock
+ok 27 - the mock answers for free and says it is a mock
+  ---
+  duration_ms: 22.945118
+  type: 'test'
+  ...
+# Subtest: the pretend-priced mock trips the cap through the whole server, and still spends nothing real
+ok 28 - the pretend-priced mock trips the cap through the whole server, and still spends nothing real
+  ---
+  duration_ms: 15.719005
+  type: 'test'
+  ...
+# Subtest: the mocks are free; claude is the one paid provider and needs Duff's OK and a key
+ok 29 - the mocks are free; claude is the one paid provider and needs Duff's OK and a key
+  ---
+  duration_ms: 0.891136
+  type: 'test'
+  ...
+# Subtest: the server will not start on a provider that is not built
+ok 30 - the server will not start on a provider that is not built
+  ---
+  duration_ms: 126.894693
+  type: 'test'
+  ...
+# Subtest: a table that asks too fast is told to slow down before any money is held
+ok 31 - a table that asks too fast is told to slow down before any money is held
+  ---
+  duration_ms: 13.659253
+  type: 'test'
+  ...
+# Subtest: a body that is too big is refused
+ok 32 - a body that is too big is refused
+  ---
+  duration_ms: 4.770663
+  type: 'test'
+  ...
+# Subtest: with a table pass set, a phone without it gets nothing
+ok 33 - with a table pass set, a phone without it gets nothing
+  ---
+  duration_ms: 7.71009
+  type: 'test'
+  ...
+# Subtest: the key is never sent back or logged
+ok 34 - the key is never sent back or logged
+  ---
+  duration_ms: 13.034605
+  type: 'test'
+  ...
+# Subtest: tone: the table's pick goes in the prompt, defaults to spooky, and unknown tones fall back
+ok 35 - tone: the table's pick goes in the prompt, defaults to spooky, and unknown tones fall back
+  ---
+  duration_ms: 0.503047
+  type: 'test'
+  ...
+# Subtest: tone: a line with a word the table's tone rules out is dropped
+ok 36 - tone: a line with a word the table's tone rules out is dropped
+  ---
+  duration_ms: 1.142047
+  type: 'test'
+  ...
+# Subtest: made-up things: a line naming a creature or loot that isn't in the room is dropped
+ok 37 - made-up things: a line naming a creature or loot that isn't in the room is dropped
+  ---
+  duration_ms: 0.228982
+  type: 'test'
+  ...
+# Subtest: names: the shared cases (server/line_cases.json; the phone runs the same ones)
+ok 38 - names: the shared cases (server/line_cases.json; the phone runs the same ones)
+  ---
+  duration_ms: 3.987585
+  type: 'test'
+  ...
+# Subtest: a killed server that starts again still knows the month is spent
+ok 39 - a killed server that starts again still knows the month is spent
+  ---
+  duration_ms: 473.623203
+  type: 'test'
+  ...
+# Subtest: a blank ledger path is refused: it would count in memory only
+ok 40 - a blank ledger path is refused: it would count in memory only
+  ---
+  duration_ms: 157.835308
+  type: 'test'
+  ...
+# Subtest: a lost ledger stops a server that costs money; only a person can start a new one
+ok 41 - a lost ledger stops a server that costs money; only a person can start a new one
+  ---
+  duration_ms: 405.395358
+  type: 'test'
+  ...
+# Subtest: a ledger made for free or pretend money is never read as another kind
+ok 42 - a ledger made for free or pretend money is never read as another kind
+  ---
+  duration_ms: 438.607681
+  type: 'test'
+  ...
+# Subtest: an older copy of the ledger put back later locks spending, and so does a lost mark
+ok 43 - an older copy of the ledger put back later locks spending, and so does a lost mark
+  ---
+  duration_ms: 489.624625
+  type: 'test'
+  ...
+# Subtest: a hard link is a second name for one ledger: neither name gets a second $5
+ok 44 - a hard link is a second name for one ledger: neither name gets a second $5
+  ---
+  duration_ms: 295.508215
+  type: 'test'
+  ...
+# Subtest: a second server on the same ledger is refused while the first one runs
+ok 45 - a second server on the same ledger is refused while the first one runs
+  ---
+  duration_ms: 508.434542
+  type: 'test'
+  ...
+# Subtest: many servers racing for a dead one's ledger: exactly one gets it
+ok 46 - many servers racing for a dead one's ledger: exactly one gets it
+  ---
+  duration_ms: 627.939328
+  type: 'test'
+  ...
+# Subtest: a server whose lock was taken away stops spending
+ok 47 - a server whose lock was taken away stops spending
+  ---
+  duration_ms: 124.933054
+  type: 'test'
+  ...
+# Subtest: another ledger of the same kind can't stand in for this one, however many writes it has
+ok 48 - another ledger of the same kind can't stand in for this one, however many writes it has
+  ---
+  duration_ms: 374.009835
+  type: 'test'
+  ...
+# Subtest: an edited balance locks, and a crash between the ledger and its mark does not
+ok 49 - an edited balance locks, and a crash between the ledger and its mark does not
+  ---
+  duration_ms: 17.379045
+  type: 'test'
+  ...
+# Subtest: a file that comes back while a ledger is being made is never written over
+ok 50 - a file that comes back while a ledger is being made is never written over
+  ---
+  duration_ms: 5.082069
+  type: 'test'
+  ...
+# Subtest: a failed making deletes nothing: the file at that name may be somebody else's by then
+ok 51 - a failed making deletes nothing: the file at that name may be somebody else's by then
+  ---
+  duration_ms: 5.153596
+  type: 'test'
+  ...
+# Subtest: a locked ledger writes nothing, not even when a new month begins
+ok 52 - a locked ledger writes nothing, not even when a new month begins
+  ---
+  duration_ms: 2.049239
+  type: 'test'
+  ...
+# Subtest: after a crash, the one write ahead of the mark must be a step this server could have taken
+ok 53 - after a crash, the one write ahead of the mark must be a step this server could have taken
+  ---
+  duration_ms: 19.68437
+  type: 'test'
+  ...
+# Subtest: every real write is a step the check accepts, whatever the order
+ok 54 - every real write is a step the check accepts, whatever the order
+  ---
+  duration_ms: 357.111115
+  type: 'test'
+  ...
+# Subtest: opening a ledger that vanished a moment ago locks; making one never writes over anything
+ok 55 - opening a ledger that vanished a moment ago locks; making one never writes over anything
+  ---
+  duration_ms: 6.382805
+  type: 'test'
+  ...
+# Subtest: a ledger file with any field missing or odd locks spending
+ok 56 - a ledger file with any field missing or odd locks spending
+  ---
+  duration_ms: 9.710069
+  type: 'test'
+  ...
+# Subtest: a seat reaches the host and the host reaches only that seat
+ok 57 - a seat reaches the host and the host reaches only that seat
+  ---
+  duration_ms: 3.249183
+  type: 'test'
+  ...
+# Subtest: the wrong host key cannot be the host
+ok 58 - the wrong host key cannot be the host
+  ---
+  duration_ms: 0.271654
+  type: 'test'
+  ...
+# Subtest: at most 6 remote seats per table
+ok 59 - at most 6 remote seats per table
+  ---
+  duration_ms: 0.419285
+  type: 'test'
+  ...
+# Subtest: a seat's message over the size limit is dropped, a host's view can be big
+ok 60 - a seat's message over the size limit is dropped, a host's view can be big
+  ---
+  duration_ms: 1.331739
+  type: 'test'
+  ...
+# Subtest: a seat that floods is slowed down
+ok 61 - a seat that floods is slowed down
+  ---
+  duration_ms: 0.692739
+  type: 'test'
+  ...
+# Subtest: when a host comes (back), each waiting seat is asked to say hello again
+ok 62 - when a host comes (back), each waiting seat is asked to say hello again
+  ---
+  duration_ms: 0.48092
+  type: 'test'
+  ...
+# Subtest: the host can hang up on one seat; the session's end closes everything and forgets the save
+ok 63 - the host can hang up on one seat; the session's end closes everything and forgets the save
+  ---
+  duration_ms: 0.97666
+  type: 'test'
+  ...
+# Subtest: idle rooms close after 30 minutes; the checkpoint is deleted 24 hours after the last one
+ok 64 - idle rooms close after 30 minutes; the checkpoint is deleted 24 hours after the last one
+  ---
+  duration_ms: 0.449869
+  type: 'test'
+  ...
+# Subtest: a claim while the host is still there is told to stay a seat, and the phone hangs up
+ok 65 - a claim while the host is still there is told to stay a seat, and the phone hangs up
+  ---
+  duration_ms: 1.644324
+  type: 'test'
+  ...
+# Subtest: a claim with the wrong heir key is refused
+ok 66 - a claim with the wrong heir key is refused
+  ---
+  duration_ms: 1.127182
+  type: 'test'
+  ...
+# Subtest: nobody takes over before the host has been silent for 20 seconds
+ok 67 - nobody takes over before the host has been silent for 20 seconds
+  ---
+  duration_ms: 5.579323
+  type: 'test'
+  ...
+# Subtest: the strongest phone wins the takeover, only one wins, and the old host key stops working
+ok 68 - the strongest phone wins the takeover, only one wins, and the old host key stops working
+  ---
+  duration_ms: 1.091585
+  type: 'test'
+  ...
+# Subtest: a late claim waits for the others before the pick
+ok 69 - a late claim waits for the others before the pick
+  ---
+  duration_ms: 0.684965
+  type: 'test'
+  ...
+# Subtest: a frozen host phone (line still open, nothing said) loses the table after the same 20 seconds
+ok 70 - a frozen host phone (line still open, nothing said) loses the table after the same 20 seconds
+  ---
+  duration_ms: 0.701139
+  type: 'test'
+  ...
+# Subtest: a host with nothing to say keeps its table by its heartbeat, which writes nothing and is not activity
+ok 71 - a host with nothing to say keeps its table by its heartbeat, which writes nothing and is not activity
+  ---
+  duration_ms: 5.866732
+  type: 'test'
+  ...
+# Subtest: a host that was only quiet for a moment keeps the table
+ok 72 - a host that was only quiet for a moment keeps the table
+  ---
+  duration_ms: 0.603062
+  type: 'test'
+  ...
+# Subtest: the room's own alarm clock notices a frozen host, also a second time (Cloudflare ticks only when told)
+ok 73 - the room's own alarm clock notices a frozen host, also a second time (Cloudflare ticks only when told)
+  ---
+  duration_ms: 0.92673
+  type: 'test'
+  ...
+# Subtest: a table that fell asleep stays asleep until its own host wakes it: no seat revives it, no phone takes it
+ok 74 - a table that fell asleep stays asleep until its own host wakes it: no seat revives it, no phone takes it
+  ---
+  duration_ms: 0.899854
+  type: 'test'
+  ...
+# Subtest: a host that froze just before the 30 minutes were up is replaced, not waited for
+ok 75 - a host that froze just before the 30 minutes were up is replaced, not waited for
+  ---
+  duration_ms: 20.969257
+  type: 'test'
+  ...
+# Subtest: the host's first word after the quiet time puts the table to sleep at once, not at the next alarm
+ok 76 - the host's first word after the quiet time puts the table to sleep at once, not at the next alarm
+  ---
+  duration_ms: 0.326175
+  type: 'test'
+  ...
+# Subtest: seats left alone at a table with no host are let go after 30 minutes, on Cloudflare's clock too
+ok 77 - seats left alone at a table with no host are let go after 30 minutes, on Cloudflare's clock too
+  ---
+  duration_ms: 0.316156
+  type: 'test'
+  ...
+# Subtest: a table whose host line was already gone can still be taken over later
+ok 78 - a table whose host line was already gone can still be taken over later
+  ---
+  duration_ms: 0.421745
+  type: 'test'
+  ...
+# Subtest: a phone whose seat isn't in the checkpoint is never asked, sees nothing, and the table stays the old host's
+ok 79 - a phone whose seat isn't in the checkpoint is never asked, sees nothing, and the table stays the old host's
+  ---
+  duration_ms: 0.722421
+  type: 'test'
+  ...
+# Subtest: a yes that comes after the 5 seconds is too late, even when the clock's alarm is later still
+ok 80 - a yes that comes after the 5 seconds is too late, even when the clock's alarm is later still
+  ---
+  duration_ms: 0.330479
+  type: 'test'
+  ...
+# Subtest: the seat list goes with the checkpoint: a newer one replaces it, a broken one lets nobody in
+ok 81 - the seat list goes with the checkpoint: a newer one replaces it, a broken one lets nobody in
+  ---
+  duration_ms: 0.514853
+  type: 'test'
+  ...
+# Subtest: when the picked phone says nothing for 5 seconds, or hangs up, the next one is asked
+ok 82 - when the picked phone says nothing for 5 seconds, or hangs up, the next one is asked
+  ---
+  duration_ms: 4.620411
+  type: 'test'
+  ...
+# Subtest: a host that wakes up while another phone is being asked keeps the table
+ok 83 - a host that wakes up while another phone is being asked keeps the table
+  ---
+  duration_ms: 0.422404
+  type: 'test'
+  ...
+# Subtest: no checkpoint, no takeover
+ok 84 - no checkpoint, no takeover
+  ---
+  duration_ms: 0.245391
+  type: 'test'
+  ...
+# Subtest: a room that woke up after the server restarted still knows its table
+ok 85 - a room that woke up after the server restarted still knows its table
+  ---
+  duration_ms: 0.360961
+  type: 'test'
+  ...
+# Subtest: an old code can't be reopened while its table lives
+ok 86 - an old code can't be reopened while its table lives
+  ---
+  duration_ms: 0.123839
+  type: 'test'
+  ...
+# Subtest: tables a day are capped
+ok 87 - tables a day are capped
+  ---
+  duration_ms: 0.514427
+  type: 'test'
+  ...
+# Subtest: helpers
+ok 88 - helpers
+  ---
+  duration_ms: 0.663341
+  type: 'test'
+  ...
+# Subtest: real WebSockets: open a table, a remote seat talks to the host, the host phone dies, a phone takes over
+ok 89 - real WebSockets: open a table, a remote seat talks to the host, the host phone dies, a phone takes over
+  ---
+  duration_ms: 559.983917
+  type: 'test'
+  ...
+# Subtest: real WebSockets: the host phone freezes with its line open, and another phone still takes over
+ok 90 - real WebSockets: the host phone freezes with its line open, and another phone still takes over
+  ---
+  duration_ms: 784.430568
+  type: 'test'
+  ...
+# Subtest: a phone that vanishes while its dial is being refused does not take the server down
+ok 91 - a phone that vanishes while its dial is being refused does not take the server down
+  ---
+  duration_ms: 0.87261
+  type: 'test'
+  ...
+# Subtest: real WebSockets: a code with no table, or a finished one, is told so with a code the phone can act on
+ok 92 - real WebSockets: a code with no table, or a finished one, is told so with a code the phone can act on
+  ---
+  duration_ms: 258.471813
+  type: 'test'
+  ...
+1..92
+# tests 92
+# suites 0
+# pass 92
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4530.901686
