@@ -617,3 +617,132 @@ RED  a ledger two writes ahead is believed -> 36 - after a crash, the one write 
 RED  a ledger naming another write is believed -> 36 - after a crash, the one write ahead of the mark must be 
 after restore: GREEN
 SERVER MUTATIONS ALL CAUGHT (3)
+
+
+===== Fifth round: the review of 56ce1e7 (PR #2 comment 7981735251) =====
+== 13. The new tests on 56ce1e7 ==
+ok 1 - a killed server that starts again still knows the month is spent
+ok 2 - a blank ledger path is refused: it would count in memory only
+ok 3 - a lost ledger stops a server that costs money; only a person can start a new one
+ok 4 - a ledger made for free or pretend money is never read as another kind
+ok 5 - an older copy of the ledger put back later locks spending, and so does a lost mark
+ok 6 - a hard link is a second name for one ledger: neither name gets a second $5
+ok 7 - a second server on the same ledger is refused while the first one runs
+ok 8 - many servers racing for a dead one's ledger: exactly one gets it
+ok 9 - a server whose lock was taken away stops spending
+ok 10 - another ledger of the same kind can't stand in for this one, however many writes it has
+ok 11 - an edited balance locks, and a crash between the ledger and its mark does not
+ok 12 - a file that comes back while a ledger is being made is never written over
+not ok 13 - a failed making deletes nothing: the file at that name may be somebody else's by then
+  error: 'their ledger was deleted'
+not ok 14 - a locked ledger writes nothing, not even when a new month begins
+  error: |-
+ok 15 - after a crash, the one write ahead of the mark must be a step this server could have taken
+ok 16 - every real write is a step the check accepts, whatever the order
+ok 17 - opening a ledger that vanished a moment ago locks; making one never writes over anything
+ok 18 - a ledger file with any field missing or odd locks spending
+# pass 16
+# fail 2
+(The second half of test 13, a ledger swapped in while the mark still goes out, was red too with only the deletion taken away: "spending on top of somebody else's ledger". Test 14 is a hole found while closing the race: a locked ledger was written over by a health check in the next month.)
+== 14. Every server guard broken on purpose, on the new code (four private copies at once) ==
+baseline: GREEN
+RED  the hard cap is raised in code -> 1 - the hard cap is five dollars and a setting can only lowe; 2 - calls stop at the cap and the provider is not
+RED  the cap is never checked -> 2 - calls stop at the cap and the provider is not called aga; 3 - many calls at once cannot pass the cap together; 4 
+RED  a broken ledger file restarts from zero -> 6 - a ledger file that cannot be trusted locks spending inst; 27 - a ledger made for free or pretend m
+RED  a cost nobody can read counts as free -> 8 - a failed or unreadable provider answer is charged the fu
+RED  no rate limit -> 20 - a table that asks too fast is told to slow down before 
+RED  a table id is not required -> 10 - only known beats are accepted, and the phone cannot sen
+RED  only plain digits count as numbers -> 14 - names: the shared cases (server/line_cases.json; the ph
+RED  a sign before the damage is ignored -> 14 - names: the shared cases (server/line_cases.json; the ph
+RED  a lost ledger starts from zero -> 26 - a lost ledger stops a server that costs money; only a p
+RED  any two digits are a month -> 41 - a ledger file with any field missing or odd locks spend
+RED  a dead server's lock blocks the next start -> 24 - a killed server that starts again still knows the month; 26 - a lost ledger stops a server tha
+RED  Roman numbers are kept -> 14 - names: the shared cases (server/line_cases.json; the ph
+RED  a ledger two writes ahead is believed -> 38 - after a crash, the one write ahead of the mark must be 
+RED  a ledger that vanished opens at zero -> 28 - an older copy of the ledger put back later locks spendi; 29 - a hard link is a second name for one l
+RED  a ledger swapped in while one is made is spent from -> 36 - a failed making deletes nothing: the file at that name 
+RED  a hold may bring anything with it -> 38 - after a crash, the one write ahead of the mark must be 
+RED  a restart may forget part of a hold -> 38 - after a crash, the one write ahead of the mark must be 
+RED  a ledger with a field missing is trusted -> 41 - a ledger file with any field missing or odd locks spend
+RED  an unbuilt provider name is accepted -> 18 - only mock providers exist, and a paid one would need Du; 19 - the server will not start on a provide
+after restore: GREEN
+SERVER MUTATIONS ALL CAUGHT (19)
+baseline: GREEN
+RED  a setting can raise the cap -> 1 - the hard cap is five dollars and a setting can only lowe
+RED  calls in flight are not counted against the cap -> 3 - many calls at once cannot pass the cap together; 4 - a call is refused when its worst case
+RED  a ledger with nonsense fields is trusted -> 41 - a ledger file with any field missing or odd locks spend
+RED  a failed provider call is free -> 8 - a failed or unreadable provider answer is charged the fu
+RED  no body size limit -> 21 - a body that is too big is refused
+RED  names go into the prompt uncut -> 10 - only known beats are accepted, and the phone cannot sen; 13 - a hero's digits never reach the AI, so it ca
+RED  only decimal digits count as numbers -> 14 - names: the shared cases (server/line_cases.json; the ph
+RED  anything may stand after the damage -> 14 - names: the shared cases (server/line_cases.json; the ph
+RED  a deleted ledger can be made new -> 26 - a lost ledger stops a server that costs money; only a p
+RED  the first-start setting may stay on -> 26 - a lost ledger stops a server that costs money; only a p
+RED  the lock belongs to a path, not to the file -> 30 - a second server on the same ledger is refused while the
+RED  small number words are kept -> 14 - names: the shared cases (server/line_cases.json; the ph
+RED  a ledger naming another write is believed -> 38 - after a crash, the one write ahead of the mark must be 
+RED  making a ledger writes over one that is there -> 35 - a file that comes back while a ledger is being made is ; 37 - a locked ledger writes nothin
+RED  a mark that is already there leaves a half behind -> 40 - opening a ledger that vanished a moment ago locks; maki
+RED  a refusal may bring a refund -> 38 - after a crash, the one write ahead of the mark must be 
+RED  a new month may forget an open hold -> 38 - after a crash, the one write ahead of the mark must be 
+RED  answers are not cut to two lines -> 12 - answers are cut to short lines and a made-up number is 
+RED  the worst-case price is a guess, not a bound -> 9 - the worst-case price is never below what the provider ca
+after restore: GREEN
+SERVER MUTATIONS ALL CAUGHT (19)
+baseline: GREEN
+RED  a ledger can be built above the cap -> 1 - the hard cap is five dollars and a setting can only lowe
+RED  a hold is not written down before the call -> 5 - the count survives a restart, and a hold left open by a ; 34 - an edited balance locks, and a c
+RED  the month never rolls over -> 7 - a new month starts from zero; the old month's count is n
+RED  the provider's error text is sent to the phone -> 8 - a failed or unreadable provider answer is charged the fu
+RED  an empty answer is sent as a success -> 15 - a provider answer with nothing usable is an error, not 
+RED  a name's digits reach the AI -> 13 - a hero's digits never reach the AI, so it can't be aske
+RED  the damage may be said twice -> 14 - names: the shared cases (server/line_cases.json; the ph
+RED  a scale after the damage is ignored -> 14 - names: the shared cases (server/line_cases.json; the ph
+RED  free money and pretend money share a ledger -> 27 - a ledger made for free or pretend money is never read a
+RED  the new ledger is not written before the first call -> 26 - a lost ledger stops a server that costs money; only a p; 27 - a ledger made for free 
+RED  the lock is not looked at again -> 32 - a server whose lock was taken away stops spending
+RED  any ledger may stand in for this one -> 28 - an older copy of the ledger put back later locks spendi; 33 - another ledger of the same kind can't 
+RED  a crash after the ledger and before its mark locks -> 34 - an edited balance locks, and a crash between the ledger; 38 - after a crash, the one w
+RED  making a ledger writes over a mark that is there -> 35 - a file that comes back while a ledger is being made is ; 36 - a failed making deletes no
+RED  a locked ledger is still written -> 37 - a locked ledger writes nothing, not even when a new mon
+RED  a settled call may lower the spending -> 38 - after a crash, the one write ahead of the mark must be 
+RED  any month counts as a new one -> 38 - after a crash, the one write ahead of the mark must be 
+RED  long lines are not cut -> 12 - answers are cut to short lines and a made-up number is 
+RED  the pretend price is not charged to the ledger -> 17 - the pretend-priced mock trips the cap through the whole; 24 - a killed server that starts 
+after restore: GREEN
+SERVER MUTATIONS ALL CAUGHT (19)
+baseline: GREEN
+RED  an unreadable cap setting means no cap change -> 1 - the hard cap is five dollars and a setting can only lowe
+RED  holds left by a crash are forgotten -> 5 - the count survives a restart, and a hold left open by a ; 34 - an edited balance locks, and a crash be
+RED  a clock set back reopens the old month -> 7 - a new month starts from zero; the old month's count is n
+RED  the table pass is not checked -> 22 - with a table pass set, a phone without it gets nothing
+RED  any beat name is accepted -> 10 - only known beats are accepted, and the phone cannot sen
+RED  made-up numbers are kept -> 12 - answers are cut to short lines and a made-up number is ; 14 - names: the shared cases (server/line_cases.json; t
+RED  anything may stand before the damage -> 14 - names: the shared cases (server/line_cases.json; the ph
+RED  a blank ledger path counts in memory -> 25 - a blank ledger path is refused: it would count in memor
+RED  a hard link is let through -> 29 - a hard link is a second name for one ledger: neither na
+RED  a second server may use the ledger -> 30 - a second server on the same ledger is refused while the; 31 - many servers racing for a dead one's led
+RED  numbers in words are kept -> 14 - names: the shared cases (server/line_cases.json; the ph
+RED  a ledger is known by its write count alone -> 34 - an edited balance locks, and a crash between the ledger; 38 - after a crash, the one write ahe
+RED  the mark does not catch up when a ledger opens -> 34 - an edited balance locks, and a crash between the ledger
+RED  a failed making deletes the ledger that is there -> 36 - a failed making deletes nothing: the file at that name 
+RED  the sums after a crash are not checked -> 38 - after a crash, the one write ahead of the mark must be 
+RED  a settled call may add a hold -> 38 - after a crash, the one write ahead of the mark must be 
+RED  a restart is not a step the check knows -> 38 - after a crash, the one write ahead of the mark must be 
+RED  the opening gets two lines, not three -> 11 - every beat builds a prompt, in every voice
+RED  the mock does not say it is a mock -> 16 - the mock answers for free and says it is a mock
+after restore: GREEN
+SERVER MUTATIONS ALL CAUGHT (19)
+== 15. The bot on the new code ==
+DM SERVER TESTS PASS (41 tests, node v22.24.0)
+REAL BLOW PASS (1 skeleton rolls by the host in first person: the banner named whose turn it was, the strip read "Skeleton attacks Knight" and "17 + 3 = 20  vs 13   (+) HIT  5 damage", your view jolted, 5 health gone)
+LIVE DM LOBBY PASS (the join screen says the narration is live)
+LIVE DM PASS (the opening came from the server over HTTP in 164 ms: "(mock) The heroes step down into a damp cellar.")
+LIVE DM CAP PASS (the server refused call 3 at its cap; the built-in line "Nice roll. You hear two sets of bones, to the east." covered the beat and the phone stopped asking)
+LIVE DM DOWN PASS (no server answering: the built-in lines opened the game after 280 ms and play went on)
+LIVE DM KILLED PASS (the server gave 3 lines, then its process was killed mid-fight: the next built-in line came 155 ms later, 9 beats were covered and the session played to its end)
+LIVE DM CLEANUP PASS (back at a clean title)
+TV BLOW PASS (a skeleton's host-rolled attack, readable on the table screen: "Skeleton Warrior attacks Cy / 17 + 4 = 21  vs 13   (+) HIT  7 damage"; the banner says "FIGHT  |  ANN'S TURN | Cy   Skeleton Warrior   > Ann   Skeleton")
+TURN PASS (turned on the spot)
+AUTOPLAY PASS
+(A first run, sharing the box with four mutation runs, failed at TURN PASS, a frame-timed check in game code this round does not touch. Alone on the box it passed.)

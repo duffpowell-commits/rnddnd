@@ -32,6 +32,9 @@ one build box), **browser** (a desktop browser on the build box), **device** (a 
   the five steps the server can take (hold, refusal, call back, restart, new month). 120 random steps,
   each cut off between the two files, all open. A forged step that is also a possible one can't be told
   from a real one.
+- **Fifth round** (review of `56ce1e7`): a making that fails halfway deletes nothing, because the file at
+  that name may be somebody else's by then. The half that stays never opens. A ledger swapped in while one
+  is being made locks too, and a locked ledger is never written to (a health check in a new month did).
 - **One number, once.** A narrated line may state only the damage, whole, in plain digits: no `4.4`,
   `-4`, `4%`, `９`, "twelve damage". One list of cases
   for server and phone: `server/line_cases.json`.
