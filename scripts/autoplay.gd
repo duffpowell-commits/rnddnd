@@ -1972,7 +1972,7 @@ func _absent_host_checks(game: Node, url: String) -> void:
 
 
 ## Fifth review of PR #4: the only phone that could take over sat down after the room's last checkpoint,
-## and then the host froze. That phone must say no, the table must stay the host's, and when the host
+## and then the host froze. The room must refuse it, the table must stay the host's, and when the host
 ## wakes up everyone plays on. (The host saves a new seat at once now; that is switched off here.)
 func _unsaved_seat_checks(url: String) -> void:
 	var net: Node = get_node("/root/Net")
@@ -2011,7 +2011,7 @@ func _unsaved_seat_checks(url: String) -> void:
 	pat.client.act({"t": "tone", "tone": "grim"})
 	var on: bool = await _until(func(): return rel.online() and str(game.view.get("tone", "")) == "grim", 10.0)
 	_check(asked and stayed and on and rel.status == "online" and str(net.client.seat) == seat,
-		"NO SEAT, NO TAKEOVER PASS (the host froze before this phone's seat was saved; this phone was asked, said no, and the host woke up still the host)")
+		"NO SEAT, NO TAKEOVER PASS (the host froze before this phone's seat was saved; this phone asked for the table, the room refused it, and the host woke up still the host)")
 	pat.queue_free()
 	rel.stop()
 	rel.queue_free()

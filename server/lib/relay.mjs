@@ -8,7 +8,9 @@
 // Sockets (all JSON text frames):
 //   host   ?as=host&key=K       (&wake=1: somebody at that phone said to play on, see 4002)
 //                              host -> room  {"to":rid,"m":{...}}   pass one table message to one seat
-//                                             {"t":"save","data":"..."} the table's checkpoint (opaque text)
+//                                             {"t":"save","data":"...","seats":[proof,..]} the table's
+//                                                 checkpoint (opaque text) and a proof (sha256 of
+//                                                 "role:seat key") for each seat in it that could host
 //                                             {"t":"meta","open":bool,"phase":"lobby|..","heir":"H"}
 //                                             {"t":"kick","rid":n}  hang up on one seat
 //                                             {"t":"beat"}          "still here", every 3 s: a frozen phone keeps its
@@ -23,10 +25,11 @@
 //                                            {"t":"host_back"}: say hello again (with your seat key), a
 //                                            host (maybe a new one) is listening now
 //   claim  ?as=claim&heir=H&id=..&score=..&name=..   a phone with the app asking to take over
-//                              room -> claim {"t":"offer","data"}: can this phone host this checkpoint?
-//                              claim -> room {"t":"take"} | {"t":"pass"}, within 5 s. Until "take" the old host
-//                                            keeps its key and nobody is told anything
-//                              room -> claim {"t":"host_here"} | {"t":"you_host","key","code"} | {"t":"not_yours"}
+//                              room -> claim {"t":"offer"}: you are next, still there?
+//                              claim -> room {"t":"take"}, within 5 s. Until then the old host keeps its key
+//                                            and nobody is told anything
+//                              room -> claim {"t":"you_host","key","code","data"} | {"t":"host_here"}
+//                                            | {"t":"not_yours"}: no seat in the checkpoint, or too late
 //                                            | {"t":"host_moved","name"} | {"t":"no_save"}
 //                              The answer is the claim's last word: the PHONE hangs up after reading it
 //                              (a close right behind a message can lose the message on some clients).
@@ -55,6 +58,7 @@ export const LIMITS = Object.freeze({
 });
 
 export const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+const PROOF_RE = /^[0-9a-f]{64}$/;
 export const CODE_RE = /^[abcdefghjkmnpqrstuvwxyz23456789]{6}$/;
 
 /** A fresh word from ALPHABET. `rand(n)` returns n random bytes (Uint8Array). */
@@ -151,6 +155,13 @@ export class Room {
     return this.store.get("save") ?? "";
   }
 
+  /** Does the checkpoint hold the seat this proof is for? */
+  _hasSeat(proof) {
+    let seats = [];
+    try { seats = JSON.parse(this.store.get("seats") ?? "[]"); } catch { /* nobody */ }
+    return seats.some((s) => same(s, proof));
+  }
+
   seatCount() {
     let n = 0;
     for (const s of this.socks.values()) if (s.kind === "seat") n++;
@@ -206,6 +217,10 @@ export class Room {
       }
       if (this.checkpoint() === "") {
         this._answer(sock, { t: "no_save" });
+        return { ok: true };
+      }
+      if (!this._hasSeat(p.seat)) {                                          // before it is shown anything
+        this._answer(sock, { t: "not_yours" });
         return { ok: true };
       }
       const score = Number.isFinite(Number(p.score)) ? Math.max(0, Math.min(10_000, Math.floor(Number(p.score)))) : 0;
@@ -265,6 +280,8 @@ export class Room {
       case "save":
         if (typeof m.data === "string" && m.data.length > 0) {
           this.store.put("save", m.data);
+          const seats = Array.isArray(m.seats) ? m.seats : [];
+          this.store.put("seats", JSON.stringify(seats.filter((s) => typeof s === "string" && PROOF_RE.test(s)).slice(0, 16)));
           this.meta.savedAt = t;
         }
         break;
@@ -290,12 +307,11 @@ export class Room {
     this._save();
   }
 
-  /** The phone that was asked: "take" (its own seat is in the checkpoint) or "pass" (another one, please). */
+  /** The phone that was asked says "take". Its time is checked here too: an alarm may come late. */
   _fromOffered(sock, info, text) {
-    const m = parseObj(text, this.L.seatMsg);
-    if (m?.t === "take") this._handoff(sock, info);
-    else if (m?.t === "pass") this._answer(sock, { t: "not_yours" });
-    else return false;
+    if (parseObj(text, this.L.seatMsg)?.t !== "take") return false;
+    if (this.now() - info.askedAt >= this.L.offerMs) this._answer(sock, { t: "not_yours" });
+    else this._handoff(sock, info);
     return true;
   }
 
@@ -404,11 +420,11 @@ export class Room {
     return next;
   }
 
-  /** Ask the strongest phone whether it can host this checkpoint. Nothing changes hands until it says yes. */
+  /** Ask the strongest phone if it is still there. Nothing changes hands, or is shown, until it says yes. */
   _offer(claims) {
     const win = pickHeir(claims);
     this.socks.set(win.sock, { ...this.socks.get(win.sock), kind: "offered", askedAt: this.now() });
-    this._send(win.sock, { t: "offer", data: this.checkpoint() });
+    this._send(win.sock, { t: "offer" });
   }
 
   _handoff(sock, win) {
@@ -418,7 +434,7 @@ export class Room {
     this.meta.hostGoneAt = this.now();                       // the clock restarts for the new host
     this._save();
     this.log("handoff", { code: this.meta.code, to: win.id });
-    this._answer(sock, { t: "you_host", key, code: this.meta.code });
+    this._answer(sock, { t: "you_host", key, code: this.meta.code, data: this.checkpoint() });
     for (const [s, i] of [...this.socks]) {
       if (i.kind === "claim") this._answer(s, { t: "host_moved", name: win.name });
       else if (i.kind === "seat") this._send(s, { t: "host_moved", name: win.name });
@@ -457,6 +473,7 @@ export class Room {
   _forget() {
     this.store.delete("meta");
     this.store.delete("save");
+    this.store.delete("seats");
     this.meta = null;
     this.host = null;
   }
@@ -487,7 +504,7 @@ export class TableCounter {
 /** Read ?as=..&key=.. off a URL. */
 export function socketParams(url) {
   const q = new URL(url, "http://x").searchParams;
-  return { as: q.get("as") ?? "", key: q.get("key") ?? "", wake: q.get("wake") ?? "", heir: q.get("heir") ?? "", id: q.get("id") ?? "", score: q.get("score") ?? "0", name: q.get("name") ?? "" };
+  return { as: q.get("as") ?? "", key: q.get("key") ?? "", wake: q.get("wake") ?? "", seat: q.get("seat") ?? "", heir: q.get("heir") ?? "", id: q.get("id") ?? "", score: q.get("score") ?? "0", name: q.get("name") ?? "" };
 }
 
 /** /v1/table/<code> -> code, or "" */

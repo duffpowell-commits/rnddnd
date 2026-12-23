@@ -72,7 +72,6 @@ var _claim_ws: WebSocketPeer
 var _claim_open := false
 var _claim_code := ""
 var _claim_cool := 0.0
-var _claim_table: RefCounted              # the checkpoint this phone was asked to host, and said yes to
 var lan_port := LAN_PORT
 var device_id := ""
 var tables: Dictionary = {}               # session -> {ip, ws, http, seats, phase, session, at} seen on the LAN
@@ -372,11 +371,11 @@ func heir_card() -> Dictionary:
 func _start_claim(heir: Dictionary) -> void:
 	var me := Election.me(device_id, my_role == "tv")
 	_claim_code = str(heir.get("code", ""))
-	_claim_table = null
 	_claim_ws = WebSocketPeer.new()
 	_claim_open = false
-	var url := "%s/v1/table/%s?as=claim&heir=%s&id=%s&score=%d&name=%s" % [Relay.ws_base(server_base()), _claim_code,
-		str(heir.get("heir", "")).uri_encode(), device_id, Election.score(me), str(client.player_name).uri_encode()]
+	var url := "%s/v1/table/%s?as=claim&heir=%s&id=%s&score=%d&name=%s&seat=%s" % [Relay.ws_base(server_base()), _claim_code,
+		str(heir.get("heir", "")).uri_encode(), device_id, Election.score(me), str(client.player_name).uri_encode(),
+		Table.seat_proof(my_role, str(client.token))]
 	if _claim_ws.connect_to_url(url) != OK:
 		_claim_ws = null
 		_claim_cool = 10.0
@@ -393,13 +392,11 @@ func _claim_tick() -> void:
 			continue
 		match str(m.get("t", "")):
 			"offer":
-				# Can this phone host that checkpoint? Only if its own seat is in it. Nothing is taken from
-				# the old host before this answer, so a "no" costs the table nothing.
-				_claim_ws.send_text(JSON.stringify({"t": answer_offer(str(m.get("data", "")))}))
+				_claim_ws.send_text(JSON.stringify({"t": "take"}))     # still here: the room knows this phone's seat is in its checkpoint
 			"you_host":
 				_claim_ws.close()
 				_claim_ws = null
-				_take_over(_claim_table, str(m.get("key", "")), str(m.get("code", _claim_code)))
+				_take_over(str(m.get("data", "")), str(m.get("key", "")), str(m.get("code", _claim_code)))
 				return
 			"host_here", "host_moved", "no_save", "not_yours":
 				_claim_ws.close()
@@ -424,13 +421,6 @@ func _claim_done(switch: bool, cool := 10.0) -> void:
 		_claim_cool = cool                                         # joining starts it over; this answer still counts
 
 
-## "take" or "pass": this phone's answer to a checkpoint the room asks it to host.
-func answer_offer(data: String) -> String:
-	var parsed: Variant = JSON.parse_string(data) if data != "" else null
-	_claim_table = table_for(JSON.to_native(parsed) if parsed != null else null, str(client.token), my_role)
-	return "take" if _claim_table != null else "pass"
-
-
 ## The table in a checkpoint, if this phone has a seat at it (its key AND role, as at the table's own
 ## door). A phone with no seat there would host a table where its player isn't sitting.
 func table_for(snap: Variant, token: String, role: String) -> RefCounted:
@@ -440,8 +430,13 @@ func table_for(snap: Variant, token: String, role: String) -> RefCounted:
 	return t if t.seat_by_key(token, role) != "" else null
 
 
-func _take_over(mine: RefCounted, room_key: String, room_code: String) -> void:
+func _take_over(data: String, room_key: String, room_code: String) -> void:
+	var parsed: Variant = JSON.parse_string(data)
 	var tok := str(client.token)
+	var mine := table_for(JSON.to_native(parsed) if parsed != null else null, tok, my_role)
+	if mine == null:                                              # the room checks this first: only a broken checkpoint gets here
+		_claim_done(true, 1e9)
+		return
 	var who := str(client.player_name)
 	var role := my_role
 	stop()

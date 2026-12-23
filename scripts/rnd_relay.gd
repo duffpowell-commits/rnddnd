@@ -207,7 +207,7 @@ func _meta() -> void:
 func _save_now() -> void:
 	_dirty = false
 	_save_wait = 0.0
-	_out({"t": "save", "data": JSON.stringify(JSON.from_native(table.snapshot()))})
+	_out({"t": "save", "data": JSON.stringify(JSON.from_native(table.snapshot())), "seats": table.host_proofs()})
 	saves_sent += 1
 
 

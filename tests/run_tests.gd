@@ -1483,13 +1483,33 @@ func test_rnd_a_phone_only_hosts_a_table_it_has_a_seat_at() -> void:
 	check(net.table_for(snap, a.token, "dm") == null, "its key in another role: no")
 	check(net.table_for(snap, "", "player") == null and net.table_for(snap, "made-up", "player") == null, "no key, or one the table doesn't know: no")
 	check(net.table_for({}, a.token, "player") == null and net.table_for(null, a.token, "player") == null, "a checkpoint that can't be read: no")
-	var data := JSON.stringify(JSON.from_native(rig.table.snapshot()))
-	net.my_role = "player"
-	net.client.token = a.token
-	check(net.answer_offer(data) == "take", "asked by the room to host its own table: take")
-	net.client.token = "sat-down-later"
-	check(net.answer_offer(data) == "pass" and net.answer_offer("") == "pass", "asked to host one its seat isn't in: pass")
 	net.free()
+
+
+## Sixth review: the room must know who has a seat in the checkpoint without reading it, and without
+## showing it to a phone that has none. The host sends a proof per seat that could host; a phone that
+## asks sends its own.
+func test_rnd_the_room_gets_a_proof_for_each_seat_that_could_host() -> void:
+	var rig := Rig.new(2111)
+	var a: RefCounted = rig.join("player", "A")
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var tv: RefCounted = rig.join("tv", "")
+	var web: RefCounted = Client.new()                        # a browser tab: it cannot host
+	web.persist = false
+	web.app = false
+	web.role = "player"
+	var peer := rig.clients.size()
+	rig.clients.append(web)
+	rig.online[peer] = true
+	web.send.connect(func(m: Dictionary): rig.table.handle(peer, JSON.parse_string(JSON.stringify(m))))
+	web.hello()
+	var proofs: Array = rig.table.host_proofs()
+	check(proofs.size() == 2 and Table.seat_proof("player", a.token) in proofs and Table.seat_proof("dm", dm.token) in proofs, "an app player and the DM phone: one each")
+	check(not Table.seat_proof("tv", tv.token) in proofs and not Table.seat_proof("player", web.token) in proofs, "the table screen and a browser seat: none")
+	check(not Table.seat_proof("dm", a.token) in proofs, "a key in another role proves nothing")
+	var all := JSON.stringify(proofs)
+	check(not a.token in all and not dm.token in all, "no seat key is in there")
+	check(Table.seat_proof("player", "abc") == "4b9d6afca04952cb0cbbf9466a880b22d00921c300553fcf17d7a1fcb01fde95", "the same proof the server tests make")
 
 
 func test_rnd_only_app_players_and_the_dm_learn_the_heir_key() -> void:

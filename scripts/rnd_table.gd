@@ -131,6 +131,21 @@ func seat_by_key(token: String, role: String) -> String:
 	return ""
 
 
+## What a phone shows the table's room instead of its seat key, to prove it has a seat in the
+## checkpoint (server/lib/relay.mjs). The key can't be worked out from it.
+static func seat_proof(role: String, token: String) -> String:
+	return ("%s:%s" % [role, token]).sha256_text()
+
+
+## A proof for every seat that could host this table: app phones at a player or the DM seat.
+func host_proofs() -> Array:
+	var out: Array = []
+	for id in seats:
+		if str(seats[id].role) in ["player", "dm"] and bool(seats[id].get("app", false)):
+			out.append(seat_proof(str(seats[id].role), str(seats[id].token)))
+	return out
+
+
 func drop(peer: int) -> void:
 	for id in seats:
 		if int(seats[id].peer) == peer:
