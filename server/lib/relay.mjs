@@ -6,22 +6,38 @@
 // goes silent. It never reads a seat's message beyond "is this a small JSON object".
 //
 // Sockets (all JSON text frames):
-//   host   ?as=host&key=K       host -> room  {"to":rid,"m":{...}}   pass one table message to one seat
-//                                             {"t":"save","data":"..."} the table's checkpoint (opaque text)
+//   host   ?as=host&key=K       (&wake=1: somebody at that phone said to play on, see 4002)
+//                              host -> room  {"to":rid,"m":{...}}   pass one table message to one seat
+//                                             {"t":"save","data":"...","seats":[proof,..]} the table's
+//                                                 checkpoint (opaque text) and a proof (sha256 of
+//                                                 "role:seat key") for each seat in it that could host
 //                                             {"t":"meta","open":bool,"phase":"lobby|..","heir":"H"}
 //                                             {"t":"kick","rid":n}  hang up on one seat
+//                                             {"t":"beat"}          "still here", every 3 s: a frozen phone keeps its
+//                                                                   line open but stops saying this
 //                                             {"t":"close"}         the session ended: forget everything
 //                              room -> host  {"join":rid} {"from":rid,"m":{...}} {"leave":rid}
 //   seat   ?as=seat             plain table messages both ways, exactly as on Wi-Fi (rnd_table.gd)
 //                              room -> seat  also {"t":"host_away"} {"t":"host_moved","name":..}
+//                                            {"t":"over"}: the session ended. The phone hangs up after
+//                                            reading it (as with a claim's answer below)
+//                                            {"t":"host_awake"}: the quiet host spoke again, nothing was lost
 //                                            {"t":"host_back"}: say hello again (with your seat key), a
 //                                            host (maybe a new one) is listening now
 //   claim  ?as=claim&heir=H&id=..&score=..&name=..   a phone with the app asking to take over
-//                              room -> claim {"t":"host_here"} | {"t":"you_host","key","data","code"}
+//                              room -> claim {"t":"offer"}: you are next, still there?
+//                              claim -> room {"t":"take"}, within 5 s. Until then the old host keeps its key
+//                                            and nobody is told anything
+//                              room -> claim {"t":"you_host","key","code","data"} | {"t":"host_here"}
+//                                            | {"t":"not_yours"}: no seat in the checkpoint, or too late
 //                                            | {"t":"host_moved","name"} | {"t":"no_save"}
 //                              The answer is the claim's last word: the PHONE hangs up after reading it
 //                              (a close right behind a message can lose the message on some clients).
 //                              An answered claim that stays open is closed after 10 s.
+//
+// Close codes the phones act on: 4001 the session ended, 4002 the table is asleep (30 minutes with no
+// play: seats stop knocking, and only its own host wakes it, with its key and wake=1), 4003 not the host (any more),
+// 4004 no table has this code (sent on an opened socket: a phone can't read an HTTP 404 on a dial).
 //
 // Pure logic: no web plumbing, no timers. worker.mjs (Cloudflare) and dm_server.mjs (Node) wrap
 // it; tests drive it with fake sockets and a fake clock.
@@ -31,7 +47,9 @@ export const LIMITS = Object.freeze({
   seatMsg: 8 * 1024,              // a seat's message: an action or a hello
   hostMsg: 512 * 1024,            // the host's message: a view or the checkpoint
   handoffMs: 20_000,              // Duff's lock: 20 s of host silence before another phone takes over
+  quietMs: 8_000,                 // a host with an open line that says nothing (no heartbeat) this long counts as away
   claimWindowMs: 3_000,           // after the first claim, wait this long for the others, then pick
+  offerMs: 5_000,                 // the picked phone has this long to say it can host; then the next one is asked
   answeredMs: 10_000,             // an answered claim the phone has not hung up on is closed after this
   idleMs: 30 * 60_000,            // nobody said anything for 30 min: the room closes
   saveKeepMs: 24 * 3_600_000,     // a checkpoint is deleted 24 h after the last one
@@ -40,6 +58,7 @@ export const LIMITS = Object.freeze({
 });
 
 export const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+const PROOF_RE = /^[0-9a-f]{64}$/;
 export const CODE_RE = /^[abcdefghjkmnpqrstuvwxyz23456789]{6}$/;
 
 /** A fresh word from ALPHABET. `rand(n)` returns n random bytes (Uint8Array). */
@@ -93,6 +112,9 @@ export class Room {
     this.L = limits;
     this.socks = new Map();          // sock -> {kind, rid, hello, bucket, at, id, score, name}
     this.host = null;
+    this.heardAt = 0;                // when the host last said anything (memory only: a heartbeat is no write)
+    this.quiet = false;              // the host's line is open but it has said nothing for quietMs
+    this.quietMs = Math.min(limits.quietMs, limits.handoffMs / 2);
     this.nextRid = 1;
     this.meta = null;                // {code, hostKey, heir, open, phase, lastAt, hostGoneAt, savedAt}
     const m = store.get("meta");
@@ -111,7 +133,7 @@ export class Room {
     if (this.meta && !this._expired()) return false;
     this._forget();
     const t = this.now();
-    this.meta = { code, hostKey, heir: "", open: true, phase: "lobby", lastAt: t, hostGoneAt: t, savedAt: 0 };
+    this.meta = { code, hostKey, heir: "", open: true, phase: "lobby", lastAt: t, hostGoneAt: t, savedAt: 0, asleep: false };
     this._save();
     return true;
   }
@@ -133,6 +155,13 @@ export class Room {
     return this.store.get("save") ?? "";
   }
 
+  /** Does the checkpoint hold the seat this proof is for? */
+  _hasSeat(proof) {
+    let seats = [];
+    try { seats = JSON.parse(this.store.get("seats") ?? "[]"); } catch { /* nobody */ }
+    return seats.some((s) => same(s, proof));
+  }
+
   seatCount() {
     let n = 0;
     for (const s of this.socks.values()) if (s.kind === "seat") n++;
@@ -146,12 +175,18 @@ export class Room {
     if (!this.live()) return { ok: false, code: 4004, why: "no such table" };
     const t = this.now();
     const as = String(p.as ?? "");
+    // Its host may still be sitting at its phone: no seat's knock revives it, no phone takes it over.
+    if (this.meta.asleep && as !== "host") return { ok: false, code: 4002, why: "asleep" };
     if (as === "host") {
       if (!same(p.key, this.meta.hostKey)) return { ok: false, code: 4003, why: "not_host" };
+      if (this.meta.asleep && p.wake !== "1") return { ok: false, code: 4002, why: "asleep" };   // a line that only redials
       if (this.host) this._hangup(this.host, 4005, "replaced");            // the same phone redialed
       this.host = sock;
+      this.heardAt = t;
+      this.quiet = false;
       this.socks.set(sock, { kind: "host", at: t });
       this.meta.hostGoneAt = null;
+      this.meta.asleep = false;
       this.meta.lastAt = t;
       this._save();
       for (const [s, info] of this.socks) {                                  // seats that waited for a host
@@ -160,7 +195,7 @@ export class Room {
         this._send(s, { t: "host_back" });                                   // each says hello again, key and all
       }
       for (const [s, info] of [...this.socks]) {
-        if (info.kind === "claim") this._answer(s, { t: "host_here" });
+        if (info.kind === "claim" || info.kind === "offered") this._answer(s, { t: "host_here" });
       }
       return { ok: true };
     }
@@ -171,12 +206,12 @@ export class Room {
       this.meta.lastAt = t;
       this._save();
       if (this.host) this._toHost({ join: rid });
-      else this._send(sock, { t: "host_away" });
+      if (!this._hostHere()) this._send(sock, { t: "host_away" });
       return { ok: true };
     }
     if (as === "claim") {
       if (this.meta.heir === "" || !same(p.heir, this.meta.heir)) return { ok: false, code: 4003, why: "bad_heir" };
-      if (this.host) {
+      if (this._hostHere()) {
         this._answer(sock, { t: "host_here" });
         return { ok: true };
       }
@@ -184,66 +219,114 @@ export class Room {
         this._answer(sock, { t: "no_save" });
         return { ok: true };
       }
+      if (!this._hasSeat(p.seat)) {                                          // before it is shown anything
+        this._answer(sock, { t: "not_yours" });
+        return { ok: true };
+      }
       const score = Number.isFinite(Number(p.score)) ? Math.max(0, Math.min(10_000, Math.floor(Number(p.score)))) : 0;
       const id = String(p.id ?? "").replace(/[^0-9a-z]/gi, "").slice(0, 24) || "x";
       const name = String(p.name ?? "").replace(/[^\p{L}\p{N} '\-]/gu, "").slice(0, 14);
       this.socks.set(sock, { kind: "claim", at: t, id, score, name });
+      this.meta.lastAt = t;                                                  // the table goes on: don't call it idle
+      this._save();
       return { ok: true };
     }
     return { ok: false, code: 4000, why: "as=host|seat|claim" };
   }
 
+  /** Returns true when the caller must tick() again to learn the next time worth waking up. */
   message(sock, text) {
     const info = this.socks.get(sock);
-    if (!info || !this.meta) return;
+    if (!info || !this.meta) return false;
+    if (info.kind === "offered") return this._fromOffered(sock, info, text);
+    if (info.kind !== "host") {
+      this._fromSeat(info, text);
+      return false;
+    }
+    const woke = this.quiet;
+    this.heardAt = this.now();
+    this.quiet = false;
+    this._fromHost(text);
+    if (woke && this.meta && this.host === sock) this._awake();
+    // A word after the 30 quiet minutes proves the host is there: tick() may put the table to sleep now.
+    return woke || this.meta === null || (this.heardAt > this.meta.lastAt + this.L.idleMs);
+  }
+
+  /** The quiet host spoke again before anyone took over: it keeps the table, nobody says hello again. */
+  _awake() {
+    this.meta.hostGoneAt = null;
+    this._save();
+    for (const [s, i] of [...this.socks]) {
+      if (i.kind === "seat") this._send(s, { t: "host_awake" });
+      else if (i.kind === "claim" || i.kind === "offered") this._answer(s, { t: "host_here" });
+    }
+  }
+
+  _hostHere() {
+    return this.host !== null && !this.quiet;
+  }
+
+  _fromHost(text) {
     const t = this.now();
-    if (info.kind === "host") {
-      const m = parseObj(text, this.L.hostMsg);
-      if (!m) return;
-      this.meta.lastAt = t;
-      if ("to" in m) {
-        const target = this._seatByRid(Number(m.to));
-        if (target && m.m && typeof m.m === "object") this._send(target, m.m);
-        return;
-      }
-      switch (m.t) {
-        case "save":
-          if (typeof m.data === "string" && m.data.length > 0) {
-            this.store.put("save", m.data);
-            this.meta.savedAt = t;
-          }
-          break;
-        case "meta":
-          if (typeof m.open === "boolean") this.meta.open = m.open;
-          if (typeof m.phase === "string") this.meta.phase = m.phase.slice(0, 12);
-          if (typeof m.heir === "string") this.meta.heir = m.heir.slice(0, 64);
-          break;
-        case "kick": {
-          const target = this._seatByRid(Number(m.rid));
-          if (target) this._hangup(target, 4008, "closed");
-          break;
-        }
-        case "close":
-          this.log("room_closed", { code: this.meta.code });
-          for (const s of [...this.socks.keys()]) this._hangup(s, 4001, "session ended");
-          this._forget();
-          return;
-      }
-      this._save();
+    const m = parseObj(text, this.L.hostMsg);
+    if (!m || m.t === "beat") return;                        // a heartbeat is not play: idle rooms still close
+    this.meta.lastAt = t;
+    if ("to" in m) {
+      const target = this._seatByRid(Number(m.to));
+      if (target && m.m && typeof m.m === "object") this._send(target, m.m);
       return;
     }
-    if (info.kind === "seat") {
-      const b = info.bucket;
-      b.n = Math.min(this.L.seatBurst, b.n + ((t - b.at) / 1000) * this.L.seatPerSec);
-      b.at = t;
-      if (b.n < 1) return;                                     // too fast: dropped (the client resends)
-      b.n -= 1;
-      const m = parseObj(text, this.L.seatMsg);
-      if (!m) return;
-      this.meta.lastAt = t;
-      if (this.host) this._toHost({ from: info.rid, m });
+    switch (m.t) {
+      case "save":
+        if (typeof m.data === "string" && m.data.length > 0) {
+          this.store.put("save", m.data);
+          const seats = Array.isArray(m.seats) ? m.seats : [];
+          this.store.put("seats", JSON.stringify(seats.filter((s) => typeof s === "string" && PROOF_RE.test(s)).slice(0, 16)));
+          this.meta.savedAt = t;
+        }
+        break;
+      case "meta":
+        if (typeof m.open === "boolean") this.meta.open = m.open;
+        if (typeof m.phase === "string") this.meta.phase = m.phase.slice(0, 12);
+        if (typeof m.heir === "string") this.meta.heir = m.heir.slice(0, 64);
+        break;
+      case "kick": {
+        const target = this._seatByRid(Number(m.rid));
+        if (target) this._hangup(target, 4008, "closed");
+        break;
+      }
+      case "close":
+        this.log("room_closed", { code: this.meta.code });
+        for (const [s, i] of [...this.socks]) {
+          if (i.kind === "seat") this._answer(s, { t: "over" }, 4001);   // it still has to read the ending in front of this
+          else this._hangup(s, 4001, "session ended");
+        }
+        this._forget();
+        return;
     }
-    // claim sockets say nothing after they dial
+    this._save();
+  }
+
+  /** The phone that was asked says "take". Its time is checked here too: an alarm may come late. */
+  _fromOffered(sock, info, text) {
+    if (parseObj(text, this.L.seatMsg)?.t !== "take") return false;
+    if (this.now() - info.askedAt >= this.L.offerMs) this._answer(sock, { t: "not_yours" });
+    else this._handoff(sock, info);
+    return true;
+  }
+
+  _fromSeat(info, text) {
+    const t = this.now();
+    if (info.kind !== "seat") return;                          // claim sockets say nothing after they dial
+    const b = info.bucket;
+    b.n = Math.min(this.L.seatBurst, b.n + ((t - b.at) / 1000) * this.L.seatPerSec);
+    b.at = t;
+    if (b.n < 1) return;                                     // too fast: dropped (the client resends)
+    b.n -= 1;
+    const m = parseObj(text, this.L.seatMsg);
+    if (!m) return;
+    this.meta.lastAt = t;
+    if (this.host) this._toHost({ from: info.rid, m });
   }
 
   detach(sock) {
@@ -252,44 +335,84 @@ export class Room {
     this.socks.delete(sock);
     if (!this.meta) return;
     if (info.kind === "host" && this.host === sock) {
+      this._hostGone(this.now());
       this.host = null;
-      this.meta.hostGoneAt = this.now();
-      this._save();
-      for (const [s, i] of this.socks) if (i.kind === "seat") this._send(s, { t: "host_away" });
+      this.quiet = false;
     } else if (info.kind === "seat" && this.host) {
       this._toHost({ leave: info.rid });
     }
   }
 
+  /** The host stopped answering at `since` (its line closed, or it froze): tell the seats, once. */
+  _hostGone(since) {
+    if (this.quiet) return;                                    // already told; the 20 s run from the first silence
+    this.meta.hostGoneAt = since;
+    this._save();
+    for (const [s, i] of this.socks) if (i.kind === "seat") this._send(s, { t: "host_away" });
+  }
+
+  /** Hang up on phones that had their last word and stayed. Returns when to look again, or null. */
+  _closeAnswered(t) {
+    let next = null;
+    for (const [s, i] of [...this.socks]) {
+      if (i.kind !== "answered") continue;
+      if (t - i.at >= this.L.answeredMs) this._hangup(s, i.code, "answered");
+      else next = Math.min(next ?? Infinity, i.at + this.L.answeredMs);
+    }
+    return next;
+  }
+
   /** Call when the clock moves. Returns the next time (ms) worth calling again, or null. */
   tick() {
-    if (!this.meta) return null;
     const t = this.now();
+    if (!this.meta) return this._closeAnswered(t);             // forgotten: only seats still reading the ending
     if (this._expired()) {
       for (const s of [...this.socks.keys()]) this._hangup(s, 4001, "table closed");
       this._forget();
       return null;
     }
-    for (const [s, i] of [...this.socks]) {
-      if (i.kind === "answered" && t - i.at >= this.L.answeredMs) this._hangup(s, 4000, "answered");
+    const answeredNext = this._closeAnswered(t) ?? Infinity;
+    if (this._hostHere() && t - this.heardAt >= this.quietMs) {
+      this._hostGone(this.heardAt);
+      this.quiet = true;
     }
-    if (t - this.meta.lastAt > this.L.idleMs && this.socks.size > 0) {
-      for (const s of [...this.socks.keys()]) this._hangup(s, 4001, "idle");
+    const idleAt = this.meta.lastAt + this.L.idleMs;
+    let idleNext = this.socks.size > 0 ? idleAt + 1 : Infinity;
+    if (t > idleAt && this.socks.size > 0) {
+      const replaceBy = this.meta.hostGoneAt === null ? 0 : this.meta.hostGoneAt + 2 * this.L.handoffMs;
+      if (this._hostHere() && this.heardAt <= idleAt) {
+        idleNext = Infinity;       // is it there, or did it freeze? Its next word or its silence tells, within quietMs
+      } else if (!this._hostHere() && t < replaceBy) {
+        idleNext = replaceBy;      // it only just went: other phones get their chance to take the table over first
+      } else {
+        // A host that is still there keeps its table, asleep until it says to play on. A host long
+        // gone can still be replaced, by an app phone whose player joins again.
+        this.meta.asleep = this._hostHere();
+        this._save();
+        for (const s of [...this.socks.keys()]) this._hangup(s, 4002, "asleep");
+        idleNext = Infinity;
+      }
     }
     const claims = [];
     let first = Infinity;
-    for (const [s, i] of this.socks) {
-      if (i.kind === "claim") {
+    let asked = Infinity;                                      // when the phone being asked must have answered
+    for (const [s, i] of [...this.socks]) {
+      if (i.kind === "offered") {
+        if (t - i.askedAt >= this.L.offerMs) this._answer(s, { t: "not_yours" });
+        else asked = i.askedAt + this.L.offerMs;
+      } else if (i.kind === "claim") {
         claims.push({ sock: s, ...i });
         first = Math.min(first, i.at);
       }
     }
-    let next = Math.max(this.meta.lastAt + this.L.idleMs, this.meta.savedAt ? this.meta.savedAt + this.L.saveKeepMs : 0);
-    for (const i of this.socks.values()) if (i.kind === "answered") next = Math.min(next, i.at + this.L.answeredMs);
-    if (claims.length > 0 && !this.host && this.meta.hostGoneAt !== null) {
+    let next = Math.max(idleAt, this.meta.savedAt ? this.meta.savedAt + this.L.saveKeepMs : 0) + 1;
+    next = Math.min(next, idleNext, answeredNext, asked);
+    if (this._hostHere()) next = Math.min(next, this.heardAt + this.quietMs);
+    if (claims.length > 0 && asked === Infinity && !this._hostHere() && this.meta.hostGoneAt !== null) {
       const due = Math.max(this.meta.hostGoneAt + this.L.handoffMs, first + this.L.claimWindowMs);
       if (t >= due) {
-        this._handoff(claims);
+        this._offer(claims);
+        next = Math.min(next, t + this.L.offerMs);
       } else {
         next = Math.min(next, due);
       }
@@ -297,18 +420,25 @@ export class Room {
     return next;
   }
 
-  _handoff(claims) {
+  /** Ask the strongest phone if it is still there. Nothing changes hands, or is shown, until it says yes. */
+  _offer(claims) {
     const win = pickHeir(claims);
+    this.socks.set(win.sock, { ...this.socks.get(win.sock), kind: "offered", askedAt: this.now() });
+    this._send(win.sock, { t: "offer" });
+  }
+
+  _handoff(sock, win) {
     const key = word(this.rand, 24);
+    if (this.host) this._hangup(this.host, 4003, "not_host");  // frozen with its line open: it wakes up as a seat
     this.meta.hostKey = key;
     this.meta.hostGoneAt = this.now();                       // the clock restarts for the new host
     this._save();
-    this.log("handoff", { code: this.meta.code, to: win.id, from: claims.length });
-    this._answer(win.sock, { t: "you_host", key, code: this.meta.code, data: this.checkpoint() });
-    for (const c of claims) {
-      if (c.sock !== win.sock) this._answer(c.sock, { t: "host_moved", name: win.name });
+    this.log("handoff", { code: this.meta.code, to: win.id });
+    this._answer(sock, { t: "you_host", key, code: this.meta.code, data: this.checkpoint() });
+    for (const [s, i] of [...this.socks]) {
+      if (i.kind === "claim") this._answer(s, { t: "host_moved", name: win.name });
+      else if (i.kind === "seat") this._send(s, { t: "host_moved", name: win.name });
     }
-    for (const [s, i] of this.socks) if (i.kind === "seat") this._send(s, { t: "host_moved", name: win.name });
   }
 
   _seatByRid(rid) {
@@ -324,16 +454,17 @@ export class Room {
     try { this.sendRaw(sock, JSON.stringify(obj)); } catch { /* a socket that just died */ }
   }
 
-  /** A claim's one answer. The phone hangs up after reading it; tick() closes it after 10 s if not. */
-  _answer(sock, obj) {
+  /** A phone's last word: a claim's one answer, or "over" to a seat. The phone hangs up after reading it; tick() closes it after 10 s if not. */
+  _answer(sock, obj, code = 4000) {
     this._send(sock, obj);
-    this.socks.set(sock, { kind: "answered", at: this.now() });
+    this.socks.set(sock, { kind: "answered", at: this.now(), code });
   }
 
   _hangup(sock, code, why) {
     this.socks.delete(sock);
     if (this.host === sock) {
       this.host = null;
+      this.quiet = false;
       if (this.meta) this.meta.hostGoneAt = this.now();
     }
     try { this.closeRaw(sock, code, why); } catch { /* already gone */ }
@@ -342,6 +473,7 @@ export class Room {
   _forget() {
     this.store.delete("meta");
     this.store.delete("save");
+    this.store.delete("seats");
     this.meta = null;
     this.host = null;
   }
@@ -372,7 +504,7 @@ export class TableCounter {
 /** Read ?as=..&key=.. off a URL. */
 export function socketParams(url) {
   const q = new URL(url, "http://x").searchParams;
-  return { as: q.get("as") ?? "", key: q.get("key") ?? "", heir: q.get("heir") ?? "", id: q.get("id") ?? "", score: q.get("score") ?? "0", name: q.get("name") ?? "" };
+  return { as: q.get("as") ?? "", key: q.get("key") ?? "", wake: q.get("wake") ?? "", seat: q.get("seat") ?? "", heir: q.get("heir") ?? "", id: q.get("id") ?? "", score: q.get("score") ?? "0", name: q.get("name") ?? "" };
 }
 
 /** /v1/table/<code> -> code, or "" */

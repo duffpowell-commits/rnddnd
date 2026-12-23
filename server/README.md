@@ -17,9 +17,9 @@ from source and never do (`Net.url_for_build`).
 ## Run it
 
 ```sh
-node server/dm_server.mjs            # mock provider, port 8787, ledger in ./dm_ledger.json
-node --test --test-reporter=tap server/dm_server.test.mjs server/claude.test.mjs   # 30 tests, no network, no money
-python3 server/mutation_check.py     # breaks each of 42 guards on purpose; every one must go red
+DM_LEDGER_NEW=yes node server/dm_server.mjs   # first start; leave the setting off after that. mock provider, port 8787, ledger in ./dm_ledger.json
+node --test --test-reporter=tap server/dm_server.test.mjs server/claude.test.mjs server/ledger_restart.test.mjs   # no network, no money
+python3 server/mutation_check.py     # breaks each guard on purpose; every one must go red
 (cd server && npm ci && npx wrangler deploy --dry-run --outdir dist)   # Cloudflare bundle check
 ```
 
@@ -32,7 +32,8 @@ copy use `server/package.json` (the official Anthropic SDK and wrangler, version
 | `DM_PROVIDER` | `mock` | `mock` (free), `mock-metered` (a PRETEND price, to watch the cap trip), or `claude` (paid). Anything else refuses to start |
 | `DM_MODEL` | `claude-opus-5-5` | for `claude`: `claude-opus-5-5`, `claude-sonnet-5-5` or `claude-haiku-5-5` (prices in `lib/providers.mjs`) |
 | `DM_CAP_USD` | `5` | monthly cap. Can only LOWER the cap; `50` still means `5` |
-| `DM_LEDGER` | `dm_ledger.json` | where the month's count is kept |
+| `DM_LEDGER` | `dm_ledger.json` | the file that keeps the month's count. Blank is refused, and a missing one stops the server, the free mock's too. Free, pretend and paid money never share a file |
+| `DM_LEDGER_NEW` | none | `yes` on the very first start only: makes the ledger. Refused when one is already there, or when its `.mark` says one was, so it can't hide a lost file later |
 | `DM_TABLE_PASS` | none | optional shared word the host phone must send |
 | `DM_MOCK_PRICE_USD` | `0.25` | pretend price per call for `mock-metered` only |
 | `DM_API_KEY` | none | a live provider's key, when one exists. Never logged, never sent back |
@@ -44,9 +45,10 @@ copy use `server/package.json` (the official Anthropic SDK and wrangler, version
 
 - `beat` must be one of the 21 beats the rules engine emits (`lib/prompt.mjs`). The phone cannot
   send a prompt. The prompt is built here, so this is not a free chat endpoint.
-- Names are cut to 20 plain characters on one line. Damage is a whole number.
-- The answer is at most 2 short lines (3 for the opening). A line with a number the rules did not
-  give is dropped: the model made it up.
+- Names are cut to 20 plain letters on one line, without their digits ("Bo2" is "Bo" to the AI). Damage is a whole number.
+- The answer is at most 2 short lines (3 for the opening). A line may state one number, once:
+  the damage the dice gave, whole, in plain digits. `4.4`, `-4`, `4%`, `９`, "twelve" or "Damage: two" drops the
+  line, and a hero's name excuses nothing. Server and phone run the same cases (`line_cases.json`).
 - `200 {lines}` or an error: `400` bad request, `401` wrong pass, `402` cap reached, `413` too big,
   `429` slow down, `502` provider failed. On anything but 200 the phone uses its built-in line and
   stops asking for a while (30 s after a failure, 10 min after `402`).
@@ -76,6 +78,10 @@ copy answers health with `ok: false` and the reason, and every narrate with `503
 - **Made-up things are cut**: a line that names a creature or loot the Cellar Door doesn't hold
   (goblins, rats, gold, keys, treasure...) is dropped (`NOT_IN_ROOM`, same list on both sides). A
   hero's own gear and plain scenery pass. The prompt also tells the model what the room holds.
+- **A name never hides a word.** Both word checks read the whole line. A name only excuses its own
+  digits ("Bo2"), and only as a whole name. So a hero called Wolf or Gold gets the
+  built-in line whenever the AI says that name. The server and the phone run the same cases
+  (`line_cases.json`).
 - **Skip button**: any player (their SHEET) or the DM (TOOLS) can pull the robot DM's last line.
   It leaves every screen, the table hears "A line was skipped." (not why), and the next 3 beats
   come from the built-in lines (Rules action `pull_line`, `AI_REST`). The TV can't pull.
@@ -84,7 +90,9 @@ copy answers health with `ok: false` and the reason, and every narrate with `503
 ## How the cap holds (`lib/ledger.mjs`)
 
 **Until the end of Dec 26, 2026 (Central): up to $70** (Duff, Dec 21: "Raise it until Dec 26", to use
-OpenAI promo credits that end then). `PROMO_CAP_MICRO` / `PROMO_UNTIL` in `lib/ledger.mjs`; at
+OpenAI promo credits that end then). **OpenAI only**: with `DM_PROVIDER = "claude"` (or anything
+else) the ceiling is $5 today too, whatever `DM_CAP_USD` says, and money already spent on OpenAI this
+month counts against it. `PROMO_CAP_MICRO` / `PROMO_UNTIL` / `PROMO_PROVIDER` in `lib/ledger.mjs`; at
 12:00 AM Dec 27 Central the ceiling drops back to $5 on its own. December's spend still counts, so
 after Dec 26 the AI rests until Jan 1 if more than $5 was spent; January is a normal $5 month.
 For this to reach $70, the OpenAI-side monthly budget has to allow it too.
@@ -96,13 +104,25 @@ For this to reach $70, the OpenAI-side monthly budget has to allow it too.
    next start counts the hold as spent.
 3. After the call, the real cost replaces the hold. A failed call, or a cost it cannot read, is
    charged the full hold.
-4. A ledger file it cannot read locks spending. It never restarts from zero by itself.
+4. A ledger file it cannot read, or with any field missing or odd, locks spending. A missing file
+   stops the server from starting. `<ledger>.mark` holds a fingerprint and the
+   sums of the last write, so an older copy, another ledger or an edited one locks too. After a crash
+   the ledger may be one write ahead of its mark, and only if its sums are one real step on. Making a
+   ledger never writes over a file, even one that appears at that very moment, and never deletes one: if the
+   making fails halfway, what is there stays and locks until a person looks. A locked ledger is never
+   written to. It never restarts from zero by itself.
 5. The cap is `HARD_CAP_MICRO = 5_000_000` (micro-dollars) in code. Settings can lower it only.
 6. A new month (UTC) starts at zero. A clock set backwards does not reopen the old month.
 
 Limits a reviewer should know:
 
-- **One server per ledger file.** Two servers on two files would each allow the full cap.
+- **One server per ledger file, enforced.** `<ledger>.lock` is taken before the file is read and checked
+  before every write. A second server refuses to start; a lock left by a server that died on this
+  machine is taken over. Anything unclear (another machine, an unreadable lock) is refused, with the
+  file to delete in the message. A ledger with a second name (a hard link) is refused. Two servers on two *different* files would still each allow the full cap.
+- Putting an older ledger AND its older mark back together can't be told from the truth.
+- Every count is flushed to the disk before the call it pays for. That order is by design; a real power
+  cut has not been tested.
 - The count is this server's own arithmetic from the provider's reported token use and the price
   table in the provider. It is not the provider's invoice. When a real provider goes in, set a
   matching spend limit in that provider's own dashboard as well (Duff, on his account).
@@ -144,8 +164,9 @@ Only Duff can make it spend (`.github/workflows/dm_compare.yml`, checked by
 `tools/test_dm_compare_gate.py`). Asking for a run (the label `run-dm-compare` on a PR, or Actions ->
 dm-compare -> Run workflow once on main) only starts a `gate` job with no keys. The paid job runs in
 the `dm-paid` environment, which GitHub holds until its required reviewer presses Approve; the gate
-stops the run if `dm-paid` is missing or has no required reviewer. One-time setup, phone browser:
-Settings -> Environments -> New environment `dm-paid` -> tick Required reviewers -> add yourself ->
+stops the run unless `dm-paid` exists and Duff (`duffpowell-commits`) is its one and only required
+reviewer: no second person, no team. One-time setup, phone browser: Settings -> Environments -> New
+environment `dm-paid` -> tick Required reviewers -> add yourself and nobody else ->
 Save protection rules. Then each run waits for your Approve (Actions -> the run -> Review
 deployments). The lines land on the run's summary page.
 
@@ -197,24 +218,41 @@ The same Worker now also holds one **table room** per open table (`lib/relay.mjs
 | Call | What it does |
 |---|---|
 | `POST /v1/table` | opens a room: `{code, host_key}` (6-letter code). Capped at 50 tables a day (`TableCount`), table pass checked like `/v1/narrate`. |
-| `GET /v1/table/<code>?as=host&key=K` | the host's line (WebSocket). Wrong key: closed 4003. |
+| `GET /v1/table/<code>?as=host&key=K` | the host's line (WebSocket). Wrong key: closed 4003. `&wake=1` wakes a sleeping table. |
 | `GET /v1/table/<code>?as=seat` | a remote seat (WebSocket). Plain table messages both ways, as on Wi-Fi. At most 6 per table. |
 | `GET /v1/table/<code>?as=claim&heir=H&id=..&score=..&name=..` | an app phone asking to take the table over. |
 | `GET /play/?t=<code>` | the browser build for friends far away (copied in by the deploy). |
 
 - **Join rule** (enforced on the host phone, `scripts/rnd_relay.gd` `admits`): a new seat from
-  outside the room sits down only in the lobby with invites on; after START only a seat with its own key.
+  outside the room sits down only in the lobby with invites on; after START only a seat with its own
+  key in its own role (`rnd_table.gd` `seat_by_key`, the table's own test). The invite switch is part
+  of the checkpoint, so a table closed by its host stays closed after a handoff.
 - **Checkpoint**: the host sends the table's save (the same one it keeps for a restart) whenever the
   table moves, at most twice a second. Deleted when the session ends, or 24 h after the last one.
+- **Host silence**: the host says `{"t":"beat"}` every 3 s. A host whose line closed, or whose line is
+  open but has said nothing for 8 s (a frozen phone), counts as away: the seats are told, and app
+  phones may ask to take over. If it speaks again before 20 s it keeps the table. A beat is not
+  play: idle rooms still fall asleep after 30 min.
+- **Asleep**: after 30 min with no play everyone is hung up with 4002. If the host's line was open, only
+  that host opens the room again, with its key and `wake=1`, which its phone sends after WAKE THE
+  TABLE or a move at its table (`rnd_relay.gd` `play_on`). A redial or a reopened app doesn't. The
+  host has to be heard from after the 30 min for this; one that froze or left just before is replaced
+  as usual, and gets 2 x the takeover wait for it before anyone is hung up. Until then seats and takeovers are refused with 4002, and seats stop
+  knocking (`rnd_guest.gd` `hung_up`). If the host's line was already gone, a phone that joins again
+  may still take the table over.
 - **Handoff**: when the host has been silent for 20 s, the room picks the strongest phone that
-  asked (same rule as `scripts/rnd_election.gd`), gives it the checkpoint and a new host key, and
-  the old key stops working. The other seats are asked to say hello again to the new host.
+  asked (same rule as `scripts/rnd_election.gd`) and asks if it is still there. On `take` within 5 s
+  it gets the checkpoint and a new host key, and the old key stops working; else the next phone is
+  asked. Until a `take` nothing changes hands. A phone may only ask if its seat is in the checkpoint:
+  the host sends a proof per seat with each save (sha256 of role and seat key, `rnd_table.gd`
+  `host_proofs`), the phone sends its own, and a phone without one is shown nothing. The other seats are asked to say hello again to the new host.
 - **Limits**: 8 KB per seat message, 40-message burst then 4 a second per seat, 512 KB per host
-  message, idle rooms close after 30 min. Node copy: `RELAY_HANDOFF_S` (the bot uses 3 s),
+  message, rooms fall asleep after 30 min with no play. Node copy: `RELAY_HANDOFF_S` (the bot uses 3 s),
+  `RELAY_IDLE_S`,
   `RELAY_TABLES_PER_DAY`.
 - **Cost**: no AI call of its own; the cap is untouched. Cloudflare free plan (100,000 Durable Object
   requests and 13,000 GB-s a day; incoming WebSocket messages bill 20:1). Rooms do not use
   WebSocket hibernation yet: a room is billed for duration while phones are connected, which the
   free daily allowance covers at this game's size (estimate, not measured).
-- Tests: `node --test --test-reporter=tap server/relay.test.mjs` (20, one through real sockets);
+- Tests: `node --test --test-reporter=tap server/relay.test.mjs` (31, two table runs through real sockets);
   `python3 server/mutation_check.py` now breaks the relay's guards too.
