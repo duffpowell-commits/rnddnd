@@ -13,6 +13,7 @@ func _ready() -> void:
 		Quality.restore(get_tree())
 	if not $StudioSplash.finished:
 		await $StudioSplash.dismissed
+	await get_node("/root/Save").settle()      # the browser's newest save, before the title offers CONTINUE
 	# A guest who scanned the table's code goes straight to the title (it opens the join sheet).
 	var seen: bool = get_node("/root/Settings").get_value("intro_seen") or not Title.web_table().is_empty()
 	get_node("/root/Loader").go("res://scenes/title.tscn" if seen else "res://scenes/intro.tscn")

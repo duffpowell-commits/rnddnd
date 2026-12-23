@@ -28,6 +28,9 @@ var _start_ms := 0                      # when game code first runs (engine/driv
 func _ready() -> void:
 	_start_ms = Time.get_ticks_msec()
 	if not "--autoplay" in OS.get_cmdline_user_args():
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--cold-"):                              # tools/web_cold_close.py
+				get_parent().add_child.call_deferred(load("res://scripts/cold_close.gd").new())
 		queue_free()
 		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -2097,6 +2100,19 @@ func _absent_host_checks(game: Node, url: String) -> void:
 	await _frames(6)
 	_check(slept and asked and gone and still and out and woke and back and _find("WAKE THE TABLE") == null,
 		"HOST WAKES IT PASS (the host was told its table fell asleep; closing the app and tapping CONTINUE woke nothing and a friend was still refused; WAKE THE TABLE let him back to his hero)")
+	# Put off with NOT NOW, and then somebody plays on: the pop-up must be forgotten by the next view.
+	# (Left on record it broke every later view; found and fixed on PR #11, 5ba5133.)
+	net.relay.status = "asleep"
+	game = get_tree().current_scene
+	game._on_view()
+	await _frames(5)
+	var again: bool = _find("NOT NOW") != null
+	await _click("NOT NOW")
+	await _frames(5)
+	net.relay.status = "online"
+	game._on_view()
+	_check(again and typeof(game._sleep_box) == TYPE_NIL,        # a freed pop-up still counts as an object, and == null hides that
+		"SLEEP PUT OFF PASS (the pop-up closed with NOT NOW is forgotten once the table is awake)")
 	pat3.stop()
 	pat3.queue_free()
 
