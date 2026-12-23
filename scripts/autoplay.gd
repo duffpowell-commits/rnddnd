@@ -1855,8 +1855,11 @@ func _wide_checks(game: Node) -> void:
 						game._sheet()
 					"pause": game.pause()
 					"settings": load("res://scripts/settings_sheet.gd").open(game)
-				game.rv.visible = what == "room"
 				await _frames(5)
+				if what == "room":                                       # settled: now draw it, twice
+					game.rv.visible = true
+					await _frames(2)
+					game.rv.visible = false
 				seen += 1
 				for f in _wide_faults(game, float(shape[2])):
 					bad.append("%s, %s: %s" % [where, what, f])
@@ -1878,7 +1881,10 @@ func _wide_checks(game: Node) -> void:
 							for f in view_faults(held[who], ahead, panels, Rect2(Vector2.ZERO, game.size)):
 								hidden.append("%s, %s, %s: %s" % [where, words, who, f])
 						if ts == 3 and (shape[0] == "iPhone 11" or n % 2 == 0):
+							game.rv.visible = true
+							await _frames(2)
 							await _shot("wide_%s_%s_%s" % ["huge" if words == "as it is" else "longest", str(shape[0]).to_lower().replace(" ", "").replace(":", "x"), "left" if n % 2 == 1 else "right"])
+							game.rv.visible = false
 					captions += int(get_node("/root/Subs").showing() != "")
 					get_node("/root/Subs").clear()
 					game._dice_left = 0.0
@@ -2012,13 +2018,21 @@ static func view_faults(held: Dictionary, ahead: PackedVector2Array, panels: Dic
 		if pts.is_empty():
 			out.append("%s isn't there" % what)
 			continue
-		var off := 0
+		var lo := pts[0]
+		var hi := pts[0]
 		for p in pts:
+			lo = lo.min(p)
+			hi = hi.max(p)
+		var box := Rect2(lo, hi - lo).grow(0.5)                      # a panel or a screen edge that misses this can't touch any of the points
+		var off := 0
+		for p in pts if not screen.encloses(box) else PackedVector2Array():
 			off += int(not screen.has_point(p))
 		if off > 0:
 			out.append("%s is %d%% off the screen" % [what, ceili(100.0 * off / pts.size())])
 		for name in panels:
 			var r: Rect2 = (panels[name] as Rect2).grow(3.0)             # the hands sway a little
+			if not r.intersects(box):
+				continue
 			var under := 0
 			for p in pts:
 				under += int(r.has_point(p))
