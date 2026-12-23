@@ -3,11 +3,31 @@ extends Node
 ## these flags, reads what is printed here, and kills the browser). Never runs in a normal game.
 ##   --cold-win    a real solo fight at 4 frames a second until a skeleton falls, then it stands still
 ##   --cold-clear  the save is cleared, then it stands still
+##   --cold-clear-aborted  the same, and the browser aborts the clear's first transaction
+##   --cold-clear-refused  the same, and the browser aborts every write to its own store
 ##   --cold-read   what CONTINUE would open, printed once the title is up
 
 const Bot = preload("res://scripts/rnd_bot.gd")
 const SLOW_MS := 250                      # a struggling phone: the browser gets its turns only between frames
 var _slow := false
+
+const CLEARS := {"--cold-clear": 0, "--cold-clear-aborted": 1, "--cold-clear-refused": 1000}   # flag -> writes the browser aborts
+
+## Real aborts, from the browser itself: the next writes to the save store are rolled back.
+const ABORT_JS := """
+(function () {
+	const real = IDBDatabase.prototype.transaction;
+	let left = %d;
+	IDBDatabase.prototype.transaction = function () {
+		const t = real.apply(this, arguments);
+		if (left > 0 && arguments[1] === 'readwrite' && this.name.indexOf('saves:') === 0) {
+			left -= 1;
+			t.commit = function () { t.abort(); };
+		}
+		return t;
+	};
+})();
+"""
 
 
 func _ready() -> void:
@@ -29,7 +49,11 @@ func _run() -> void:
 		print("COLD READ ", sum(save.read()))
 		return
 	_slow = true
-	if "--cold-clear" in args:
+	for a in CLEARS:
+		if not a in args:
+			continue
+		if int(CLEARS[a]) > 0:
+			JavaScriptBridge.eval(ABORT_JS % int(CLEARS[a]), true)
 		save.clear()
 		print("COLD CLOSE ", sum(save.read()))
 		return

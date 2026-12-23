@@ -8,7 +8,9 @@ Last line: WEB COLD CLOSE PASS, or WEB COLD CLOSE FAIL: <reason> with exit 1.
 The real export in real Chromium with a real profile folder. The game fights until a skeleton falls, at
 4 frames a second (scripts/cold_close.gd), prints what it saved, and one second later every browser
 process is killed with SIGKILL: no goodbye, like a phone out of memory. A new browser on the same
-profile must find the same save. Then the same for a cleared save, which must stay cleared.
+profile must find the same save. A cleared save must stay cleared: after a plain clear, after one whose
+IndexedDB transaction the browser aborts, and (given time for Godot's slower copy) after one that the
+browser's own store never takes at all.
 
 Chromium: $CHROME_BIN or the one on PATH, as in web_smoke.py. Needs: pip install playwright.
 """
@@ -17,6 +19,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from web_smoke import Quiet, chrome
 
 GRACE_S = 1.0                             # a move is safe this long after it was made
+SLOW_S = 15.0                             # and this long when only Godot's own copy is left to carry it
+VISITS = [("--cold-win", GRACE_S), ("--cold-clear", GRACE_S),
+          ("--cold-win", GRACE_S), ("--cold-clear-aborted", GRACE_S),
+          ("--cold-win", GRACE_S), ("--cold-clear-refused", SLOW_S)]
 ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--no-sandbox"]
 
 
@@ -38,8 +44,8 @@ class Page(Quiet):
         self.wfile.write(body)
 
 
-def visit(base, profile, flag, prefix, kill, timeout=150):
-    """Open the game with one flag and return what it printed after `prefix`."""
+def visit(base, profile, flag, prefix, kill_after=None, timeout=150):
+    """Open the game with one flag and return what it printed after `prefix`. kill_after: seconds until SIGKILL."""
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(profile, executable_path=chrome(), headless=True, args=ARGS,
@@ -55,14 +61,14 @@ def visit(base, profile, flag, prefix, kill, timeout=150):
             got = next((t for t in said if t.startswith(prefix)), None)
         if got is None:
             raise RuntimeError("%s printed nothing in %ds; last words: %s" % (flag, timeout, said[-4:]))
-        if kill:
-            time.sleep(GRACE_S)
+        if kill_after is not None:
+            time.sleep(kill_after)
             subprocess.run(["pkill", "-KILL", "-f", profile], check=False)
         try:
             ctx.close()
         except Exception:
             pass                                                # it was killed: that is the point
-    if kill:
+    if kill_after is not None:
         time.sleep(1.0)
         for f in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
             try:
@@ -79,9 +85,9 @@ def main():
     base = "http://127.0.0.1:%d/index.html" % srv.server_address[1]
     profile = tempfile.mkdtemp(prefix="coldclose-")
     try:
-        for flag in ("--cold-win", "--cold-clear"):
-            saved = visit(base, profile, flag, "COLD CLOSE", kill=True)
-            found = visit(base, profile, "--cold-read", "COLD READ", kill=False)
+        for flag, grace in VISITS:
+            saved = visit(base, profile, flag, "COLD CLOSE", kill_after=grace)
+            found = visit(base, profile, "--cold-read", "COLD READ")
             print("%s: saved [%s], after a cold close [%s]" % (flag, saved, found), flush=True)
             if "FAILED" in saved or (flag == "--cold-win" and "skeletons down 1" not in saved):
                 print("WEB COLD CLOSE FAIL: the fight never got to a fallen skeleton: " + saved)
