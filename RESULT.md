@@ -13,6 +13,60 @@ rules), **server tests** (node), **bot** (the autoplay run: real taps, real sock
 one build box), **browser** (a desktop browser on the build box), **device** (a real phone).
 **There is no device evidence. None.**
 
+## A0. Fixes after the review of `7d5ea58` (Dec 22 2026)
+
+- **The month's count can't quietly start over.** A blank `DM_LEDGER` is refused, a missing file stops
+  a server whose calls cost anything, `DM_LEDGER_NEW=yes` makes the first one and only the first one,
+  every field must be there, one server per file (lock taken before the file is read, checked before
+  every write), and each count is flushed to the disk before its call. Real processes, killed and
+  raced: `server/ledger_restart.test.mjs`. **Second round** (review of `4a7a190`): the free mock needs
+  `DM_LEDGER_NEW` too, free / pretend / paid money never share a file, an older copy put back locks
+  (`<ledger>.mark`), hard links are refused, and a month must be a real month.
+- **Third round** (review of `1608e43`): each ledger has its own id, every write names the one before it,
+  and the mark keeps the last one's fingerprint, so no other ledger can stand in for it. Making and
+  opening a ledger are separate steps, and opening never starts from zero. The AI gets hero names
+  without their digits, so no digit is excused any more; number words are out, before or after a label.
+  Of the game's 135 built-in lines, this rule would drop one ("Natural 20!"); it only reads AI lines.
+- **Fourth round** (review of `bbf0264`): a new ledger is published only if its name is free, by the disk
+  itself and not by a look beforehand, and a crash's one write ahead opens only when its sums are one of
+  the five steps the server can take (hold, refusal, call back, restart, new month). 120 random steps,
+  each cut off between the two files, all open. A forged step that is also a possible one can't be told
+  from a real one.
+- **Fifth round** (review of `56ce1e7`): a making that fails halfway deletes nothing, because the file at
+  that name may be somebody else's by then. The half that stays never opens. A ledger swapped in while one
+  is being made locks too, and a locked ledger is never written to (a health check in a new month did).
+- **One number, once.** A narrated line may state only the damage, whole, in plain digits: no `4.4`,
+  `-4`, `4%`, `９`, "twelve damage". One list of cases
+  for server and phone: `server/line_cases.json`.
+- **Lines on their way survive a restart** (`Table.snapshot` `pending`): spoken once, in order, in the
+  built-in words. An answer that arrived but waits its turn is saved too. **A late answer can't reach the next session**: on `7d5ea58` it put the old table on
+  the new one's screen (`Table.close`, called by `Net.stop`).
+- **Bot**: `LIVE DM KILLED PASS` kills the real server mid-fight; `REAL BLOW PASS` takes a blow the
+  host rolled, in first person; `TV BLOW PASS` reads one off the table screen; `FIGHT FEEL PASS` no
+  longer counts the staged blow.
+- **Proof**: `docs/proof/review_fixes_pr2_2026-12-22.txt`. **Not proven**: a power cut, two servers on
+  two different files, an older ledger put back together with its older mark, a real phone, TV or Safari. "Two skeletons" and "one clean blow" are
+  allowed on purpose.
+
+## Z2. Fixes for Vig's review of `c9634a9` (Dec 22 2026)
+
+- **The $70 promo is OpenAI's only.** The ledger now knows who it pays (`Ledger({provider})`,
+  `PROMO_PROVIDER`). The same settings on Claude stop at $5, and what OpenAI already cost this month
+  counts. Tests run the real Worker class and the real `start()`: `server/cap_provider.test.mjs`.
+- **Only Duff can approve the paid comparison.** The gate stops unless `dm-paid` has exactly one
+  required reviewer, a person, `duffpowell-commits` (`tools/test_dm_compare_gate.py`, 16 cases).
+- **A name never hides a word.** Tone and made-up-thing checks read the whole line. A name excuses
+  nothing, digits included. One list of cases for server and phone:
+  `server/line_cases.json`.
+- **Numbers in any script** (second look, on `c5c9544`), then **signs, decimals and split numbers**
+  (third look, on `4311d19`): one strict rule now, written in #2 and merged here. See A0.
+- **Proof**: `docs/proof/review_fixes_2026-12-22.txt` (each round's new tests red on the head it
+  reviewed; 110 server and 50 game guards broken on purpose, all caught).
+- **Known gaps**: banned words in look-alike letters still get through; a hero called Wolf or Gold gets the built-in line whenever the AI says that name,
+  and that call is still paid for. Approvals can only be proven to be Duff's GitHub login: studio
+  agents post under the same account, so "agents never press Approve" is a rule, not a lock. No live
+  call has been made.
+
 ## Z. Claude provider + $5 budget notices (Dec 21 2026, stacked PR into this branch)
 
 Duff, Dec 21 05:11 UTC: "plug the dnd game into your api for the 5 dollars a month budget", then

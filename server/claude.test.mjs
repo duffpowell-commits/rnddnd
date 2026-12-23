@@ -11,7 +11,7 @@ const SPEND = { DM_PROVIDER: "claude", DM_SPEND_OK: "duff-approved-spend", DM_AP
 const BEAT = { table: "abc123", beat: "pc_hit", persona: "torch", ctx: { who: "Mara", target: "Skeleton", dmg: 4 } };
 const OK = {
   stop_reason: "end_turn",
-  content: [{ type: "thinking", thinking: "" }, { type: "text", text: "Bone splinters under Mara's blade.\nFour cuts deep. The Skeleton reels." }],
+  content: [{ type: "thinking", thinking: "" }, { type: "text", text: "Bone splinters under Mara's blade.\nThe edge cuts deep. The Skeleton reels." }],
   usage: { input_tokens: 300, output_tokens: 40, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
 };
 function fake(reply) {
@@ -32,7 +32,7 @@ test("claude: sends the model's settings and reads back the lines and the real t
     assert.deepEqual(sent.messages, [{ role: "user", content: "U" }]);
     assert.equal(sent.system, "S");
     assert.deepEqual(sent.output_config, { effort: "low" });
-    assert.equal(r.text, "Bone splinters under Mara's blade.\nFour cuts deep. The Skeleton reels.");
+    assert.equal(r.text, "Bone splinters under Mara's blade.\nThe edge cuts deep. The Skeleton reels.");
     assert.equal(r.input_tokens, 300);
     assert.equal(r.output_tokens, 40);
   }
@@ -148,8 +148,12 @@ test("Durable Object store: the count survives a restart, a crash's hold is coun
   assert.equal(b.status().spent_usd, 0.01, "an open hold counts as spent after a restart");
   void t;
   kv.set("ledger", "{garbage");
-  const c = new Ledger({ store, now: () => NOW });
+  let later = NOW;
+  const c = new Ledger({ store, now: () => later });
   assert.equal(c.reserve(1), null, "an unreadable ledger spends nothing");
+  later = new Date(NOW.getTime() + 40 * 86400000);
+  c.status();
+  assert.equal(kv.get("ledger"), "{garbage", "and a health check in the next month writes no zero over it");
   const d = new Ledger({ store: { read: () => { throw new Error("storage down"); }, write: () => {} }, now: () => NOW });
   assert.equal(d.reserve(1), null, "a store that can't be read spends nothing");
 });

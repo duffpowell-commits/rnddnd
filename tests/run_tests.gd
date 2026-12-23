@@ -17,6 +17,7 @@ const QR = preload("res://scripts/rnd_qr.gd")
 const Net = preload("res://scripts/rnd_net.gd")
 const Game = preload("res://scripts/game.gd")
 const Relay = preload("res://scripts/rnd_relay.gd")
+const Guest = preload("res://scripts/rnd_guest.gd")
 const Title = preload("res://scripts/title.gd")
 
 var n := 0
@@ -860,6 +861,8 @@ class FakeDM:
 				done.call(200, {"lines": ["(live) %s" % str(body.beat)]})
 			"late":
 				waiting.append(func(): done.call(200, {"lines": ["(live) %s" % str(body.beat)]}))
+			"hang":                                                 # no answer until the phone's own timeout
+				waiting.append(func(): done.call(0, {}))
 			"down":
 				done.call(0, {})
 			"cap":
@@ -972,23 +975,153 @@ func test_rnd_live_dm_falls_back_to_authored_lines() -> void:
 	# A transport that answers twice is heard once.
 	var twice := Narrator.Remote.new()
 	twice.transport = func(_b: Dictionary, done: Callable):
-		done.call(200, {"lines": ["one"]})
-		done.call(200, {"lines": ["two"]})
+		done.call(200, {"lines": ["dust"]})
+		done.call(200, {"lines": ["ash"]})
 	var heard: Array = []
 	twice.request("door", {}, "torch", func(lines: Array): heard.append_array(lines))
-	check(heard == ["one"], "one beat, one answer")
+	check(heard == ["dust"], "one beat, one answer")
+
+
+func _play_until(rig: Rig, stop_when: Callable) -> void:
+	var guard := 0
+	while not stop_when.call() and guard < 300:
+		guard += 1
+		rig.play(1)
+
+
+func test_rnd_live_dm_dies_in_the_middle_of_a_fight() -> void:
+	var plain := Rig.new(42, true)
+	_solo_run(plain)
+	var fake := FakeDM.new()
+	var rig := _live_rig(42, fake)
+	var c: RefCounted = rig.join("player", "Solo")
+	c.act({"t": "persona", "persona": "torch"})
+	c.act({"t": "start"})
+	_play_until(rig, func(): return bool(rig.table.state.flags.fight))
+	var before := _said(rig.table.state).size()
+	fake.mode = "hang"                                          # the server is killed: questions go out, nothing comes back
+	var dice := int(rig.table.state.rng)
+	_play_until(rig, func(): return fake.waiting.size() >= 3)
+	check(fake.waiting.size() >= 3 and int(rig.table.state.rng) != dice, "dice are rolled and the fight goes on while %d lines hang" % fake.waiting.size())
+	check(_said(rig.table.state).size() == before, "nothing is said out of turn meanwhile")
+	fake.flush()
+	fake.mode = "down"
+	check(rig.table.narrator.provider.fell_back >= 3 and _said(rig.table.state).size() >= before + 3, "each hung beat gets its built-in line when the wait runs out")
+	rig.play()
+	check(rig.table.state.phase == "ended", "the session plays to its end")
+	var no_rev := func(st: Dictionary) -> String:                 # `rev` only counts updates sent to seats
+		var d: Dictionary = JSON.parse_string(_strip(st))
+		d.erase("rev")
+		return JSON.stringify(d)
+	check(no_rev.call(rig.table.state) == no_rev.call(plain.table.state), "same dice, health and ending as with no server at all")
+	var remote: RefCounted = rig.table.narrator.provider
+	check(_said(rig.table.state).size() == remote.live + remote.fell_back, "every beat was spoken once: %d from the server, %d built in, %d said" % [remote.live, remote.fell_back, _said(rig.table.state).size()])
+
+
+func test_rnd_host_restart_keeps_lines_still_on_their_way() -> void:
+	# Vig's review of 7d5ea58: a line asked for and not yet spoken was lost when the host app restarted.
+	for turns in [1, 6, 14]:
+		var plain := Rig.new(42, true)
+		var fake := FakeDM.new()
+		fake.mode = "late"
+		var rig := _live_rig(42, fake)
+		for r in [plain, rig]:
+			var c: RefCounted = r.join("player", "Solo")
+			c.act({"t": "persona", "persona": "torch"})
+			c.act({"t": "start"})
+			r.play(turns)
+		check(_said(rig.table.state).is_empty() and fake.waiting.size() >= 1, "%d turns in, every line is still on its way (%d)" % [turns, fake.waiting.size()])
+		var saved := JSON.stringify(JSON.from_native(rig.table.snapshot()))
+		var back: RefCounted = Table.restore(JSON.to_native(JSON.parse_string(saved)))
+		check(_said(back.state) == _said(plain.table.state), "%d turns in: after a restart each one is said once, in order, in the built-in words" % turns)
+		var said := _said(back.state)
+		fake.flush()
+		check(_said(back.state) == said, "the old answers never reach the restarted table")
+	# An answer that had arrived but was waiting its turn keeps its own words.
+	var fake2 := FakeDM.new()
+	fake2.mode = "late"
+	var rig2 := _live_rig(42, fake2)
+	var c2: RefCounted = rig2.join("player", "Solo")
+	c2.act({"t": "start"})
+	rig2.play(6)
+	var last: Callable = fake2.waiting.pop_back()
+	last.call()
+	var back2: RefCounted = Table.restore(JSON.to_native(JSON.parse_string(JSON.stringify(JSON.from_native(rig2.table.snapshot())))))
+	var words := _said(back2.state)
+	check(words.size() >= 2 and words[-1].begins_with("(live) ") and not words[0].begins_with("(live) "), "a line that had already come back is kept as it was: %s" % str(words))
+
+
+func test_rnd_an_answer_waiting_its_turn_is_on_the_saved_checkpoint() -> void:
+	# The real path: the phone's own save file, written by Net, read back by CONTINUE.
+	var net: Node = root.get_node("Net")
+	var save: Node = root.get_node("Save")
+	save.clear()
+	var fake := FakeDM.new()
+	fake.mode = "late"
+	net.next_seed = 42
+	net.start_solo("torch", "Solo")
+	var remote := Narrator.Remote.new()
+	remote.transport = fake.ask
+	net.table.narrator.use(remote)
+	net.client.act({"t": "start"})
+	net.client.act({"t": "hand", "item": "blade"})
+	check(fake.waiting.size() >= 2 and save.exists(), "two lines are on their way and the table is saved")
+	var last: Callable = fake.waiting.pop_back()
+	last.call()                                                 # the later one arrives first: it has to wait its turn
+	check(_said(net.table.state).is_empty(), "nothing is spoken out of turn")
+	check(net.resume(save.read()), "the app was closed and CONTINUE opens the table")
+	var words := _said(net.table.state)
+	check(words.size() >= 2 and words[-1].begins_with("(live) ") and not words[0].begins_with("(live) "), "the answer that had arrived kept its words, the other got the built-in line: %s" % str(words))
+	net.stop()
+	save.clear()
+
+
+func test_rnd_a_late_line_never_reaches_the_next_session() -> void:
+	# Quit while a line is on its way, open another table: the old answer must land on nothing.
+	var net: Node = load("res://scripts/rnd_net.gd").new()
+	root.add_child(net)
+	var fake := FakeDM.new()
+	fake.mode = "late"
+	net.next_seed = 42
+	net.start_solo("torch", "Solo")
+	var remote := Narrator.Remote.new()
+	remote.transport = fake.ask
+	net.table.narrator.use(remote)
+	net.client.act({"t": "start"})
+	net.client.act({"t": "hand", "item": "blade"})
+	check(fake.waiting.size() >= 1, "a line is on its way")
+	var old: RefCounted = net.table
+	net.start_solo("host", "Next")
+	var now := str(net.table.session)
+	check(old != net.table and str(net.client.view.session) == now, "another session is open")
+	fake.flush()
+	check(str(net.client.view.session) == now and str(net.client.view.phase) == "lobby", "the old table's answer did not take the screen over")
+	check(_said(old.state).is_empty(), "and it was not spoken anywhere")
+	net.stop()
+	net.queue_free()
 
 
 func test_rnd_live_dm_lines_are_cleaned_on_the_phone() -> void:
 	var R := Narrator.Remote
-	var ctx := {"who": "Ann", "target": "Bo2", "dmg": 4}
-	check(R.clean(["One.", "", "Two.", "Three."], ctx, 2) == ["One.", "Two."], "at most two lines")
-	check(R.clean(["One.", "Two.", "Three.", "Four."], ctx, 3).size() == 3, "three for the opening")
+	var ctx := {"who": "Ann", "target": "Bo", "dmg": 4}
+	check(R.clean(["Dust.", "", "Bone.", "Ash."], ctx, 2) == ["Dust.", "Bone."], "at most two lines")
+	check(R.clean(["Dust.", "Bone.", "Ash.", "Smoke."], ctx, 3).size() == 3, "three for the opening")
 	check(str(R.clean(["x".repeat(400)], ctx, 2)[0]).length() == Narrator.MAX_CHARS, "a long line is cut")
-	check(R.clean(["Ann hits Bo2 for 4.", "Bo2 loses 12 teeth."], ctx, 2) == ["Ann hits Bo2 for 4."], "a number the dice did not give is dropped; a name's own digit is fine")
+	check(R.clean(["Ann hits Bo for 4.", "Bo loses 12 teeth."], ctx, 2) == ["Ann hits Bo for 4."], "a number the dice did not give is dropped")
 	check(R.clean(["You find 3 potions."], {"who": "Ann"}, 2).is_empty(), "no damage in the facts: no numbers at all")
 	check(R.clean(["It\treels\nback."], ctx, 2) == ["It reels back."], "control characters become spaces")
 	check(R.clean("not a list", ctx, 2).is_empty() and R.clean([7, null, {"a": 1}], ctx, 2).is_empty(), "odd shapes are ignored")
+
+
+func test_rnd_one_number_once_and_only_the_damage() -> void:
+	# Same cases as the server's (server/line_cases.json).
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://server/line_cases.json"))
+	check(data.cases.size() >= 14, "the shared cases are there (%d)" % data.cases.size())
+	for c in data.cases:
+		var got: Array = Narrator.Remote.clean(c.text, {"who": c.who, "target": c.target, "dmg": int(c.dmg), "tone": c.tone}, 2)
+		check(got == c.keep, "%s: got %s" % [c.why, str(got)])
+	# A name is never read as a pattern, and never excuses a digit.
+	check(Narrator.Remote.clean(["Rolls 7.", "Bones."], {"who": ".*", "target": "(", "dmg": 4}, 2) == ["Bones."], "a name full of pattern signs excuses nothing")
 
 
 func test_rnd_live_dm_is_sent_the_beat_and_nothing_private() -> void:
@@ -1109,7 +1242,7 @@ func test_rnd_made_up_monsters_and_loot_are_cut_on_the_phone() -> void:
 	check(R.clean(["A goblin laughs in the dark.", "The Skeleton turns."], ctx, 2) == ["The Skeleton turns."], "a creature that isn't in the room is cut")
 	check(R.clean(["Gold glints in the chest."], ctx, 2).is_empty() and R.clean(["A key hangs there."], ctx, 2).is_empty(), "loot that isn't there is cut")
 	check(R.clean(["Ann raises her shield.", "Rattling bones."], ctx, 2).size() == 2, "a hero's gear and whole words only (rattling is not rat)")
-	check(R.clean(["Wolf hits the Skeleton."], {"who": "Wolf", "target": "Skeleton", "dmg": 4}, 2).size() == 1, "a hero named like a monster is still the hero")
+	check(R.clean(["Wolf hits the Skeleton."], {"who": "Wolf", "target": "Skeleton", "dmg": 4}, 2).is_empty(), "a hero called Wolf gets the built-in line: the word can't be told from a wolf in the room")
 
 
 func test_rnd_anyone_can_pull_the_robot_dms_last_line() -> void:
@@ -1152,6 +1285,229 @@ func test_rnd_remote_seats_join_only_in_the_lobby_with_invites_on() -> void:
 	check(relay.admits({"t": "hello", "role": "player", "token": a.token}), "after START: a seat coming back with its key gets in")
 	check(not relay.admits({"t": "hello", "role": "player", "token": "made-up"}), "a made-up key is a new seat, so it stays out")
 	relay.free()
+
+
+## PR #4 review (Dec 22): the relay let a known key in whatever role it asked for, while the table
+## only gives a seat back to key AND role, so a mismatch sat down as a new seat at a closed table.
+func test_rnd_a_key_shown_with_another_role_is_a_new_seat_at_both_doors() -> void:
+	var rig := Rig.new(2106)
+	var a: RefCounted = rig.join("player", "A")
+	var relay: Node = Relay.new()
+	relay.table = rig.table
+	relay.invites = false
+	var before: int = rig.table.seats.size()
+	for role in ["tv", "dm"]:
+		var hello := {"t": "hello", "role": role, "token": a.token}
+		check(not relay.admits(hello), "invites off: a player's key asking for a %s seat stays out" % role)
+		if relay.admits(hello):
+			rig.table.handle(77, hello)
+	check(rig.table.seats.size() == before, "and no new seat appeared at the closed table")
+	check(relay.admits({"t": "hello", "token": a.token}), "a hello that names no role is a player's, as at the table")
+	relay.invites = true
+	a.act({"t": "start"})
+	check(not relay.admits({"t": "hello", "role": "tv", "token": a.token}), "after START: the same")
+	relay.free()
+
+
+## PR #4 review (Dec 22): the checkpoint left the invite switch out, so a takeover (or the host
+## app reopening its save) opened a table its host had closed.
+func test_rnd_closed_invites_stay_closed_on_the_next_host() -> void:
+	var rig := Rig.new(2107)
+	rig.table.remote = {"code": "abc234", "heir": "heirkey"}
+	var a: RefCounted = rig.join("player", "A")
+	var relay: Node = Relay.new()
+	relay.table = rig.table
+	relay.invites = false
+	var data := JSON.stringify(JSON.from_native(rig.table.snapshot()))
+	var next: Node = Relay.new()
+	next.table = Table.restore(JSON.to_native(JSON.parse_string(data)))
+	check(not next.invites and not next.admits({"t": "hello", "role": "player", "token": ""}), "the host closed the table: the phone that takes it over keeps it closed")
+	check(next.admits({"t": "hello", "role": "player", "token": a.token}), "and its seats still come back")
+	relay.invites = true
+	next.table = Table.restore(rig.table.snapshot())
+	check(next.invites and next.admits({"t": "hello", "role": "player", "token": ""}), "an open table stays open")
+	var old: Dictionary = rig.table.snapshot()
+	old.erase("invites")
+	check(Table.restore(old).get("invites") == true, "a save from before this switch was kept opens as it did then")
+	next.free()
+	relay.free()
+
+
+## PR #4 review (Dec 22): a frozen host phone keeps its line open, so its seats never noticed.
+func test_rnd_a_seat_notices_a_host_that_went_silent_with_the_line_open() -> void:
+	var g: Node = Guest.new()
+	for i in 200:
+		g.listen_for(0.1)
+	check(g.host_gone_for() == 0.0 and g._lost_at < 0, "a far seat doesn't time its host: its room does")
+	# On the same Wi-Fi nobody else can tell it. A host may freeze before its first heartbeat, so the
+	# wait starts with the line, not with a heartbeat (second review of PR #4).
+	g.direct = true
+	g.heard({"t": "welcome", "seat": "s2", "token": "k", "role": "player", "session": ""})
+	for i in int(g.QUIET_AFTER / 0.1) + 2:
+		g.listen_for(0.1)
+	check(g._lost_at >= 0, "a host that froze before its first heartbeat counts as gone")
+	g.heard({"t": "beat"})
+	check(g._lost_at < 0, "until it speaks")
+	for i in int(g.QUIET_AFTER / 0.1) - 2:
+		g.listen_for(0.1)
+	check(g._lost_at < 0, "a short silence is nothing")
+	g.heard({"t": "beat"})
+	for i in 5:
+		g.listen_for(0.1)
+	check(g._lost_at < 0, "each heartbeat starts the wait over")
+	g.listen_for(120.0)
+	check(g._lost_at < 0, "this phone's own sleep (one long frame) is not the host's silence")
+	for i in int(g.QUIET_AFTER / 0.1) + 2:
+		g.listen_for(0.1)
+	check(g._lost_at >= 0, "a silent host counts as gone though its line is open")
+	g.heard({"t": "beat"})
+	check(g._lost_at < 0, "and as back when it speaks again")
+	g.heard({"t": "host_away"})
+	check(g._lost_at >= 0, "a far seat hears it from the room")
+	g.heard({"t": "host_awake"})
+	check(g._lost_at < 0, "and hears when the quiet host woke up")
+	g.free()
+
+
+## Second review of PR #4: a table nobody played for 30 minutes is hung up on, but its host may
+## still be sitting there. The seats must stop knocking, and only a move at the host's table reopens it.
+func test_rnd_a_sleeping_table_waits_for_its_host_to_play_on() -> void:
+	var g: Node = Guest.new()
+	g.hung_up(1006)
+	check(g.status != "refused" and g._lost_at >= 0, "a line that just dropped keeps knocking")
+	g.hung_up(4002)
+	check(g.status == "refused" and g.refusal == g.ASLEEP and g._lost_at < 0, "a sleeping table: this seat stops knocking, says why, and never asks to take over")
+	g.free()
+	# Fourth review: a finished table, or a code with no table, is no lost host either.
+	for code in [4001, 4004]:
+		var over: Node = Guest.new()
+		over.hung_up(code)
+		check(over.status == "refused" and over.refusal != "" and over.refusal != over.ASLEEP and over._lost_at < 0, "close code %d: this seat stops knocking and says why" % code)
+		over.free()
+	var ended: Node = Guest.new()
+	ended.client.persist = false
+	ended.heard({"t": "view", "v": {"role": "player", "phase": "ended"}})
+	ended.heard({"t": "over"})
+	check(ended.status == "refused" and ended.refusal == ended.OVER and str(ended.client.view.phase) == "ended", "told the session is over: it keeps the ending on screen and hangs up")
+	ended.free()
+	var rig := Rig.new(2108)
+	var a: RefCounted = rig.join("player", "A")
+	var b: RefCounted = rig.join("player", "B")
+	a.act({"t": "start"})
+	a.act({"t": "hand", "item": "blade"})
+	b.act({"t": "hand", "item": "torch"})
+	var relay: Node = Relay.new()
+	relay.watch(rig.table)
+	relay.status = "asleep"
+	rig.table.changed.emit()
+	check(relay.status == "asleep", "the table passing a turn by itself wakes nothing")
+	a.act({"t": "no-such-move"})
+	check(relay.status == "asleep", "nor does a refused move")
+	check(not "wake=" in relay.host_url(), "a line that only redials (a dropped line, an app opened again) doesn't ask to wake the table")
+	a.act({"t": "listen"})
+	check(relay.status == "reconnecting" and "wake=1" in relay.host_url(), "somebody plays on: the host asks for its room again, and says so")
+	relay.status = "online"
+	relay.play_on()
+	check(relay.status == "online", "a table that is awake has nothing to wake")
+	relay.free()
+
+
+## Third review of PR #4: a phone that joins again by the code starts with an empty screen, and with
+## the host gone nobody tells it how to take the table over. It has to remember that itself.
+func test_rnd_an_app_that_joins_again_still_knows_how_to_take_the_table_over() -> void:
+	var c: RefCounted = Client.new()                              # a phone on the host's Wi-Fi: it never used the code
+	c.role = "player"
+	c.on_msg({"t": "welcome", "seat": "s2", "token": "mykey", "role": "player", "session": "wifi-session"})
+	c.on_msg({"t": "view", "v": {"role": "player", "heir": {"code": "zz9zz9", "heir": "heirkey"}}})
+	check(Client.recall("code:zz9zz9", "player") == "mykey", "a Wi-Fi player who later comes back by the code still has the key to its own seat")
+	var net: Node = Net.new()
+	net.my_role = "player"
+	net.remote_code = "zz9zz9"
+	net.client.token = "mykey"
+	check(str(net.heir_card().get("heir", "")) == "heirkey" and str(net.heir_card().get("code", "")) == "zz9zz9", "joined again with no host to ask: this phone still has the takeover key it was given")
+	# Fourth review: that key belongs to the seat it was given to, not to the phone.
+	net.my_role = "dm"
+	net.client.token = ""
+	check(net.heir_card().is_empty(), "the same phone joining as the dungeon master holds no seat there, so it can't take the table")
+	net.my_role = "player"
+	check(net.heir_card().is_empty(), "nor can it as a player without its seat key")
+	net.client.token = "someone-else"
+	check(net.heir_card().is_empty(), "nor with another seat's key")
+	net.client.token = "mykey"
+	net.remote_code = "yy8yy8"
+	check(net.heir_card().is_empty(), "and only for that table")
+	net.remote_code = ""
+	check(net.heir_card().is_empty(), "and not for a table on the Wi-Fi it knows nothing about")
+	net.client = c
+	check(str(net.heir_card().get("heir", "")) == "heirkey", "while the host answers, its own word counts")
+	var bot: RefCounted = Client.new()
+	bot.persist = false
+	bot.role = "player"
+	bot.token = "k2"
+	bot.on_msg({"t": "view", "v": {"role": "player", "heir": {"code": "xx7xx7", "heir": "k"}}})
+	net.client = Client.new()
+	net.client.token = "k2"
+	net.remote_code = "xx7xx7"
+	check(net.heir_card().is_empty(), "a stand-in seat keeps nothing on the device")
+	net.free()
+
+
+## Fifth review: a new seat learned how to take the table over up to half a second before the room had
+## a checkpoint with that seat in it. The room gets the checkpoint first now.
+func test_rnd_a_new_seat_is_saved_before_it_hears_about_it() -> void:
+	var rig := Rig.new(2110)
+	rig.join("player", "A")
+	var order: Array = []
+	var snap := [{}]
+	rig.table.sat.connect(func():
+		order.append("save")
+		snap[0] = rig.table.snapshot())
+	rig.table.outbox.connect(func(_p: int, m: Dictionary): order.append(str(m.t)))
+	var b: RefCounted = rig.join("player", "B")
+	check(order.size() >= 2 and order[0] == "save" and order[1] == "welcome", "the save comes before the welcome")
+	check(Table.restore(snap[0]).seat_by_key(b.token, "player") == b.seat, "and the new seat is in it")
+	order.clear()
+	b.hello()
+	check(not "save" in order, "coming back to a seat the table already has saves nothing extra")
+
+
+## Fourth review of PR #4: a phone handed a table it has no seat at must not become its host.
+func test_rnd_a_phone_only_hosts_a_table_it_has_a_seat_at() -> void:
+	var rig := Rig.new(2109)
+	var a: RefCounted = rig.join("player", "A")
+	var snap: Dictionary = JSON.to_native(JSON.parse_string(JSON.stringify(JSON.from_native(rig.table.snapshot()))))
+	var net: Node = Net.new()
+	check(net.table_for(snap, a.token, "player") != null, "its own key and role: this phone may host it")
+	check(net.table_for(snap, a.token, "dm") == null, "its key in another role: no")
+	check(net.table_for(snap, "", "player") == null and net.table_for(snap, "made-up", "player") == null, "no key, or one the table doesn't know: no")
+	check(net.table_for({}, a.token, "player") == null and net.table_for(null, a.token, "player") == null, "a checkpoint that can't be read: no")
+	net.free()
+
+
+## Sixth review: the room must know who has a seat in the checkpoint without reading it, and without
+## showing it to a phone that has none. The host sends a proof per seat that could host; a phone that
+## asks sends its own.
+func test_rnd_the_room_gets_a_proof_for_each_seat_that_could_host() -> void:
+	var rig := Rig.new(2111)
+	var a: RefCounted = rig.join("player", "A")
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var tv: RefCounted = rig.join("tv", "")
+	var web: RefCounted = Client.new()                        # a browser tab: it cannot host
+	web.persist = false
+	web.app = false
+	web.role = "player"
+	var peer := rig.clients.size()
+	rig.clients.append(web)
+	rig.online[peer] = true
+	web.send.connect(func(m: Dictionary): rig.table.handle(peer, JSON.parse_string(JSON.stringify(m))))
+	web.hello()
+	var proofs: Array = rig.table.host_proofs()
+	check(proofs.size() == 2 and Table.seat_proof("player", a.token) in proofs and Table.seat_proof("dm", dm.token) in proofs, "an app player and the DM phone: one each")
+	check(not Table.seat_proof("tv", tv.token) in proofs and not Table.seat_proof("player", web.token) in proofs, "the table screen and a browser seat: none")
+	check(not Table.seat_proof("dm", a.token) in proofs, "a key in another role proves nothing")
+	var all := JSON.stringify(proofs)
+	check(not a.token in all and not dm.token in all, "no seat key is in there")
+	check(Table.seat_proof("player", "abc") == "4b9d6afca04952cb0cbbf9466a880b22d00921c300553fcf17d7a1fcb01fde95", "the same proof the server tests make")
 
 
 func test_rnd_only_app_players_and_the_dm_learn_the_heir_key() -> void:

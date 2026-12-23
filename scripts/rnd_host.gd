@@ -16,6 +16,8 @@ var ws_port := 0
 var lan_port := 47474
 var device_id := ""
 var beacons_sent := 0
+var beat_every := 3.0                     # seconds between heartbeats to the phones on the Wi-Fi (rnd_guest.gd listens)
+var _beat := 0.0
 var _tcp := TCPServer.new()
 var _peers: Dictionary = {}               # peer id -> WebSocketPeer
 var _next_peer := 1
@@ -96,6 +98,11 @@ func _process(dt: float) -> void:
 		elif st == WebSocketPeer.STATE_CLOSED:
 			_peers.erase(p)
 			table.drop(p)
+	_beat -= dt
+	if _beat <= 0.0:
+		_beat = beat_every
+		for p in _peers:
+			_send(p, {"t": "beat"})
 	http.poll()
 	_beacon -= dt
 	if _beacon <= 0.0:

@@ -66,6 +66,8 @@ var toast: Label
 var _net: Node
 var _settings: Node
 var _sig := ""
+var _sleep_box: VBoxContainer              # the host's "the table fell asleep" sheet
+var _sleep_seen := false
 var _tags: Dictionary = {}
 var _last_log := -1
 var _dice_left := 0.0
@@ -175,6 +177,7 @@ func _bind_client() -> void:
 
 func _on_view() -> void:
 	_bind_client()
+	_sleep_sheet()
 	view = _net.client.view
 	if not view.is_empty() and str(view.get("role", "")) != str(_net.my_role):
 		view = {}                                                  # a seat of another kind: keep it off this screen
@@ -194,13 +197,34 @@ func _on_view() -> void:
 	else:
 		rv.mode = "top"
 	_layout("%s|%s|%s|%s|%s|%s" % [role(), phase, _settings.get_value("left_handed"), size.x > size.y, map_open,
-		("%d%s%s%s%d%s" % [view.get("seats", []).size(), view.get("persona", ""), view.get("live", false), view.get("tone", ""),
+		("%d%s%s%s%d%s" % [view.get("seats", []).hash(), view.get("persona", ""), view.get("live", false), view.get("tone", ""),
 			view.get("join", {}).hash(), str(_hero_classes()) + str(_net.relay != null and _net.relay.online())]) if phase == "lobby" else "0"])
 	_refresh()
 	_new_lines()
 	if phase == "ended" and not _ending_shown:
 		_ending_shown = true
 		_show_ending()
+
+
+## The host's phone, when nobody played for 30 minutes and the server sent the far friends off.
+## They can only come back once this host plays on: the button, or any move at the table.
+func _sleep_sheet() -> void:
+	var asleep: bool = _net.relay != null and _net.relay.status == "asleep"
+	if not asleep:
+		if _net.relay == null or _net.relay.online():
+			_sleep_seen = false
+		UI.close_sheet(_sleep_box)
+		_sleep_box = null
+		return
+	if _sleep_seen:
+		return
+	_sleep_seen = true
+	_sleep_box = UI.sheet(self)
+	_sleep_box.name = "SleepSheet"
+	_sleep_box.add_child(UI.label("THE TABLE FELL ASLEEP", 28, UI.ACCENT))
+	_sleep_box.add_child(UI.label("Nobody played for a while. Friends who are not in the room can't join until you wake the table.", 18))
+	_sleep_box.add_child(UI.button("WAKE THE TABLE", func(): _net.relay.play_on(), 88))
+	_sleep_box.add_child(UI.button("NOT NOW", func(): UI.close_sheet(_sleep_box)))
 
 
 func _layout(sig: String) -> void:
@@ -919,7 +943,7 @@ func _refresh() -> void:
 	var order_text := ""
 	if _net.status == "reconnecting":
 		text = "LOST THE TABLE\nRECONNECTING..."
-	elif _net.status == "refused":
+	elif _net.status == "refused" and phase != "ended":            # the room closes behind a finished session: THE END says it
 		text = _net.refusal
 	elif phase == "lobby":
 		text = "THE CELLAR DOOR"
