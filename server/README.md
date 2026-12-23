@@ -57,8 +57,10 @@ No dependencies. Node 20 or newer.
 3. After the call, the real cost replaces the hold. A failed call, or a cost it cannot read, is
    charged the full hold.
 4. A ledger file it cannot read, or with any field missing or odd, locks spending. A missing file
-   stops the server from starting. `<ledger>.mark` holds a fingerprint of the
-   last write, so an older copy, another ledger or an edited one locks too. It never restarts from zero by itself.
+   stops the server from starting. `<ledger>.mark` holds a fingerprint and the
+   sums of the last write, so an older copy, another ledger or an edited one locks too. After a crash
+   the ledger may be one write ahead of its mark, and only if its sums are one real step on. Making a
+   ledger never writes over a file, even one that appears at that very moment. It never restarts from zero by itself.
 5. The cap is `HARD_CAP_MICRO = 5_000_000` (micro-dollars) in code. Settings can lower it only.
 6. A new month (UTC) starts at zero. A clock set backwards does not reopen the old month.
 

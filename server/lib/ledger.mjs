@@ -18,7 +18,8 @@
 // full cap: nothing here can see that, so give them one path.
 // Every write names the one before it (`prev`, a fingerprint of the whole text), and `<file>.mark` keeps
 // the fingerprint of the last one. So only the very ledger that was written last here opens again: an
-// older copy, another ledger or an edited one locks. (Putting BOTH old files back together can't be
+// older copy, another ledger or an edited one locks. The mark keeps the sums too: a ledger one write
+// ahead of it (a crash came between the two) opens only when its sums are one step on. (Putting BOTH old files back together can't be
 // told from the truth.)
 // Making a ledger and opening one are two different steps. Opening never starts from zero.
 // Free, pretend and real money never share a file: each ledger remembers its `kind`.
@@ -75,24 +76,51 @@ function alive(pid) {
  *  file, never an empty one. */
 function putFile(to, text) {
   const tmp = to + ".tmp";
-  const fd = fs.openSync(tmp, "w");
+  syncWrite(tmp, text);
+  fs.renameSync(tmp, to);
+  syncFolder(to);
+}
+
+/** Write a file and wait until it is on the disk. */
+function syncWrite(file, text) {
+  const fd = fs.openSync(file, "w");
   try {
     fs.writeSync(fd, text);
     fs.fsyncSync(fd);
   } finally {
     fs.closeSync(fd);
   }
-  fs.renameSync(tmp, to);
-  const at = fs.openSync(path.dirname(to), "r");
+}
+
+/** Wait until the folder's own list of names is on the disk (a new or renamed file in it). */
+function syncFolder(file) {
+  const at = fs.openSync(path.dirname(file), "r");
   try { fs.fsyncSync(at); } finally { fs.closeSync(at); }
+}
+
+/**
+ * Could this server have gone from the sums `a` to the sums `b` in ONE write? These are all the writes
+ * there are: hold money for a call, refuse one, settle one, count open holds after a restart, start a
+ * month. A new kind of write needs its own line here, or a crash right after it locks the ledger.
+ */
+function oneStep(a, b) {
+  if (!["spent", "held", "calls", "refused"].every((k) => Number.isSafeInteger(a[k]) && a[k] >= 0) || typeof a.month !== "string") return false;
+  const same = (...keys) => keys.every((k) => a[k] === b[k]);
+  const hold = same("month", "spent", "calls", "refused") && b.held >= a.held;
+  const refuse = same("month", "spent", "held", "calls") && b.refused === a.refused + 1;
+  const settle = same("month", "refused") && b.calls === a.calls + 1 && b.held <= a.held && b.spent >= a.spent;
+  const restart = same("month", "calls", "refused") && b.held === 0 && b.spent === a.spent + a.held;
+  const newMonth = b.month > a.month && same("held") && b.spent === 0 && b.calls === 0 && b.refused === 0;
+  return hold || refuse || settle || restart || newMonth;
 }
 
 /** Write `text` so that `to` either appears whole or not at all, and never replaces what is there. */
 function linkNew(to, text) {
   const tmp = `${to}.${process.pid}.${randomUUID()}`;
-  fs.writeFileSync(tmp, text);
+  syncWrite(tmp, text);
   try {
     fs.linkSync(tmp, to);
+    syncFolder(to);
     return true;
   } catch (e) {
     if (e.code === "EEXIST") return false;
@@ -179,11 +207,35 @@ export class Ledger {
   /** The first write. Never over anything: a ledger or a mark that is already here is somebody's count. */
   _create() {
     if (!this.file) return;
-    if (fs.existsSync(this.file) || fs.existsSync(this.file + ".mark")) {
-      this.locked = "a ledger or its mark is already here";
+    if (!this.mine()) {
+      this.locked = "another server took this ledger over";
       return;
     }
-    this._save();
+    // No look first: the disk itself refuses a name that is taken, so nothing can slip in between.
+    this.seq = 1;
+    const text = this._text();
+    this.prev = fingerprint(text);
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      if (!linkNew(this.file, text)) throw new Error("a ledger is already here");
+      if (!linkNew(this.file + ".mark", this._markText())) {
+        fs.rmSync(this.file);                                  // ours, made a moment ago: leave no half
+        throw new Error("the mark of another ledger is already here");
+      }
+    } catch (e) {
+      this.locked = e.message;
+    }
+  }
+
+  /** What the ledger file holds, and what its mark holds: the same sums, so a step after them can be checked. */
+  _text() {
+    return JSON.stringify({ id: this.id, kind: this.kind, seq: this.seq, prev: this.prev, ...this._sums() });
+  }
+  _markText() {
+    return JSON.stringify({ id: this.id, seq: this.seq, last: this.prev, ...this._sums() });
+  }
+  _sums() {
+    return { month: this.month, spent: this.spent, held: this._held(), calls: this.calls, refused: this.refused };
   }
 
   _load() {
@@ -211,14 +263,15 @@ export class Ledger {
   }
 
   /** Is `text` the very last thing written here? Or the one write after it, when a crash came between
-   *  the ledger and its mark: then it must name the marked one as its `prev`. Throws otherwise. */
+   *  the ledger and its mark: then it must name the marked one as its `prev`, and its sums must be one
+   *  step on from the marked sums (oneStep). Throws otherwise. */
   _matches(text, d) {
     const m = JSON.parse(fs.readFileSync(this.file + ".mark", "utf8"));
     const last = m.id === d.id && m.seq === d.seq && m.last === fingerprint(text);
-    const next = m.id === d.id && m.seq + 1 === d.seq && m.last === d.prev;
+    const next = m.id === d.id && m.seq + 1 === d.seq && m.last === d.prev && oneStep(m, d);
     if (!last && !next) throw new Error("it is not the ledger that was written here last");
     // Catch the mark up before anything else is written, so a second crash is still only one ahead.
-    if (next) putFile(this.file + ".mark", JSON.stringify({ id: d.id, seq: d.seq, last: fingerprint(text) }));
+    if (next) putFile(this.file + ".mark", JSON.stringify({ id: d.id, seq: d.seq, last: fingerprint(text), month: d.month, spent: d.spent, held: d.held, calls: d.calls, refused: d.refused }));
   }
 
   _held() {
@@ -235,13 +288,13 @@ export class Ledger {
     }
     try {
       this.seq += 1;
-      const text = JSON.stringify({ id: this.id, kind: this.kind, seq: this.seq, prev: this.prev, month: this.month, spent: this.spent, held: this._held(), calls: this.calls, refused: this.refused });
+      const text = this._text();
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       // The count first, then its mark: a crash between the two leaves a ledger ONE ahead of its mark,
       // naming it, and that opens (_matches). Both are on the disk before the call they pay for.
       putFile(this.file, text);
       this.prev = fingerprint(text);
-      putFile(this.file + ".mark", JSON.stringify({ id: this.id, seq: this.seq, last: this.prev }));
+      putFile(this.file + ".mark", this._markText());
       return true;
     } catch (e) {
       this.locked = "ledger cannot be written: " + e.message;
