@@ -37,10 +37,10 @@ No dependencies. Node 20 or newer.
 
 - `beat` must be one of the 21 beats the rules engine emits (`lib/prompt.mjs`). The phone cannot
   send a prompt. The prompt is built here, so this is not a free chat endpoint.
-- Names are cut to 20 plain characters on one line. Damage is a whole number.
+- Names are cut to 20 plain letters on one line, without their digits ("Bo2" is "Bo" to the AI). Damage is a whole number.
 - The answer is at most 2 short lines (3 for the opening). A line may state one number, once:
-  the damage the dice gave, whole, in plain digits. `4.4`, `-4`, `4%`, `９` or "twelve damage" drops the
-  line. Server and phone run the same cases (`line_cases.json`).
+  the damage the dice gave, whole, in plain digits. `4.4`, `-4`, `4%`, `９`, "twelve" or "Damage: two" drops the
+  line, and a hero's name excuses nothing. Server and phone run the same cases (`line_cases.json`).
 - `200 {lines}` or an error: `400` bad request, `401` wrong pass, `402` cap reached, `413` too big,
   `429` slow down, `502` provider failed. On anything but 200 the phone uses its built-in line and
   stops asking for a while (30 s after a failure, 10 min after `402`).
@@ -57,8 +57,8 @@ No dependencies. Node 20 or newer.
 3. After the call, the real cost replaces the hold. A failed call, or a cost it cannot read, is
    charged the full hold.
 4. A ledger file it cannot read, or with any field missing or odd, locks spending. A missing file
-   stops the server from starting. An older copy put back later locks too: `<ledger>.mark` holds the
-   number of the last write. It never restarts from zero by itself.
+   stops the server from starting. `<ledger>.mark` holds a fingerprint of the
+   last write, so an older copy, another ledger or an edited one locks too. It never restarts from zero by itself.
 5. The cap is `HARD_CAP_MICRO = 5_000_000` (micro-dollars) in code. Settings can lower it only.
 6. A new month (UTC) starts at zero. A clock set backwards does not reopen the old month.
 

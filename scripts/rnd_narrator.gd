@@ -63,37 +63,16 @@ class Remote extends RefCounted:
 	## Lines from somewhere this phone does not control are cleaned before the table sees them: at
 	## most `most` short lines, and no number the rules did not hand over (a model that writes
 	## "takes 12 damage" when the dice said 4 has made it up, so that line is dropped).
-	## The line with a hero's own digits taken out of the way, for the NUMBER check only: "Bo2" is not a
-	## made-up number. Only a name that is ONE word with letters and digits in it is excused ("Bo 2" and
-	## "takes 14" are not: their number stands alone, and in a line it reads as a claim), only as a whole
-	## word, longest first. A mark is left in its place, so the check can see where it stood. Same rule as
-	## the server (server/lib/prompt.mjs withoutNames).
-	static func without_names(line: String, names: Array) -> String:
-		var own: Array = names.filter(func(n: String) -> bool:
-			return _finds("^\\S+$", n) and _finds("\\p{L}", n) and _finds("\\p{N}", n))
-		if own.is_empty():
-			return line
-		own.sort_custom(func(a: String, b: String) -> bool: return a.length() > b.length())
-		var parts: Array = []
-		for n in own:
-			var text := ""
-			for ch in str(n):
-				text += "\\" + ch if ch in "\\^$.|?*+()[]{}" else ch     # a name is text, never a pattern
-			parts.append(text)
-		var whole := RegEx.new()
-		whole.compile("(?<![\\p{L}\\p{M}\\p{N}_])(?:%s)(?![\\p{L}\\p{M}\\p{N}_])" % "|".join(parts))
-		return whole.sub(line, char(1), true)
-
-	## What may stand right before and after the damage for it to be the whole number, and what turns it
-	## into another one. Same patterns as the server's (server/lib/prompt.mjs).
+	## What may stand right before and after the damage for it to be the whole number, what turns it into
+	## another one, and numbers in words. Same patterns as the server's, with the reasons (server/lib/prompt.mjs).
 	const BEFORE := "(?:^|[\\s\\p{Z}(\"'“‘«\\[—:])$"
 	const SIGNED := "(?i)(?:(?!—)[\\p{Pd}\\p{Sm}*/^⁻₋]|\\b(?:minus|negative|plus|times))[\\s\\p{Z}]*$"
 	const AFTER := "^(?:$|[\\s\\p{Z}.,!?;:)\"'”’»\\]…—])"
-	const SCALED := "(?i)^[\\s\\p{Z}]*(?:[\\p{Sm}*/^%‰]|(?:hundred|thousand|million|billion|dozen|score|percent|times|point|and (?:a|one) (?:half|third|quarter))\\b)"
-	const IN_WORDS := "(?i)\\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|half|double|triple)(?:[\\s-]+\\p{L}+){0,2}[\\s-]+(?:damage|points?|health|hp)\\b"
-
-	## A hero's name standing where the damage would ("takes x14", "x14 damage"): nobody can tell which it is.
-	const NAME_AS_DAMAGE := "(?i)\\b(?:takes?|taking|loses?|losing|suffers?|deals?|dealing|for|by|costs?|minus|plus)[\\s\\p{Z}]+\\x01|\\x01[\\s\\p{Z}\\p{Pd}]*(?:(?:more|extra|full|whole|total|points?[\\s\\p{Z}]+of|hit|bone|cold|fire)[\\s-]+)*(?:damage|points?|health|hp)\\b"
+	const SCALED := "(?i)^[\\s\\p{Z}]*(?:[\\p{Sm}*/^%‰]|(?:percent|times|point|and (?:a|one) (?:half|third|quarter))\\b)"
+	const WORDS := "(?i)\\b(?:zero|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|four|fif|six|seven|eigh|nine)ty\\p{L}*|dozens?|hundreds?|thousands?|millions?|billions?)(?:fold)?\\b"
+	const ROMAN := "\\b(?:[IVXLCDM]{2,}|[VXLCDM])\\b"
+	const SMALL := "(?:one|two|half|halve[sd]?|quarter|double[sd]?|triple[sd]?|twice|thrice|couple|pair)"
+	const SMALL_AS_AMOUNT := "(?i)^(?=.*\\b(?:damage|dmg|points?|health|hp|wounds?|hurts?)\\b).*\\b" + SMALL + "\\b|(?:\\b(?:takes?|taking|loses?|losing|suffers?|deals?|dealing|for|by|costs?)|[:=])[\\s\\p{Z}]*" + SMALL + "\\b|(?:^|[.!?…—–-])[\\s\\p{Z}]*" + SMALL + "[\\s\\p{Z}]*(?:[.!?…—–-]|$)"
 
 	static func _finds(pattern: String, text: String) -> bool:
 		var re := RegEx.new()
@@ -101,22 +80,22 @@ class Remote extends RefCounted:
 		return re.search(text) != null
 
 	## True when the line makes a number up. It may state ONE number, once: the damage the dice gave,
-	## whole, in plain digits. "4.4", "-4", "4 4", "4%", "4 hundred", "９" and "twelve damage" are all
-	## other numbers. Same rule as the server (server/lib/prompt.mjs madeUpNumber).
+	## whole, in plain digits. "4.4", "-4", "4 4", "4%", "９", "twelve" and "Damage: two" are all other
+	## numbers, and nothing excuses a digit, a hero's name included (the server gives the AI names
+	## without their digits). Same rule as the server (server/lib/prompt.mjs madeUpNumber).
 	static func made_up_number(line: String, ctx: Dictionary) -> bool:
-		var bare := without_names(line, [str(ctx.get("who", "")), str(ctx.get("target", ""))])
-		if _finds(IN_WORDS, line) or _finds(NAME_AS_DAMAGE, bare):
+		if _finds(WORDS, line) or _finds(ROMAN, line) or _finds(SMALL_AS_AMOUNT, line):
 			return true
 		var digits := RegEx.new()
 		digits.compile("\\p{N}+")                  # any script's digits: ９, ٩, ⑫, ½
-		var runs := digits.search_all(bare)
+		var runs := digits.search_all(line)
 		if runs.is_empty():
 			return false
 		var dmg := int(ctx.get("dmg", 0))
 		if runs.size() > 1 or dmg == 0 or runs[0].get_string() != str(dmg):
 			return true
-		var before := bare.left(runs[0].get_start())
-		var after := bare.substr(runs[0].get_end())
+		var before := line.left(runs[0].get_start())
+		var after := line.substr(runs[0].get_end())
 		return not _finds(BEFORE, before) or _finds(SIGNED, before) or not _finds(AFTER, after) or _finds(SCALED, after)
 
 	static func clean(lines: Variant, ctx: Dictionary, most: int) -> Array:
