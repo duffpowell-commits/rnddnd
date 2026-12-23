@@ -153,6 +153,11 @@ jobs:
           sh tools/test_universal_checks.sh 2>&1 | grep -E "web|UNIVERSAL" | tee smoke_fixtures.log
           grep -q "^UNIVERSAL CHECKS PASS" smoke_fixtures.log
           python3 tools/web_smoke.py build/web --timeout 90 --shot web_first_frame.png
+      - name: A win survives killing the browser a second later
+        # Vig's play test of build 67: the skeleton killed just before a cold close was back on CONTINUE.
+        run: |
+          export CHROME_BIN=$(command -v google-chrome || command -v chromium)
+          python3 tools/web_cold_close.py build/web
       - uses: actions/upload-artifact@v4
         if: always()
         with:

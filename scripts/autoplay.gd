@@ -26,6 +26,9 @@ var _start_ms := 0                      # when game code first runs (engine/driv
 func _ready() -> void:
 	_start_ms = Time.get_ticks_msec()
 	if not "--autoplay" in OS.get_cmdline_user_args():
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--cold-"):                              # tools/web_cold_close.py
+				get_parent().add_child.call_deferred(load("res://scripts/cold_close.gd").new())
 		queue_free()
 		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
