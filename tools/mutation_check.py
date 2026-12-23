@@ -31,6 +31,11 @@ MUTS = [
  ("the host key goes in the URL", "scripts/rnd_relay.gd", '?as=host" % [ws_base(base), code]', '?as=host&key=%s" % [ws_base(base), code, key]'),
  ("the takeover key goes in the URL", "scripts/rnd_net.gd", '?as=claim" % [Relay.ws_base(server_base()), code]', '?as=claim&heir=%s" % [Relay.ws_base(server_base()), code, str(client.token)]'),
  ("a claim sends the seat key itself", "scripts/rnd_net.gd", '"seat": Table.seat_proof(my_role, str(client.token)),', '"seat": str(client.token),'),
+ # The browser's own save store (Dec 23 2026, Vig's play test of build 67)
+ ("a save never reaches the browser's own store", "scripts/save_game.gd", "		_box.put(target.get_file(), text)\n", "		pass\n"),
+ ("an old copy in the browser beats a newer file", "scripts/save_game.gd", '	if float(j.data.get("_saved_at", 0.0)) <= float(_read(target).get("_saved_at", 0.0)):', "	if false:"),
+ ("the newer save in the browser is ignored", "scripts/save_game.gd", "		_take_newer(target, str(_box.text(target.get_file())))", "		pass"),
+ ("a cleared run comes back", "scripts/save_game.gd", '		_box.put(path.get_file(), JSON.stringify({"_cleared"', '		_box.text(JSON.stringify({"_cleared"'),
  ("playing on never wakes the room", "scripts/rnd_relay.gd", '	if status == "asleep":\n		_wake = true', '	if false:\n		_wake = true'),
  ("a redial wakes a sleeping table", "scripts/rnd_relay.gd", '"wake": "1" if _wake else ""', '"wake": "1"'),
  ("the host never says it wakes the table", "scripts/rnd_relay.gd", '"wake": "1" if _wake else ""', '"wake": ""'),
