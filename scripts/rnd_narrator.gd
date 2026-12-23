@@ -75,35 +75,64 @@ class Remote extends RefCounted:
 		"grim": "(?i)\\b(entrails|viscera|torture\\w*|fuck\\w*)\\b",
 	}
 
+	## What may stand right before and after the damage for it to be the whole number, what turns it into
+	## another one, and numbers in words. Same patterns as the server's, with the reasons (server/lib/prompt.mjs).
+	const BEFORE := "(?:^|[\\s\\p{Z}(\"'“‘«\\[—:])$"
+	const SIGNED := "(?i)(?:(?!—)[\\p{Pd}\\p{Sm}*/^⁻₋]|\\b(?:minus|negative|plus|times))[\\s\\p{Z}]*$"
+	const AFTER := "^(?:$|[\\s\\p{Z}.,!?;:)\"'”’»\\]…—])"
+	const SCALED := "(?i)^[\\s\\p{Z}]*(?:[\\p{Sm}*/^%‰]|(?:percent|times|point|and (?:a|one) (?:half|third|quarter))\\b)"
+	const WORDS := "(?i)\\b(?:zero|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|four|fif|six|seven|eigh|nine)ty\\p{L}*|dozens?|hundreds?|thousands?|millions?|billions?)(?:fold)?\\b"
+	const ROMAN := "\\b(?:[IVXLCDM]{2,}|[VXLCDM])\\b"
+	const SMALL := "(?:one|two|half|halve[sd]?|quarter|double[sd]?|triple[sd]?|twice|thrice|couple|pair)"
+	const SMALL_AS_AMOUNT := "(?i)^(?=.*\\b(?:damage|dmg|points?|health|hp|wounds?|hurts?)\\b).*\\b" + SMALL + "\\b|(?:\\b(?:takes?|taking|loses?|losing|suffers?|deals?|dealing|for|by|costs?)|[:=])[\\s\\p{Z}]*" + SMALL + "\\b|(?:^|[.!?…—–-])[\\s\\p{Z}]*" + SMALL + "[\\s\\p{Z}]*(?:[.!?…—–-]|$)"
+
+	static func _finds(pattern: String, text: String) -> bool:
+		var re := RegEx.new()
+		re.compile(pattern)
+		return re.search(text) != null
+
+	## True when the line makes a number up. It may state ONE number, once: the damage the dice gave,
+	## whole, in plain digits. "4.4", "-4", "4 4", "4%", "９", "twelve" and "Damage: two" are all other
+	## numbers, and nothing excuses a digit, a hero's name included (the server gives the AI names
+	## without their digits). Same rule as the server (server/lib/prompt.mjs madeUpNumber).
+	static func made_up_number(line: String, ctx: Dictionary) -> bool:
+		if _finds(WORDS, line) or _finds(ROMAN, line) or _finds(SMALL_AS_AMOUNT, line):
+			return true
+		var digits := RegEx.new()
+		digits.compile("\\p{N}+")                  # any script's digits: ９, ٩, ⑫, ½
+		var runs := digits.search_all(line)
+		if runs.is_empty():
+			return false
+		var dmg := int(ctx.get("dmg", 0))
+		if runs.size() > 1 or dmg == 0 or runs[0].get_string() != str(dmg):
+			return true
+		var before := line.left(runs[0].get_start())
+		var after := line.substr(runs[0].get_end())
+		return not _finds(BEFORE, before) or _finds(SIGNED, before) or not _finds(AFTER, after) or _finds(SCALED, after)
+
 	static func clean(lines: Variant, ctx: Dictionary, most: int) -> Array:
 		var out: Array = []
 		if not lines is Array:
 			return out
-		var digits := RegEx.new()
-		digits.compile("\\d+")
 		var off_room := RegEx.new()
 		off_room.compile(NOT_IN_ROOM)
 		var banned := RegEx.new()
 		banned.compile(str(TONE_BANS.get(str(ctx.get("tone", "spooky")), TONE_BANS["spooky"])))
-		var dmg := int(ctx.get("dmg", 0))
 		for raw in lines:
 			if not raw is String:
 				continue
 			var line := ""
 			for ch in str(raw):
 				line += " " if ch.unicode_at(0) < 32 or ch.unicode_at(0) == 127 else ch
-			line = " ".join(line.split(" ", false)).left(MAX_CHARS)
+			line = " ".join(line.split(" ", false))
 			if line == "":
 				continue
-			# Digits inside a hero's own name ("Bo2") are not a made-up number.
-			var bare := line.replace(str(ctx.get("who", "\n")), " ").replace(str(ctx.get("target", "\n")), " ")
-			var made_up := false
-			for m in digits.search_all(bare):
-				if dmg == 0 or int(m.get_string()) != dmg:
-					made_up = true
-			if made_up or off_room.search(bare) != null or banned.search(bare) != null:
+			if made_up_number(line, ctx):                    # the whole line, before it is cut: "44" must not become "4"
 				continue
-			out.append(line)
+			# These two read the line exactly as the table would: a name never hides a word.
+			if off_room.search(line) != null or banned.search(line) != null:
+				continue
+			out.append(line.left(MAX_CHARS))
 			if out.size() >= most:
 				break
 		return out

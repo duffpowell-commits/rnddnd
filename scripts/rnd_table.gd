@@ -19,6 +19,8 @@ const LOCAL_PEER := 0                           # the host phone's own screen; n
 const LOCAL_BEATS := ["song"]
 
 signal outbox(peer: int, msg: Dictionary)
+signal sat                                      # a new seat was given out: save it before it hears about it
+signal acted                                    # somebody made a move (not the table passing a turn by itself)
 signal changed                                  # state moved: the host saves a checkpoint
 
 var state: Dictionary = {}
@@ -32,6 +34,9 @@ var public: Dictionary = {}                     # what the room may read off the
 ## DM seat are told it, so one of them can take the table over if the host phone dies. Never the TV,
 ## never a browser tab (it cannot host).
 var remote: Dictionary = {}
+## May new seats from outside the room sit down in the lobby (Duff's lock: on, one tap off)? Kept
+## with the table's save, so a phone that takes the table over keeps a closed table closed.
+var invites := true
 var mob_delay := 1.1                            # seconds a skeleton "thinks", so phones can follow
 const AWAY_LINE := "%s's phone is away, so their turn passes."
 var away_pass := 60.0                           # seconds a robot-DM table waits for a gone phone on its turn (TUNE)
@@ -41,6 +46,7 @@ var _mob_wait := 0.0
 var _next_seat := 1
 var _slots: Array = []                          # narration asked for, kept in the order the beats happened
 var _narrating := false
+var _closed := false                            # this phone left the table: nothing that arrives later may speak
 var _rng := RandomNumberGenerator.new()
 
 
@@ -77,6 +83,7 @@ func handle(peer: int, msg: Dictionary) -> void:
 			outbox.emit(peer, {"t": "ack", "id": str(a.get("id", "")), "ok": res.ok, "err": res.err})
 			if res.ok and not res.dup:
 				_after_change()
+				acted.emit()
 
 
 func _hello(peer: int, msg: Dictionary) -> void:
@@ -86,13 +93,7 @@ func _hello(peer: int, msg: Dictionary) -> void:
 	if not role in ["player", "dm", "tv"]:
 		outbox.emit(peer, {"t": "refused", "why": "unknown role"})
 		return
-	var seat := ""
-	for id in seats:
-		# Welcome back, same seat: only when the key AND the role asked for both match. A key shown
-		# with another role (a phone that was a player now joining as the table screen) opens
-		# nothing: it is treated as a new arrival, so a private seat can never come back on a TV.
-		if token != "" and str(seats[id].token) == token and str(seats[id].role) == role:
-			seat = id
+	var seat := seat_by_key(token, role)
 	if seat == "":
 		if role == "dm":
 			for id in seats:
@@ -108,9 +109,10 @@ func _hello(peer: int, msg: Dictionary) -> void:
 				outbox.emit(peer, {"t": "refused", "why": "The table is full or already playing. Join as the table screen to watch."})
 				return
 		_next_seat += 1
-		seats[seat] = {"token": _word(16), "name": who, "role": role, "peer": -1}
+		seats[seat] = {"token": _word(16), "name": who, "role": role, "peer": -1, "app": bool(msg.get("app", false))}
 		if role == "dm":
 			state.dm = "human"
+		sat.emit()
 	for id in seats:                                                 # one live connection per seat
 		if int(seats[id].peer) == peer:
 			seats[id].peer = -1
@@ -119,6 +121,32 @@ func _hello(peer: int, msg: Dictionary) -> void:
 	outbox.emit(peer, {"t": "welcome", "seat": seat, "token": seats[seat].token, "role": role, "session": session})
 	state.rev = int(state.rev) + 1
 	_after_change()
+
+
+## The seat a key opens, or "". Welcome back, same seat: only when the key AND the role asked for
+## both match. A key shown with another role (a phone that was a player now joining as the table
+## screen) opens nothing: it is treated as a new arrival, so a private seat can never come back on
+## a TV. The relay's door (rnd_relay.gd admits) asks this same question.
+func seat_by_key(token: String, role: String) -> String:
+	for id in seats:
+		if token != "" and str(seats[id].token) == token and str(seats[id].role) == role:
+			return id
+	return ""
+
+
+## What a phone shows the table's room instead of its seat key, to prove it has a seat in the
+## checkpoint (server/lib/relay.mjs). The key can't be worked out from it.
+static func seat_proof(role: String, token: String) -> String:
+	return ("%s:%s" % [role, token]).sha256_text()
+
+
+## A proof for every seat that could host this table: app phones at a player or the DM seat.
+func host_proofs() -> Array:
+	var out: Array = []
+	for id in seats:
+		if str(seats[id].role) in ["player", "dm"] and bool(seats[id].get("app", false)):
+			out.append(seat_proof(str(seats[id].role), str(seats[id].token)))
+	return out
 
 
 func drop(peer: int) -> void:
@@ -227,16 +255,21 @@ func _narrate() -> void:
 
 
 func _ask(voice: RefCounted, beat: String, ctx: Dictionary, persona: String, vis: String, kind: String) -> void:
-	var slot := {"ready": false, "lines": [], "vis": vis, "kind": kind}
+	var slot := {"ready": false, "lines": [], "vis": vis, "kind": kind, "beat": beat, "ctx": ctx, "persona": persona}
 	_slots.append(slot)
 	voice.narrate(beat, ctx, persona, func(lines: Array):
 		slot.lines = lines
 		slot.ready = true
-		_speak())
+		_speak()
+		# Still waiting behind an earlier line: nothing to show yet, but the saved table should have it.
+		if not _closed and not _narrating and not _slots.is_empty():
+			changed.emit())
 
 
 ## Say every line whose turn has come. Lines that arrive late get their own update to every seat.
 func _speak() -> void:
+	if _closed:
+		return
 	var said := false
 	while not _slots.is_empty() and bool(_slots[0].ready):
 		var slot: Dictionary = _slots.pop_front()
@@ -316,6 +349,13 @@ func view_of(seat: String) -> Dictionary:
 	return v
 
 
+## This phone is done with the table (quit, or another table opened). A line still on its way from
+## the live server lands on nothing: it must not reach the next session's screens.
+func close() -> void:
+	_closed = true
+	_slots.clear()
+
+
 # ---------------------------------------------------------------- save / restore (host restart)
 
 func snapshot() -> Dictionary:
@@ -323,7 +363,9 @@ func snapshot() -> Dictionary:
 	for id in seats:
 		keep[id] = {"token": seats[id].token, "name": seats[id].name, "role": seats[id].role, "peer": -1,
 			"app": bool(seats[id].get("app", false))}
-	return {"session": session, "solo": solo, "next_seat": _next_seat, "seats": keep, "state": state, "remote": remote}
+	return {"session": session, "solo": solo, "next_seat": _next_seat, "seats": keep, "state": state, "remote": remote,
+		"invites": invites,
+		"pending": _slots.duplicate(true)}                          # lines asked for and not spoken yet
 
 
 static func restore(d: Dictionary) -> RefCounted:
@@ -335,4 +377,16 @@ static func restore(d: Dictionary) -> RefCounted:
 	t.seats = d.get("seats", {})
 	t.state = d.get("state", {})
 	t.remote = d.get("remote", {})
+	t.invites = bool(d.get("invites", true))
+	# Lines that were still on their way when the app closed: the ones that had arrived are spoken as
+	# they are, the rest get the built-in line for their beat, in the order the beats happened. Nobody
+	# is seated yet, so every phone simply finds them in its first view.
+	t._narrating = true
+	for p in d.get("pending", []):
+		if bool(p.ready):
+			t._slots.append(p.duplicate(true))
+			t._speak()
+		else:
+			t._ask(t.prompts, str(p.beat), p.ctx, str(p.persona), str(p.vis), str(p.kind))
+	t._narrating = false
 	return t
