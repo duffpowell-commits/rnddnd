@@ -17,7 +17,11 @@ var _ws: WebSocketPeer
 var _url := ""
 var _was_open := false
 var _retry := 0.0
+## Closes that are final: this seat stops knocking and says why (server/lib/relay.mjs has the list).
+const OVER := "THIS TABLE IS OVER"
+const NO_TABLE := "NO TABLE HAS THAT CODE\nIt may be over. Check the code with your host."
 const ASLEEP := "THE TABLE FELL ASLEEP\nJoin again when the host plays on."
+const FINAL := {4001: OVER, 4002: ASLEEP, 4004: NO_TABLE}
 var direct := false                         # on the host's own Wi-Fi: this seat times the host's silence itself
 var _silent := 0.0                          # seconds since the host's last word on an open line
 var _lost_at := -1                          # msec when this seat last lost its host (line down, or the room said so)
@@ -50,11 +54,12 @@ func _dial() -> void:
 	_ws.connect_to_url(_url)
 
 
-## The line closed. A table that fell asleep (rnd_relay.gd: 30 minutes with no play) is not a lost
-## host: this seat stops knocking and never asks to take it over. Any other close: knock again.
+## The line closed. A table that ended, that has no room, or that fell asleep (rnd_relay.gd: 30
+## minutes with no play) is not a lost host: this seat stops knocking and never asks to take it over.
+## Any other close: knock again.
 func hung_up(code: int) -> void:
-	if code == 4002:
-		refusal = ASLEEP
+	if code in FINAL:
+		refusal = FINAL[code]
 		status = "refused"
 		_lost_at = -1
 		status_changed.emit()
@@ -79,6 +84,9 @@ func heard(msg: Dictionary) -> void:
 	elif t == "host_back":                                   # a (new) host is listening: hello again, with the key
 		client.hello()
 	client.on_msg(msg)
+	if t == "over":                                          # the ending came just before this: read, so hang up
+		hung_up(4001)
+		drop()
 
 
 ## A frozen host phone (asleep, app in the background) keeps its line open and just stops talking.

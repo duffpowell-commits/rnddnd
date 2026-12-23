@@ -192,13 +192,14 @@ export function createRelay({ limits = LIMITS, perDay = 50, now = () => Date.now
     upgrade(req, socket) {
       socket.on("error", () => {});              // a phone gone mid-refusal is no reason to crash (Dec 22)
       const code = codeFromPath((req.url ?? "").split("?")[0]);
-      const room = code ? rooms.get(code) : null;
-      if (!room || !room.live()) {
+      if (!code) {
         socket.end("HTTP/1.1 404 Not Found\r\n\r\n");
         return;
       }
       const ws = acceptUpgrade(req, socket, limits.hostMsg + 1024);
       if (!ws) return;
+      const room = rooms.get(code);
+      if (!room) return ws.close(4004, "no such table");
       const res = room.attach(ws, socketParams(req.url ?? ""));
       if (!res.ok) return ws.close(res.code, res.why);
       ws.onmessage = (text) => room.message(ws, text);

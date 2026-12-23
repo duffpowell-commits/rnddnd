@@ -71,7 +71,6 @@ export class TableRoom extends DurableObject {
       return json(ok ? 200 : 409, { ok });
     }
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return json(426, { error: "websocket only" });
-    if (!this.room.live()) return json(404, { error: "no such table" });
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
     const res = this.room.attach(server, socketParams(request.url));

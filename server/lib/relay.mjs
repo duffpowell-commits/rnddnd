@@ -17,6 +17,8 @@
 //                              room -> host  {"join":rid} {"from":rid,"m":{...}} {"leave":rid}
 //   seat   ?as=seat             plain table messages both ways, exactly as on Wi-Fi (rnd_table.gd)
 //                              room -> seat  also {"t":"host_away"} {"t":"host_moved","name":..}
+//                                            {"t":"over"}: the session ended. The phone hangs up after
+//                                            reading it (as with a claim's answer below)
 //                                            {"t":"host_awake"}: the quiet host spoke again, nothing was lost
 //                                            {"t":"host_back"}: say hello again (with your seat key), a
 //                                            host (maybe a new one) is listening now
@@ -28,7 +30,8 @@
 //                              An answered claim that stays open is closed after 10 s.
 //
 // Close codes the phones act on: 4001 the session ended, 4002 the table is asleep (30 minutes with no
-// play: seats stop knocking, and only its own host wakes it, with its key and wake=1), 4003 not the host (any more).
+// play: seats stop knocking, and only its own host wakes it, with its key and wake=1), 4003 not the host (any more),
+// 4004 no table has this code (sent on an opened socket: a phone can't read an HTTP 404 on a dial).
 //
 // Pure logic: no web plumbing, no timers. worker.mjs (Cloudflare) and dm_server.mjs (Node) wrap
 // it; tests drive it with fake sockets and a fake clock.
@@ -226,7 +229,7 @@ export class Room {
     this._fromHost(text);
     if (woke && this.meta && this.host === sock) this._awake();
     // A word after the 30 quiet minutes proves the host is there: tick() may put the table to sleep now.
-    return woke || (this.meta !== null && this.heardAt > this.meta.lastAt + this.L.idleMs);
+    return woke || this.meta === null || (this.heardAt > this.meta.lastAt + this.L.idleMs);
   }
 
   /** The quiet host spoke again before anyone took over: it keeps the table, nobody says hello again. */
@@ -272,7 +275,10 @@ export class Room {
       }
       case "close":
         this.log("room_closed", { code: this.meta.code });
-        for (const s of [...this.socks.keys()]) this._hangup(s, 4001, "session ended");
+        for (const [s, i] of [...this.socks]) {
+          if (i.kind === "seat") this._answer(s, { t: "over" }, 4001);   // it still has to read the ending in front of this
+          else this._hangup(s, 4001, "session ended");
+        }
         this._forget();
         return;
     }
@@ -315,18 +321,27 @@ export class Room {
     for (const [s, i] of this.socks) if (i.kind === "seat") this._send(s, { t: "host_away" });
   }
 
+  /** Hang up on phones that had their last word and stayed. Returns when to look again, or null. */
+  _closeAnswered(t) {
+    let next = null;
+    for (const [s, i] of [...this.socks]) {
+      if (i.kind !== "answered") continue;
+      if (t - i.at >= this.L.answeredMs) this._hangup(s, i.code, "answered");
+      else next = Math.min(next ?? Infinity, i.at + this.L.answeredMs);
+    }
+    return next;
+  }
+
   /** Call when the clock moves. Returns the next time (ms) worth calling again, or null. */
   tick() {
-    if (!this.meta) return null;
     const t = this.now();
+    if (!this.meta) return this._closeAnswered(t);             // forgotten: only seats still reading the ending
     if (this._expired()) {
       for (const s of [...this.socks.keys()]) this._hangup(s, 4001, "table closed");
       this._forget();
       return null;
     }
-    for (const [s, i] of [...this.socks]) {
-      if (i.kind === "answered" && t - i.at >= this.L.answeredMs) this._hangup(s, 4000, "answered");
-    }
+    const answeredNext = this._closeAnswered(t) ?? Infinity;
     if (this._hostHere() && t - this.heardAt >= this.quietMs) {
       this._hostGone(this.heardAt);
       this.quiet = true;
@@ -357,8 +372,7 @@ export class Room {
       }
     }
     let next = Math.max(idleAt, this.meta.savedAt ? this.meta.savedAt + this.L.saveKeepMs : 0) + 1;
-    next = Math.min(next, idleNext);
-    for (const i of this.socks.values()) if (i.kind === "answered") next = Math.min(next, i.at + this.L.answeredMs);
+    next = Math.min(next, idleNext, answeredNext);
     if (this._hostHere()) next = Math.min(next, this.heardAt + this.quietMs);
     if (claims.length > 0 && !this._hostHere() && this.meta.hostGoneAt !== null) {
       const due = Math.max(this.meta.hostGoneAt + this.L.handoffMs, first + this.L.claimWindowMs);
@@ -399,10 +413,10 @@ export class Room {
     try { this.sendRaw(sock, JSON.stringify(obj)); } catch { /* a socket that just died */ }
   }
 
-  /** A claim's one answer. The phone hangs up after reading it; tick() closes it after 10 s if not. */
-  _answer(sock, obj) {
+  /** A phone's last word: a claim's one answer, or "over" to a seat. The phone hangs up after reading it; tick() closes it after 10 s if not. */
+  _answer(sock, obj, code = 4000) {
     this._send(sock, obj);
-    this.socks.set(sock, { kind: "answered", at: this.now() });
+    this.socks.set(sock, { kind: "answered", at: this.now(), code });
   }
 
   _hangup(sock, code, why) {

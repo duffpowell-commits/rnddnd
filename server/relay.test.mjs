@@ -113,9 +113,18 @@ test("the host can hang up on one seat; the session's end closes everything and 
   r.room.message(h, JSON.stringify({ t: "save", data: "{\"state\":1}" }));
   assert.equal(r.room.checkpoint(), "{\"state\":1}");
   r.room.message(h, JSON.stringify({ t: "close" }));
-  assert.equal(b.closed.code, 4001);
+  // The close comes later: right behind the last view it could swallow it, and the phone would never
+  // see the ending (Godot drops what it hasn't read when the line closes). The phone hangs up itself.
+  assert.deepEqual(b.got.at(-1), { t: "over" });
+  assert.equal(b.closed, null);
   assert.equal(r.room.live(), false);
   assert.equal(r.store.m.has("save"), false, "the checkpoint (whispers, DM notes) is deleted when the session ends");
+  r.room.message(b, JSON.stringify({ t: "act" }));
+  const due = r.room.tick();
+  assert.ok(due !== null && due <= r.now() + LIMITS.answeredMs, "Cloudflare is told when to come back for the seats that stay");
+  r.at(due - r.now());
+  assert.equal(r.room.tick(), null);
+  assert.equal(b.closed?.code, 4001);
 });
 
 test("idle rooms close after 30 minutes; the checkpoint is deleted 24 hours after the last one", () => {
@@ -568,10 +577,21 @@ test("a phone that vanishes while its dial is being refused does not take the se
   }
 });
 
-test("real WebSockets: an unknown table code is refused", async () => {
-  const s = await serveRelay(LIMITS);
+test("real WebSockets: a code with no table, or a finished one, is told so with a code the phone can act on", async () => {
+  const s = await serveRelay({ ...LIMITS, answeredMs: 100 });
   try {
-    await assert.rejects(dial(`ws://127.0.0.1:${s.port}/v1/table/zzzzzz?as=seat`));
+    const none = await dial(`ws://127.0.0.1:${s.port}/v1/table/zzzzzz?as=seat`);
+    assert.equal(await none.closed, 4004, "a phone can't read an HTTP error on a WebSocket dial, so it would knock forever");
+    const opened = await (await fetch(`http://127.0.0.1:${s.port}/v1/table`, { method: "POST" })).json();
+    const base = `ws://127.0.0.1:${s.port}/v1/table/${opened.code}`;
+    const hostWs = await dial(`${base}?as=host&key=${opened.host_key}`);
+    const seat = await dial(`${base}?as=seat`);
+    hostWs.send(JSON.stringify({ t: "close" }));
+    assert.ok(await until(() => seat.got.some((m) => m.t === "over")));
+    assert.equal(await seat.closed, 4001);
+    const late = await dial(`${base}?as=seat`);
+    assert.equal(await late.closed, 4004, "a phone that slept through the end hears it too");
+    await assert.rejects(dial(`ws://127.0.0.1:${s.port}/v1/table/not-a-code?as=seat`));
   } finally {
     s.close();
   }

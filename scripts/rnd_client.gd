@@ -79,13 +79,16 @@ func on_msg(msg: Dictionary) -> void:
 			refused.emit(str(msg.get("why", "")))
 
 
-## An app seat is told how to take its table over if the host is lost. Kept on the device like the
-## seat key, because after joining again there may be no host left to say it.
+## An app seat is told how to take its table over if the host is lost. Kept on the device beside this
+## seat's own key, per table code and role, because after joining again there may be no host left to
+## say it. It is only good together with that seat (rnd_net.gd heir_card).
 func _keep_heir() -> void:
 	var h: Variant = view.get("heir", {})
 	if persist and h is Dictionary and str(h.get("heir", "")) != "" and str(h.heir) != _heir_kept:
 		_heir_kept = str(h.heir)
-		remember("heir:" + str(h.get("code", "")), "app", _heir_kept)
+		var by_code := str(h.get("code", ""))
+		remember("heir:" + by_code, role, _heir_kept)
+		remember("code:" + by_code, role, token)                   # a Wi-Fi seat may have to come back by the code
 
 
 # The token is the key to a seat, so it is kept on this device only, per table session AND per

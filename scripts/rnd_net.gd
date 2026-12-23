@@ -139,6 +139,7 @@ func stop() -> void:
 	if _claim_ws != null:
 		_claim_ws.close()
 	_claim_ws = null
+	_claim_cool = 0.0                                              # a "no" from one table says nothing about the next
 	remote_code = ""
 	lan_listen(false)
 	_seek_left = 0.0
@@ -358,7 +359,10 @@ func heir_card() -> Dictionary:
 	var told: Variant = client.view.get("heir", {})
 	if told is Dictionary and not told.is_empty():
 		return told
-	var kept := Client.recall("heir:" + remote_code, "app") if remote_code != "" else ""
+	var kept := Client.recall("heir:" + remote_code, my_role) if remote_code != "" else ""
+	# It was given to one seat: only that seat, with its own key and role, may use it.
+	if str(client.token) == "" or str(client.token) != Client.recall("code:" + remote_code, my_role):
+		kept = ""
 	return {} if kept == "" else {"code": remote_code, "heir": kept}
 
 ## This seat has lost its host for a while: ask the table's room whether this phone should take
@@ -396,7 +400,7 @@ func _claim_tick() -> void:
 				_claim_done(true)
 				return
 	if st == WebSocketPeer.STATE_CLOSED:
-		if _claim_ws.get_close_code() == 4003:                  # the room says this phone is no heir
+		if _claim_ws.get_close_code() in [4001, 4003, 4004]:    # no heir, or no such table any more
 			_claim_done(false, 1e9)
 		elif _claim_ws.get_close_code() == 4002:                # asleep: its own host is still there
 			_claim_done(false, 60.0)
@@ -411,21 +415,32 @@ func _claim_done(switch: bool, cool := 10.0) -> void:
 	_claim_cool = cool
 	if switch and mode == "guest" and remote_code == "" and _claim_code != "":
 		join_remote(_claim_code, my_role, str(client.player_name), server_base(), str(client.token))
+		_claim_cool = cool                                         # joining starts it over; this answer still counts
+
+
+## The table in a checkpoint, if this phone has a seat at it (its key AND role, as at the table's own
+## door). A phone with no seat there would host a table where its player isn't sitting.
+func table_for(snap: Variant, token: String, role: String) -> RefCounted:
+	if not snap is Dictionary or not snap.has("state"):
+		return null
+	var t: RefCounted = Table.restore(snap)
+	return t if t.seat_by_key(token, role) != "" else null
 
 
 func _take_over(data: String, room_key: String, room_code: String) -> void:
 	var parsed: Variant = JSON.parse_string(data)
 	var snap: Variant = JSON.to_native(parsed) if parsed != null else null
-	if not snap is Dictionary or not snap.has("state"):
-		_claim_done(true)
-		return
 	var tok := str(client.token)
+	var mine := table_for(snap, tok, my_role)
+	if mine == null:
+		_claim_done(true, 1e9)                                     # not this phone: another one that asks may have it
+		return
 	var who := str(client.player_name)
 	var role := my_role
 	stop()
 	mode = "host"
 	my_role = role
-	_open_table(Table.restore(snap))
+	_open_table(mine)
 	_serve()
 	_start_relay(room_code, room_key)
 	client.token = tok

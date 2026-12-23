@@ -1355,6 +1355,18 @@ func test_rnd_a_sleeping_table_waits_for_its_host_to_play_on() -> void:
 	g.hung_up(4002)
 	check(g.status == "refused" and g.refusal == g.ASLEEP and g._lost_at < 0, "a sleeping table: this seat stops knocking, says why, and never asks to take over")
 	g.free()
+	# Fourth review: a finished table, or a code with no table, is no lost host either.
+	for code in [4001, 4004]:
+		var over: Node = Guest.new()
+		over.hung_up(code)
+		check(over.status == "refused" and over.refusal != "" and over.refusal != over.ASLEEP and over._lost_at < 0, "close code %d: this seat stops knocking and says why" % code)
+		over.free()
+	var ended: Node = Guest.new()
+	ended.client.persist = false
+	ended.heard({"t": "view", "v": {"role": "player", "phase": "ended"}})
+	ended.heard({"t": "over"})
+	check(ended.status == "refused" and ended.refusal == ended.OVER and str(ended.client.view.phase) == "ended", "told the session is over: it keeps the ending on screen and hangs up")
+	ended.free()
 	var rig := Rig.new(2108)
 	var a: RefCounted = rig.join("player", "A")
 	var b: RefCounted = rig.join("player", "B")
@@ -1380,24 +1392,53 @@ func test_rnd_a_sleeping_table_waits_for_its_host_to_play_on() -> void:
 ## Third review of PR #4: a phone that joins again by the code starts with an empty screen, and with
 ## the host gone nobody tells it how to take the table over. It has to remember that itself.
 func test_rnd_an_app_that_joins_again_still_knows_how_to_take_the_table_over() -> void:
-	var c: RefCounted = Client.new()
+	var c: RefCounted = Client.new()                              # a phone on the host's Wi-Fi: it never used the code
 	c.role = "player"
+	c.on_msg({"t": "welcome", "seat": "s2", "token": "mykey", "role": "player", "session": "wifi-session"})
 	c.on_msg({"t": "view", "v": {"role": "player", "heir": {"code": "zz9zz9", "heir": "heirkey"}}})
+	check(Client.recall("code:zz9zz9", "player") == "mykey", "a Wi-Fi player who later comes back by the code still has the key to its own seat")
 	var net: Node = Net.new()
+	net.my_role = "player"
 	net.remote_code = "zz9zz9"
-	check(str(net.heir_card().get("heir", "")) == "heirkey" and str(net.heir_card().get("code", "")) == "zz9zz9", "joined again with no host to ask: this phone still has the key it was given")
+	net.client.token = "mykey"
+	check(str(net.heir_card().get("heir", "")) == "heirkey" and str(net.heir_card().get("code", "")) == "zz9zz9", "joined again with no host to ask: this phone still has the takeover key it was given")
+	# Fourth review: that key belongs to the seat it was given to, not to the phone.
+	net.my_role = "dm"
+	net.client.token = ""
+	check(net.heir_card().is_empty(), "the same phone joining as the dungeon master holds no seat there, so it can't take the table")
+	net.my_role = "player"
+	check(net.heir_card().is_empty(), "nor can it as a player without its seat key")
+	net.client.token = "someone-else"
+	check(net.heir_card().is_empty(), "nor with another seat's key")
+	net.client.token = "mykey"
 	net.remote_code = "yy8yy8"
-	check(net.heir_card().is_empty(), "but only for that table")
+	check(net.heir_card().is_empty(), "and only for that table")
 	net.remote_code = ""
 	check(net.heir_card().is_empty(), "and not for a table on the Wi-Fi it knows nothing about")
 	net.client = c
 	check(str(net.heir_card().get("heir", "")) == "heirkey", "while the host answers, its own word counts")
 	var bot: RefCounted = Client.new()
 	bot.persist = false
+	bot.role = "player"
+	bot.token = "k2"
 	bot.on_msg({"t": "view", "v": {"role": "player", "heir": {"code": "xx7xx7", "heir": "k"}}})
 	net.client = Client.new()
+	net.client.token = "k2"
 	net.remote_code = "xx7xx7"
 	check(net.heir_card().is_empty(), "a stand-in seat keeps nothing on the device")
+	net.free()
+
+
+## Fourth review of PR #4: a phone handed a table it has no seat at must not become its host.
+func test_rnd_a_phone_only_hosts_a_table_it_has_a_seat_at() -> void:
+	var rig := Rig.new(2109)
+	var a: RefCounted = rig.join("player", "A")
+	var snap: Dictionary = JSON.to_native(JSON.parse_string(JSON.stringify(JSON.from_native(rig.table.snapshot()))))
+	var net: Node = Net.new()
+	check(net.table_for(snap, a.token, "player") != null, "its own key and role: this phone may host it")
+	check(net.table_for(snap, a.token, "dm") == null, "its key in another role: no")
+	check(net.table_for(snap, "", "player") == null and net.table_for(snap, "made-up", "player") == null, "no key, or one the table doesn't know: no")
+	check(net.table_for({}, a.token, "player") == null and net.table_for(null, a.token, "player") == null, "a checkpoint that can't be read: no")
 	net.free()
 
 

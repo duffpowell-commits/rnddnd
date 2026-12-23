@@ -899,7 +899,7 @@ func _refresh() -> void:
 	var order_text := ""
 	if _net.status == "reconnecting":
 		text = "LOST THE TABLE\nRECONNECTING..."
-	elif _net.status == "refused":
+	elif _net.status == "refused" and phase != "ended":            # the room closes behind a finished session: THE END says it
 		text = _net.refusal
 	elif phase == "lobby":
 		text = "THE CELLAR DOOR"

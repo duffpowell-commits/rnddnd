@@ -1654,6 +1654,11 @@ func _remote_checks() -> void:
 		"INVITES OFF PASS (one tap closed remote invites: a new friend is refused, the code leaves the lobby)")
 	late.stop()
 	late.queue_free()
+	var typo: Node = _remote_guest(url, "zzzzzz", "player", "Typo")
+	var told: bool = await _until(func(): return typo.status == "refused", 8.0)
+	_check(told and typo.refusal == typo.NO_TABLE and typo.reconnects == 0, "WRONG CODE PASS (a code with no table is told so, not left knocking)")
+	typo.stop()
+	typo.queue_free()
 	await _click("INVITE FROM ANYWHERE")
 	await _frames(5)
 	await _click("START")
@@ -1786,7 +1791,12 @@ func _remote_checks() -> void:
 	var b2 := _bot_seat(pat2, "blade")
 	await _play_out(game, "handoff_fight")
 	var ended: bool = str(game.view.phase) == "ended"
-	await _frames(20)
+	await _until(func(): return far2.status == "refused" and pat2.status == "refused", 5.0)
+	var knocks: int = far2.reconnects + pat2.reconnects
+	await get_tree().create_timer(4.0).timeout                     # two knocks' worth
+	_check(ended and far2.refusal == far2.OVER and pat2.refusal == pat2.OVER and far2.reconnects + pat2.reconnects == knocks
+		and str(far2.client.view.get("phase", "")) == "ended",
+		"FINISHED TABLE PASS (the room closed behind the session: both far phones have the ending and stopped knocking)")
 	_check(ended and (net.relay == null or net.relay.status == "off") and b1.acted + b2.acted > 0,
 		"REMOTE SESSION PASS (the session finished on the new host with the far phone and the old host playing; the room was closed at the end)")
 	_shot("handoff_end")
@@ -1901,7 +1911,7 @@ func _absent_host_checks(game: Node, url: String) -> void:
 	var pat: Node = _host_seat(first, "Pat")
 	await _until(func(): return rel.online(), 10.0)
 	var code: String = str(rel.code)
-	net.join_remote(code, "player", "Me")
+	net.join("127.0.0.1", first.ws_port, "player", "Me", str(first.table.session))   # on the host's Wi-Fi: no code typed
 	await _until(func(): return game.view.has("heir") and net.client.seat != "", 10.0)
 	await _until(func(): return rel.saves_sent >= 3, 3.0)
 	var seat: String = str(net.client.seat)
@@ -1915,12 +1925,16 @@ func _absent_host_checks(game: Node, url: String) -> void:
 	first.close()
 	first.queue_free()
 	await get_tree().create_timer(6.0).timeout                     # longer than this server lets a table sit
+	# Fourth review: the wrong seat first. As the dungeon master this phone never sat here, so it waits.
+	net.join_remote(code, "dm", "Me")
+	await get_tree().create_timer(9.0).timeout
+	var no_dm: bool = net.mode == "guest" and net.took_over == took_was
 	net.join_remote(code, "player", "Me")
 	var blank: bool = net.client.view.is_empty()
 	var took: bool = await _until(func(): return net.mode == "host" and net.took_over == took_was + 1 and net.relay != null and net.relay.online(), 25.0)
 	await _frames(10)
-	_check(blank and took and str(net.client.seat) == seat and str(game.view.get("you", "")) == hero,
-		"JOIN AGAIN, NO HOST PASS (this phone joined by the code with nothing on its screen and no host there, and took the table over at its own seat)")
+	_check(no_dm and blank and took and str(net.client.seat) == seat and str(game.view.get("you", "")) == hero,
+		"JOIN AGAIN, NO HOST PASS (this phone sat on the host's Wi-Fi, left, and came back by the code with no host there: as a DM it could not take the table, as its own hero it did)")
 
 	net.client.act({"t": "start"})                                 # the phone's own save starts after the lobby
 	await _until(func(): return str(game.view.phase) == "opening", 5.0)
