@@ -33,7 +33,10 @@ MUTS = [
  ("a claim sends the seat key itself", "scripts/rnd_net.gd", '"seat": Table.seat_proof(my_role, str(client.token)),', '"seat": str(client.token),'),
  # The browser's own save store (Dec 23 2026, Vig's play test of build 67)
  ("a save never reaches the browser's own store", "scripts/save_game.gd", "		_box.put(target.get_file(), text)\n", "		pass\n"),
- ("an old copy in the browser beats a newer file", "scripts/save_game.gd", '	if boxed.is_empty() or _seq_of(filed) > _seq_of(boxed):', "	if false:"),
+ ("an old copy in the browser beats a newer file", "scripts/save_game.gd", '	if boxed.is_empty() or _newer(filed, boxed):', "	if false:"),
+ ("two saves from before the counter: the store always wins", "scripts/save_game.gd", '	if _seq_of(a) == 0 and _seq_of(b) == 0:', '	if false:'),
+ ("the time decides even between counted saves", "scripts/save_game.gd", '	if _seq_of(a) == 0 and _seq_of(b) == 0:', '	if true:'),
+ ("an uncounted save's time beats a counted one", "scripts/save_game.gd", '	if _seq_of(a) == 0 and _seq_of(b) == 0:', '	if _seq_of(a) == 0 or _seq_of(b) == 0:'),
  ("the clock decides which save is newer", "scripts/save_game.gd", '	return int(d.get("_seq", 0))', '	return int(d.get("_saved_at", 0))'),
  ("every save has the same number", "scripts/save_game.gd", ' if _box != null else 0) + 1', ' if _box != null else 0)'),
  ("the store is not told what only the file knows", "scripts/save_game.gd", '		_box.put(target.get_file(), FileAccess.get_file_as_string(target))', '		pass'),
