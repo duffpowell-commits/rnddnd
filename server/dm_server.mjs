@@ -23,7 +23,8 @@
 //   DM_CAP_USD      monthly cap; can only LOWER the ceiling in lib/ledger.mjs: $5 (OpenAI alone: $70
 //                   until the end of Dec 26 2026 Central)
 //   DM_LEDGER       file that keeps the month's count; default ./dm_ledger.json
-//                   A missing file stops a server whose calls cost money (it would forget the month)
+//                   A missing file stops the server (it would forget the month). Its number of writes is
+//                   kept beside it in <file>.mark, so an older copy put back later locks spending
 //   DM_LEDGER_NEW   "yes" on the very first start only: makes the ledger file. Refused if one exists
 //   DM_TABLE_PASS   optional shared word the host phone must send (header x-table-pass)
 //   DM_API_KEY      a live provider's key. Read only by that provider. Never logged or returned.
@@ -34,7 +35,7 @@ import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import fs from "node:fs";
-import { Ledger, capFor, claimLedger } from "./lib/ledger.mjs";
+import { Ledger, capFor, claimLedger, kindOf } from "./lib/ledger.mjs";
 import { readRequest, buildPrompt, cleanLines } from "./lib/prompt.mjs";
 import { load, worstCaseMicro, actualMicro } from "./lib/providers.mjs";
 
@@ -228,10 +229,10 @@ function openLedger(env, provider) {
   const claim = claimLedger(asked);
   try {
     const found = fs.existsSync(claim.file);
-    const costs = provider.paid || provider.price.in > 0 || provider.price.out > 0;
     if (found && wantNew) throw new Error(`There is already a ledger at ${claim.file}. Take DM_LEDGER_NEW away: it only makes the first one.`);
-    if (!found && costs && !wantNew) throw new Error(`No ledger at ${claim.file}. If this is the very first start, use DM_LEDGER_NEW=yes once. If it isn't, this month's count is lost: put the file back.`);
-    const ledger = new Ledger({ file: claim.file, capMicro: capFor(env.DM_CAP_USD), provider: provider.name, mine: claim.mine });
+    if (!found && wantNew && fs.existsSync(claim.file + ".mark")) throw new Error(`A ledger was here before (${claim.file}.mark is still there), so this is not a first start. Put the ledger back, or delete the mark if you really mean to count from zero.`);
+    if (!found && !wantNew) throw new Error(`No ledger at ${claim.file}. If this is the very first start, use DM_LEDGER_NEW=yes once. If it isn't, this month's count is lost: put the file back.`);
+    const ledger = new Ledger({ file: claim.file, capMicro: capFor(env.DM_CAP_USD), provider: provider.name, kind: kindOf(provider.name), mine: claim.mine });
     if (!found && !ledger.create()) throw new Error(`The ledger cannot be written: ${ledger.locked}`);
     return { ledger, release: claim.release };
   } catch (e) {

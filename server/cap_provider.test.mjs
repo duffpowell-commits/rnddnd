@@ -78,7 +78,7 @@ test("Cloudflare: OpenAI gets the $70 promo, the same settings on Claude stay at
 });
 
 test("Cloudflare: switching to Claude after $6 of OpenAI refuses the call before it leaves", async () => {
-  const saved = { month: "2026-12", spent: 6_000_000, held: 0, calls: 40, refused: 0 };
+  const saved = { kind: "paid", seq: 9, month: "2026-12", spent: 6_000_000, held: 0, calls: 40, refused: 0 };
   const left = await at(DURING, async () => {
     const res = await narrate(worker(FOR.claude, saved));
     assert.equal(res.status, 402);
@@ -131,7 +131,8 @@ test("a ledger counting for OpenAI can't be handed to Claude", () => {
 test("Node server: OpenAI's $6 counts when the same ledger file is started again on Claude", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dmcap-"));
   const file = path.join(dir, "ledger.json");
-  fs.writeFileSync(file, JSON.stringify({ month: "2026-12", spent: 6_000_000, held: 0, calls: 40, refused: 0 }));
+  fs.writeFileSync(file, JSON.stringify({ kind: "paid", seq: 9, month: "2026-12", spent: 6_000_000, held: 0, calls: 40, refused: 0 }));
+  fs.writeFileSync(file + ".mark", "9");
   const quiet = mock.method(console, "log", () => {});
   const seen = [];
   try {

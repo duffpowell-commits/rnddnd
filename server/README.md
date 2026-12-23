@@ -17,7 +17,7 @@ from source and never do (`Net.url_for_build`).
 ## Run it
 
 ```sh
-node server/dm_server.mjs            # mock provider, port 8787, ledger in ./dm_ledger.json
+DM_LEDGER_NEW=yes node server/dm_server.mjs   # first start; leave the setting off after that. mock provider, port 8787, ledger in ./dm_ledger.json
 node --test --test-reporter=tap server/dm_server.test.mjs server/claude.test.mjs server/ledger_restart.test.mjs   # no network, no money
 python3 server/mutation_check.py     # breaks each guard on purpose; every one must go red
 (cd server && npm ci && npx wrangler deploy --dry-run --outdir dist)   # Cloudflare bundle check
@@ -32,8 +32,8 @@ copy use `server/package.json` (the official Anthropic SDK and wrangler, version
 | `DM_PROVIDER` | `mock` | `mock` (free), `mock-metered` (a PRETEND price, to watch the cap trip), or `claude` (paid). Anything else refuses to start |
 | `DM_MODEL` | `claude-opus-5-5` | for `claude`: `claude-opus-5-5`, `claude-sonnet-5-5` or `claude-haiku-5-5` (prices in `lib/providers.mjs`) |
 | `DM_CAP_USD` | `5` | monthly cap. Can only LOWER the cap; `50` still means `5` |
-| `DM_LEDGER` | `dm_ledger.json` | the file that keeps the month's count. Blank is refused. If it is missing, a server whose calls cost anything (`mock-metered` too) refuses to start |
-| `DM_LEDGER_NEW` | none | `yes` on the very first start only: makes the ledger. Refused when one is already there, so it can't hide a lost file later |
+| `DM_LEDGER` | `dm_ledger.json` | the file that keeps the month's count. Blank is refused, and a missing one stops the server, the free mock's too. Free, pretend and paid money never share a file |
+| `DM_LEDGER_NEW` | none | `yes` on the very first start only: makes the ledger. Refused when one is already there, or when its `.mark` says one was, so it can't hide a lost file later |
 | `DM_TABLE_PASS` | none | optional shared word the host phone must send |
 | `DM_MOCK_PRICE_USD` | `0.25` | pretend price per call for `mock-metered` only |
 | `DM_API_KEY` | none | a live provider's key, when one exists. Never logged, never sent back |
@@ -104,8 +104,9 @@ For this to reach $70, the OpenAI-side monthly budget has to allow it too.
    next start counts the hold as spent.
 3. After the call, the real cost replaces the hold. A failed call, or a cost it cannot read, is
    charged the full hold.
-4. A ledger file it cannot read, or with any field missing, locks spending. A missing file stops the
-   server from starting. It never restarts from zero by itself.
+4. A ledger file it cannot read, or with any field missing or odd, locks spending. A missing file
+   stops the server from starting. An older copy put back later locks too: `<ledger>.mark` holds the
+   number of the last write. It never restarts from zero by itself.
 5. The cap is `HARD_CAP_MICRO = 5_000_000` (micro-dollars) in code. Settings can lower it only.
 6. A new month (UTC) starts at zero. A clock set backwards does not reopen the old month.
 
@@ -114,7 +115,8 @@ Limits a reviewer should know:
 - **One server per ledger file, enforced.** `<ledger>.lock` is taken before the file is read and checked
   before every write. A second server refuses to start; a lock left by a server that died on this
   machine is taken over. Anything unclear (another machine, an unreadable lock) is refused, with the
-  file to delete in the message. Two servers on two *different* files would still each allow the full cap.
+  file to delete in the message. A ledger with a second name (a hard link) is refused. Two servers on two *different* files would still each allow the full cap.
+- Putting an older ledger AND its older mark back together can't be told from the truth.
 - Every count is flushed to the disk before the call it pays for. That order is by design; a real power
   cut has not been tested.
 - The count is this server's own arithmetic from the provider's reported token use and the price
