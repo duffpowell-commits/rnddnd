@@ -47,7 +47,7 @@ import { Ledger, capFor, claimLedger, kindOf } from "./lib/ledger.mjs";
 import { readRequest, buildPrompt, cleanLines } from "./lib/prompt.mjs";
 import { load, worstCaseMicro, actualMicro } from "./lib/providers.mjs";
 import { randomBytes } from "node:crypto";
-import { Room, TableCounter, LIMITS, word, socketParams, codeFromPath } from "./lib/relay.mjs";
+import { Room, TableCounter, LIMITS, word, dialAs, codeFromPath } from "./lib/relay.mjs";
 import { acceptUpgrade } from "./lib/ws_node.mjs";
 
 export const MAX_BODY = 2048;          // bytes; a beat is tiny
@@ -201,7 +201,7 @@ export function createRelay({ limits = LIMITS, perDay = 50, now = () => Date.now
       if (!ws) return;
       const room = rooms.get(code);
       if (!room) return ws.close(4004, "no such table");
-      const res = room.attach(ws, socketParams(req.url ?? ""));
+      const res = room.dial(ws, dialAs(req.url ?? ""));
       if (!res.ok) return ws.close(res.code, res.why);
       ws.onmessage = (text) => room.message(ws, text);
       ws.onclose = () => room.detach(ws);

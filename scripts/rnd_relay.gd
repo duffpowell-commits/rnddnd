@@ -110,7 +110,12 @@ func _fail() -> void:
 
 
 func host_url() -> String:
-	return "%s/v1/table/%s?as=host&key=%s%s" % [ws_base(base), code, key, "&wake=1" if _wake else ""]
+	return "%s/v1/table/%s?as=host" % [ws_base(base), code]
+
+
+## The first thing this line says: the host key goes here and never in the URL, which ends up in logs.
+func who() -> Dictionary:
+	return {"t": "who", "key": key, "wake": "1" if _wake else ""}
 
 
 func _dial() -> void:
@@ -253,6 +258,7 @@ func _process(dt: float) -> void:
 	if st == WebSocketPeer.STATE_OPEN:
 		if not _was_open:
 			_was_open = true
+			_out(who())
 			_wake = false
 			status = "online"
 			_meta()

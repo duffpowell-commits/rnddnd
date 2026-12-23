@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
-import { Room, TableCounter, LIMITS, pickHeir, word, codeFromPath, socketParams } from "./lib/relay.mjs";
+import { Room, TableCounter, LIMITS, pickHeir, word, codeFromPath, dialAs } from "./lib/relay.mjs";
 import { createApp, createRelay } from "./dm_server.mjs";
 import { mockProvider } from "./lib/providers.mjs";
 import { Ledger } from "./lib/ledger.mjs";
@@ -575,15 +575,97 @@ test("tables a day are capped", () => {
   assert.equal(c.take(), false);
 });
 
+test("a key in the URL opens nothing: a host and a claim say who they are in their first message", () => {
+  const r = rig();
+  const h = r.sock("h");
+  assert.equal(r.room.dial(h, "host").ok, true);
+  assert.equal(r.room.host, null, "nobody is the host for knocking");
+  assert.deepEqual(h.got, []);
+  r.room.message(h, JSON.stringify({ t: "who", key: "hostkey" }));
+  assert.equal(r.room.host, h);
+  r.room.message(h, JSON.stringify({ t: "meta", heir: "heir1" }));
+  assert.equal(r.room.meta.heir, "heir1", "and from then on it is the host's line");
+
+  const guess = r.sock("guess");
+  r.room.dial(guess, "host");
+  r.room.message(guess, JSON.stringify({ t: "who", key: "guess", as: "seat" }));
+  assert.equal(guess.closed.code, 4003, "a wrong key is told so, and it can't change what it dialed as");
+  assert.equal(r.room.host, h);
+  assert.equal(r.room.seatCount(), 0);
+
+  const rude = r.sock("rude");
+  r.room.dial(rude, "host");
+  r.room.message(rude, JSON.stringify({ t: "save", data: "MINE" }));
+  assert.equal(rude.closed.code, 4000);
+  assert.notEqual(r.room.checkpoint(), "MINE", "nothing counts before the key");
+});
+
+test("a line that never says who it is gets closed, and only a few may knock at once", () => {
+  const r = rig();
+  const socks = [];
+  for (let i = 0; i < LIMITS.knocks; i++) {
+    socks.push(r.sock("k" + i));
+    assert.equal(r.room.dial(socks[i], i % 2 ? "host" : "claim").ok, true);
+  }
+  const more = r.room.dial(r.sock("more"), "host");
+  assert.deepEqual([more.ok, more.code], [false, 4000], "full: try again, not 'you are not the host'");
+  assert.equal(r.room.tick(), r.now() + LIMITS.knockMs, "the room knows when to look again");
+  r.at(LIMITS.knockMs);
+  r.room.tick();
+  assert.ok(socks.every((s) => s.closed.code === 4000));
+  assert.equal(r.room.dial(r.sock("later"), "host").ok, true);
+});
+
+test("a host that comes back after a long quiet is heard out before the table is put to sleep", () => {
+  const r = rig();
+  const h = r.sock("h");
+  r.room.attach(h, { as: "host", key: "hostkey" });
+  r.room.message(h, JSON.stringify({ t: "save", data: "SNAP" }));
+  r.room.detach(h);
+  r.at(LIMITS.idleMs + 60_000);
+  const back = r.sock("back");
+  assert.equal(r.room.dial(back, "host").ok, true);
+  r.room.tick();                                       // the worker looks at the clock right after every dial
+  assert.equal(back.closed, null, "not swept away with the idle");
+  r.room.message(back, JSON.stringify({ t: "who", key: "hostkey" }));
+  assert.equal(r.room.host, back);
+
+  // A seat still waiting there is swept into sleep; a host just dialing in is not.
+  r.room.detach(back);
+  const seat = r.sock("seat");
+  r.room.attach(seat, { as: "seat" });
+  r.at(LIMITS.idleMs + 60_000);
+  const again = r.sock("again");
+  r.room.dial(again, "host");
+  r.room.tick();
+  assert.equal(seat.closed.code, 4002);
+  assert.equal(again.closed, null);
+});
+
+test("a stranger's knock does not wake a sleeping table", () => {
+  const r = rig();
+  const h = host(r);
+  r.room.message(h, JSON.stringify({ t: "save", data: "SNAP" }));
+  r.at(LIMITS.idleMs + 1);
+  r.room.message(h, JSON.stringify({ t: "beat" }));
+  r.room.tick();
+  assert.equal(h.closed.code, 4002);
+  assert.equal(r.room.meta.asleep, true);
+  r.at(LIMITS.handoffMs * 2 + 1);
+  assert.equal(r.room.dial(r.sock("stranger"), "claim").ok, true);
+  r.room.tick();
+  assert.equal(r.room.meta.asleep, true);
+  assert.equal(r.room.attach(r.sock("seat"), { as: "seat" }).code, 4002);
+});
+
 test("helpers", () => {
   assert.equal(pickHeir([{ id: "b", score: 1 }, { id: "a", score: 1 }]).id, "a");
   assert.match(word(rand, 6), /^[a-z2-9]{6}$/);
   assert.equal(codeFromPath("/v1/table/abc234"), "abc234");
   assert.equal(codeFromPath("/v1/table/ABC234"), "");
   assert.equal(codeFromPath("/v1/table/abc"), "");
-  assert.equal(socketParams("/v1/table/abc234?as=claim&heir=h&id=x&score=7").score, "7");
-  assert.equal(socketParams("/v1/table/abc234?as=host&key=k&wake=1").wake, "1");
-  assert.equal(socketParams("/v1/table/abc234?as=claim&seat=ab").seat, "ab");
+  assert.equal(dialAs("/v1/table/abc234?as=claim"), "claim");
+  assert.equal(dialAs("/v1/table/abc234"), "");
 });
 
 // ---------------------------------------------------------------- real sockets through the Node copy
@@ -612,6 +694,13 @@ function dial(url) {
   });
 }
 
+/** A host's or a claim's line: the secrets go in its first message. */
+async function dialAsWho(url, who) {
+  const ws = await dial(url);
+  ws.send(JSON.stringify({ t: "who", ...who }));
+  return ws;
+}
+
 const until = async (f, ms = 3000) => {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -627,7 +716,7 @@ test("real WebSockets: open a table, a remote seat talks to the host, the host p
     const opened = await (await fetch(`http://127.0.0.1:${s.port}/v1/table`, { method: "POST" })).json();
     assert.match(opened.code, /^[a-z2-9]{6}$/);
     const base = `ws://127.0.0.1:${s.port}/v1/table/${opened.code}`;
-    const hostWs = await dial(`${base}?as=host&key=${opened.host_key}`);
+    const hostWs = await dialAsWho(`${base}?as=host`, { key: opened.host_key });
     const seat = await dial(`${base}?as=seat`);
     assert.ok(await until(() => hostWs.got.some((m) => m.join === 1)));
     seat.send(JSON.stringify({ t: "hello", role: "player", name: "Sam", token: "" }));
@@ -639,7 +728,7 @@ test("real WebSockets: open a table, a remote seat talks to the host, the host p
     await until(() => s.relay.rooms.get(opened.code).checkpoint() === "SNAP");
     hostWs.close();
     assert.ok(await until(() => seat.got.some((m) => m.t === "host_away")));
-    const c = await dial(`${base}?as=claim&heir=heirkey&id=d1&score=5&name=Bo&seat=${proof("k1")}`);
+    const c = await dialAsWho(`${base}?as=claim`, { heir: "heirkey", id: "d1", score: 5, name: "Bo", seat: proof("k1") });
     assert.ok(await until(() => c.got.some((m) => m.t === "offer"), 3000));
     assert.deepEqual(c.got, [{ t: "offer" }]);
     c.send(JSON.stringify({ t: "take" }));
@@ -652,10 +741,10 @@ test("real WebSockets: open a table, a remote seat talks to the host, the host p
       seat.got.push(m);
       if (m.t === "host_back") seat.send(JSON.stringify({ t: "hello", role: "player", name: "Sam", token: "seatkey" }));
     };
-    const nh = await dial(`${base}?as=host&key=${won.key}`);
+    const nh = await dialAsWho(`${base}?as=host`, { key: won.key });
     assert.ok(await until(() => nh.got.some((m) => m.join === 1) && nh.got.some((m) => m.from === 1 && m.m.token === "seatkey")),
       "the remote seat says hello to the new host with its seat key, so it gets its seat back");
-    const stale = await dial(`${base}?as=host&key=${opened.host_key}`);
+    const stale = await dialAsWho(`${base}?as=host`, { key: opened.host_key });
     assert.equal(await stale.closed, 4003);
     nh.close();
     seat.close();
@@ -669,13 +758,13 @@ test("real WebSockets: the host phone freezes with its line open, and another ph
   try {
     const opened = await (await fetch(`http://127.0.0.1:${s.port}/v1/table`, { method: "POST" })).json();
     const base = `ws://127.0.0.1:${s.port}/v1/table/${opened.code}`;
-    const hostWs = await dial(`${base}?as=host&key=${opened.host_key}`);
+    const hostWs = await dialAsWho(`${base}?as=host`, { key: opened.host_key });
     const seat = await dial(`${base}?as=seat`);
     hostWs.send(JSON.stringify({ t: "meta", heir: "heirkey" }));
     hostWs.send(JSON.stringify({ t: "save", data: "SNAP", seats: [proof("k1")] }));
     assert.ok(await until(() => seat.got.some((m) => m.t === "host_away")), "told although the host never hung up");
     assert.equal(hostWs.readyState, WebSocket.OPEN);
-    const c = await dial(`${base}?as=claim&heir=heirkey&id=d1&score=5&name=Bo&seat=${proof("k1")}`);
+    const c = await dialAsWho(`${base}?as=claim`, { heir: "heirkey", id: "d1", score: 5, name: "Bo", seat: proof("k1") });
     assert.ok(await until(() => c.got.some((m) => m.t === "offer")));
     c.send(JSON.stringify({ t: "take" }));
     assert.ok(await until(() => c.got.some((m) => m.t === "you_host")));
@@ -706,7 +795,7 @@ test("real WebSockets: a code with no table, or a finished one, is told so with 
     assert.equal(await none.closed, 4004, "a phone can't read an HTTP error on a WebSocket dial, so it would knock forever");
     const opened = await (await fetch(`http://127.0.0.1:${s.port}/v1/table`, { method: "POST" })).json();
     const base = `ws://127.0.0.1:${s.port}/v1/table/${opened.code}`;
-    const hostWs = await dial(`${base}?as=host&key=${opened.host_key}`);
+    const hostWs = await dialAsWho(`${base}?as=host`, { key: opened.host_key });
     const seat = await dial(`${base}?as=seat`);
     hostWs.send(JSON.stringify({ t: "close" }));
     assert.ok(await until(() => seat.got.some((m) => m.t === "over")));

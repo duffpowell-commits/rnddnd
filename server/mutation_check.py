@@ -116,7 +116,7 @@ MUTS = [
  ("an idle table is only hung up on, not put to sleep", RL, "        this.meta.asleep = this._hostHere();", ""),
  ("a host frozen just before the idle close is taken for present", RL, "      if (this._hostHere() && this.heardAt <= idleAt) {", "      if (false) {"),
  ("nobody gets the time to replace it", RL, "      } else if (!this._hostHere() && t < replaceBy) {", "      } else if (false) {"),
- ("the alarm clock is not set for the idle close", RL, "    next = Math.min(next, idleNext, answeredNext, asked);", "    next = Math.min(next, answeredNext, asked);"),
+ ("the alarm clock is not set for the idle close", RL, "    next = Math.min(next, idleNext, answeredNext, asked, knockNext);", "    next = Math.min(next, answeredNext, asked, knockNext);"),
  ("a host's word after the idle time doesn't settle it", RL, "    return woke || this.meta === null || (this.heardAt > this.meta.lastAt + this.L.idleMs);", "    return woke || this.meta === null;"),
  ("a redial wakes a sleeping table", RL, '      if (this.meta.asleep && p.wake !== "1") return', '      if (false) return'),
  ("a knock wakes a sleeping table", RL, '    if (this.meta.asleep && as !== "host") return { ok: false, code: 4002, why: "asleep" };', '    if (this.meta.asleep && as === "claim") return { ok: false, code: 4002, why: "asleep" };'),
@@ -137,7 +137,7 @@ MUTS = [
  ("the weakest phone takes over", RL, "    if (best === null || c.score > best.score || (c.score === best.score && c.id < best.id)) best = c;", "    if (best === null || c.score < best.score) best = c;"),
  ("the old host key keeps working", RL, "    this.meta.hostKey = key;", ""),
  ("the session's end keeps the checkpoint", RL, '    this.store.delete("save");', ""),
- ("idle rooms never close", RL, "    if (t > idleAt && this.socks.size > 0) {", "    if (false) {"),
+ ("idle rooms never close", RL, "    if (t > idleAt && inside > 0) {", "    if (false) {"),
  ("checkpoints are kept forever", RL, "    const saveGone = m.savedAt === 0 || t - m.savedAt > this.L.saveKeepMs;", "    const saveGone = m.savedAt === 0;"),
  ("tables a day are not capped", RL, "    if (d.n >= this.perDay) return false;", ""),
  ("an open code can be taken over by init", RL, "    if (this.meta && !this._expired()) return false;", ""),
@@ -155,6 +155,17 @@ MUTS = [
  ("a name hides a made-up thing", P, "NOT_IN_ROOM.test(line) ||", "NOT_IN_ROOM.test(withoutNames(line, [facts.who, facts.target])) ||"),
  ("a name hides a word the tone rules out", P, "|| banned.test(line)) continue;", "|| banned.test(withoutNames(line, [facts.who, facts.target]))) continue;"),
  # Vig's review of c5c9544 (Dec 22): numbers in other scripts
+ # No secret in a URL (Dec 23): a host and a claim say who they are first
+ ("a host is let in for knocking", RL, '    if (as !== "host" && as !== "claim") return this.attach(sock, { as });', '    if (as !== "claim") return this.attach(sock, { as, key: this.meta?.hostKey });'),
+ ("the first message can change what a line dialed as", RL, "{ ...m, as: info.as }", "{ as: info.as, ...m }"),
+ ("a line may skip saying who it is", RL, '    if (m?.t !== "who") {', "    if (!m) {"),
+ ("a refused line is left hanging", RL, "    if (!res.ok) this._hangup(sock, res.code, res.why);\n    return true;", "    return true;"),
+ ("a silent line stays open forever", RL, "      else if (t - i.at >= this.L.knockMs) this._hangup(s, 4000, \"said nothing\");\n", ""),
+ ("nobody looks again for a silent line", RL, "answeredNext, asked, knockNext);", "answeredNext, asked);"),
+ ("anyone may hold any number of silent lines", RL, '    if (n >= this.L.knocks) return { ok: false, code: 4000, why: "busy" };', ""),
+ ("a full door tells the host it is not the host", RL, 'code: 4000, why: "busy"', 'code: 4003, why: "busy"'),
+ ("a host waking its table is swept away with the idle", RL, 'for (const [s, i] of [...this.socks]) if (i.kind !== "knock") this._hangup(s, 4002, "asleep");', 'for (const [s, i] of [...this.socks]) this._hangup(s, 4002, "asleep");'),
+ ("a stranger's knock wakes a sleeping table", RL, '      if (i.kind !== "knock") inside++;\n      else if', '      inside++;\n      if (i.kind !== "knock") continue;\n      if'),
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]
 TESTS = ['dm_server.test.mjs', 'ledger_restart.test.mjs', 'claude.test.mjs', 'openai.test.mjs', 'relay.test.mjs', 'cap_provider.test.mjs']

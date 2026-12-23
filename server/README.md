@@ -214,9 +214,9 @@ The same Worker now also holds one **table room** per open table (`lib/relay.mjs
 | Call | What it does |
 |---|---|
 | `POST /v1/table` | opens a room: `{code, host_key}` (6-letter code). Capped at 50 tables a day (`TableCount`), table pass checked like `/v1/narrate`. |
-| `GET /v1/table/<code>?as=host&key=K` | the host's line (WebSocket). Wrong key: closed 4003. `&wake=1` wakes a sleeping table. |
+| `GET /v1/table/<code>?as=host` | the host's line (WebSocket). First message `{"t":"who","key":K}`: keys never go in the URL, because URLs end up in logs. Wrong key: closed 4003. `"wake":"1"` wakes a sleeping table. |
 | `GET /v1/table/<code>?as=seat` | a remote seat (WebSocket). Plain table messages both ways, as on Wi-Fi. At most 6 per table. |
-| `GET /v1/table/<code>?as=claim&heir=H&id=..&score=..&name=..` | an app phone asking to take the table over. |
+| `GET /v1/table/<code>?as=claim` | an app phone asking to take the table over. First message `{"t":"who","heir":H,"seat":proof,"id":..,"score":..,"name":..}`. A line that has not said who it is after 10 s is closed. |
 | `GET /play/?t=<code>` | the browser build for friends far away (copied in by the deploy). |
 
 - **Join rule** (enforced on the host phone, `scripts/rnd_relay.gd` `admits`): a new seat from

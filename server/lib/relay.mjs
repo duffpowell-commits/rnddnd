@@ -6,7 +6,9 @@
 // goes silent. It never reads a seat's message beyond "is this a small JSON object".
 //
 // Sockets (all JSON text frames):
-//   host   ?as=host&key=K       (&wake=1: somebody at that phone said to play on, see 4002)
+// No key, no proof and no name is ever in the URL: a URL is what servers and proxies write in their logs.
+// A host and a claim say who they are in their FIRST message, within 10 s, and nothing happens until then:
+//   host   ?as=host   first: {"t":"who","key":K}   ("wake":"1": somebody at that phone said to play on, see 4002)
 //                              host -> room  {"to":rid,"m":{...}}   pass one table message to one seat
 //                                             {"t":"save","data":"...","seats":[proof,..]} the table's
 //                                                 checkpoint (opaque text) and a proof (sha256 of
@@ -24,7 +26,8 @@
 //                                            {"t":"host_awake"}: the quiet host spoke again, nothing was lost
 //                                            {"t":"host_back"}: say hello again (with your seat key), a
 //                                            host (maybe a new one) is listening now
-//   claim  ?as=claim&heir=H&id=..&score=..&name=..   a phone with the app asking to take over
+//   claim  ?as=claim  first: {"t":"who","heir":H,"seat":proof,"id":..,"score":..,"name":..}   a phone with
+//                              the app asking to take over
 //                              room -> claim {"t":"offer"}: you are next, still there?
 //                              claim -> room {"t":"take"}, within 5 s. Until then the old host keeps its key
 //                                            and nobody is told anything
@@ -50,6 +53,8 @@ export const LIMITS = Object.freeze({
   quietMs: 8_000,                 // a host with an open line that says nothing (no heartbeat) this long counts as away
   claimWindowMs: 3_000,           // after the first claim, wait this long for the others, then pick
   offerMs: 5_000,                 // the picked phone has this long to say it can host; then the next one is asked
+  knockMs: 10_000,                // a host's or a claim's line must say who it is within this
+  knocks: 8,                      // lines that have not said so yet, at once
   answeredMs: 10_000,             // an answered claim the phone has not hung up on is closed after this
   idleMs: 30 * 60_000,            // nobody said anything for 30 min: the room closes
   saveKeepMs: 24 * 3_600_000,     // a checkpoint is deleted 24 h after the last one
@@ -170,7 +175,32 @@ export class Room {
 
   // ------------------------------------------------------------------ sockets
 
-  /** A socket arrives. Returns {ok:true} or {ok:false, code, why} (the caller hangs up). */
+  /** A line opens. A seat is in at once; a host or a claim must first say who it is (see _fromKnock).
+   *  Returns {ok:true} or {ok:false, code, why} (the caller hangs up). */
+  dial(sock, as) {
+    if (as !== "host" && as !== "claim") return this.attach(sock, { as });
+    if (!this.live()) return { ok: false, code: 4004, why: "no such table" };
+    let n = 0;
+    for (const i of this.socks.values()) if (i.kind === "knock") n++;
+    if (n >= this.L.knocks) return { ok: false, code: 4000, why: "busy" };
+    this.socks.set(sock, { kind: "knock", as, at: this.now() });
+    return { ok: true };
+  }
+
+  /** The first message of a host's or a claim's line: its key or its proof. Anything else is hung up on. */
+  _fromKnock(sock, info, text) {
+    const m = parseObj(text, this.L.seatMsg);
+    if (m?.t !== "who") {
+      this._hangup(sock, 4000, "say who you are first");
+      return true;
+    }
+    this.socks.delete(sock);
+    const res = this.attach(sock, { ...m, as: info.as });
+    if (!res.ok) this._hangup(sock, res.code, res.why);
+    return true;
+  }
+
+  /** A socket whose words are known. Returns {ok:true} or {ok:false, code, why} (the caller hangs up). */
   attach(sock, p) {
     if (!this.live()) return { ok: false, code: 4004, why: "no such table" };
     const t = this.now();
@@ -238,6 +268,7 @@ export class Room {
   message(sock, text) {
     const info = this.socks.get(sock);
     if (!info || !this.meta) return false;
+    if (info.kind === "knock") return this._fromKnock(sock, info, text);
     if (info.kind === "offered") return this._fromOffered(sock, info, text);
     if (info.kind !== "host") {
       this._fromSeat(info, text);
@@ -372,13 +403,20 @@ export class Room {
       return null;
     }
     const answeredNext = this._closeAnswered(t) ?? Infinity;
+    let knockNext = Infinity;
+    let inside = 0;                                            // lines that said who they are: only those can be idle
+    for (const [s, i] of [...this.socks]) {
+      if (i.kind !== "knock") inside++;
+      else if (t - i.at >= this.L.knockMs) this._hangup(s, 4000, "said nothing");
+      else knockNext = Math.min(knockNext, i.at + this.L.knockMs);
+    }
     if (this._hostHere() && t - this.heardAt >= this.quietMs) {
       this._hostGone(this.heardAt);
       this.quiet = true;
     }
     const idleAt = this.meta.lastAt + this.L.idleMs;
-    let idleNext = this.socks.size > 0 ? idleAt + 1 : Infinity;
-    if (t > idleAt && this.socks.size > 0) {
+    let idleNext = inside > 0 ? idleAt + 1 : Infinity;
+    if (t > idleAt && inside > 0) {
       const replaceBy = this.meta.hostGoneAt === null ? 0 : this.meta.hostGoneAt + 2 * this.L.handoffMs;
       if (this._hostHere() && this.heardAt <= idleAt) {
         idleNext = Infinity;       // is it there, or did it freeze? Its next word or its silence tells, within quietMs
@@ -389,7 +427,7 @@ export class Room {
         // gone can still be replaced, by an app phone whose player joins again.
         this.meta.asleep = this._hostHere();
         this._save();
-        for (const s of [...this.socks.keys()]) this._hangup(s, 4002, "asleep");
+        for (const [s, i] of [...this.socks]) if (i.kind !== "knock") this._hangup(s, 4002, "asleep");   // a knock may be its host, waking it
         idleNext = Infinity;
       }
     }
@@ -406,7 +444,7 @@ export class Room {
       }
     }
     let next = Math.max(idleAt, this.meta.savedAt ? this.meta.savedAt + this.L.saveKeepMs : 0) + 1;
-    next = Math.min(next, idleNext, answeredNext, asked);
+    next = Math.min(next, idleNext, answeredNext, asked, knockNext);
     if (this._hostHere()) next = Math.min(next, this.heardAt + this.quietMs);
     if (claims.length > 0 && asked === Infinity && !this._hostHere() && this.meta.hostGoneAt !== null) {
       const due = Math.max(this.meta.hostGoneAt + this.L.handoffMs, first + this.L.claimWindowMs);
@@ -501,10 +539,9 @@ export class TableCounter {
   }
 }
 
-/** Read ?as=..&key=.. off a URL. */
-export function socketParams(url) {
-  const q = new URL(url, "http://x").searchParams;
-  return { as: q.get("as") ?? "", key: q.get("key") ?? "", wake: q.get("wake") ?? "", seat: q.get("seat") ?? "", heir: q.get("heir") ?? "", id: q.get("id") ?? "", score: q.get("score") ?? "0", name: q.get("name") ?? "" };
+/** Read ?as=host|seat|claim off a URL. Nothing else is read from there: secrets come in the first message. */
+export function dialAs(url) {
+  return new URL(url, "http://x").searchParams.get("as") ?? "";
 }
 
 /** /v1/table/<code> -> code, or "" */
