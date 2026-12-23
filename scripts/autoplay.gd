@@ -2003,6 +2003,7 @@ func _touch_checks(game: Node) -> void:
 	var me: String = game.me()
 	var bad: PackedStringArray = []
 	var touches := 0
+	game.rv.visible = false                                          # the touches are what's checked: GitHub's software renderer took 147 s to draw the room meanwhile
 	for shape in WIDE_SHAPES:
 		for left in [false, true]:
 			get_window().size = shape[1]
@@ -2096,6 +2097,7 @@ func _touch_checks(game: Node) -> void:
 	st.set_value("text_size", was[0])
 	st.set_value("left_handed", was[1])
 	get_window().size = was[2]
+	game.rv.visible = true
 	UI.cutout = -1.0
 	game._sig = ""
 	game._on_view()
