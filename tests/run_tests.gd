@@ -2004,6 +2004,28 @@ func test_rnd_a_browser_save_doesnt_trust_the_clock() -> void:
 	save.free()
 
 
+func test_rnd_saves_from_before_the_counter_still_go_by_their_time() -> void:
+	var early := JSON.stringify({"rev": 1, "_version": 1, "_saved_at": 1000.0})       # what build 78 wrote
+	var late := JSON.stringify({"rev": 2, "_version": 1, "_saved_at": 2000.0})
+	var cleared := JSON.stringify({"_cleared": true, "_saved_at": 1500.0})
+	for c in [["the later file, not the store's stale save", early, late, 2], ["the later file, not the store's stale clear", cleared, late, 2],
+			["the store's later save", late, early, 2], ["the store's later clear", cleared, early, 0],
+			["the store on the same second", late.replace("2000", "1000"), early, 2]]:
+		var box := FakeBox.new()
+		box.kept[BROWSER_RUN] = c[1]
+		var save: Node = _browser_page(box, c[2])
+		check(int(save.read().get("rev", 0)) == int(c[3]) and save.exists() == (int(c[3]) > 0), "first start after the update: " + str(c[0]))
+		check(box.text(BROWSER_RUN) == _browser_file(), "both copies agree after it: " + str(c[0]))
+		save.write({"rev": 9})
+		check(int(JSON.parse_string(_browser_file())._seq) == 1, "and the counter starts with the next save")
+		save.free()
+		var now_file := _browser_file()
+		box.kept[BROWSER_RUN] = late.replace("2000", "9000000000")
+		save = _browser_page(box, now_file)
+		check(int(save.read().get("rev", 0)) == 9, "a counted save beats an uncounted one, whatever its time says")
+		save.free()
+
+
 func test_rnd_a_cleared_browser_save_stays_cleared() -> void:
 	var box := FakeBox.new()
 	var save: Node = _browser_page(box, "")
