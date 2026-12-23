@@ -213,7 +213,8 @@ func _sleep_sheet() -> void:
 	if not asleep:
 		if _net.relay == null or _net.relay.online():
 			_sleep_seen = false
-		UI.close_sheet(_sleep_box)
+		if is_instance_valid(_sleep_box):                          # NOT NOW may have freed it already
+			UI.close_sheet(_sleep_box)
 		_sleep_box = null
 		return
 	if _sleep_seen:
