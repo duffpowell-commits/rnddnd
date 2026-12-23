@@ -14,7 +14,8 @@ extends Node
 ## its own, in the same call (`_box`, BOX_JS), and settle() takes the newer of the two at start-up.
 ##
 ## Newer means the higher `_seq`: every save and every clear counts one up from whatever either copy
-## holds. Never the clock: it can stand still between two saves, and people set it back. In a browser a
+## holds. Never the clock: it can stand still between two saves, and people set it back (only two copies
+## from before the counter still go by it, once, see _newer). In a browser a
 ## clear is written like a save, as a note that says so, in both copies; whichever one arrives wins over
 ## the finished run (Codex review of 815f8d2).
 
@@ -110,10 +111,18 @@ func _take_newer(target: String, text: String) -> void:
 	var filed := _raw(target)
 	if filed.is_empty() and boxed.is_empty():
 		return
-	if boxed.is_empty() or _seq_of(filed) > _seq_of(boxed):
+	if boxed.is_empty() or _newer(filed, boxed):
 		_box.put(target.get_file(), FileAccess.get_file_as_string(target))
 	elif FileAccess.get_file_as_string(target) != text:
 		_put_file(target, text)
+
+
+## Two copies from before the counter (build 78 and older) have only their times to go by. The next save
+## numbers both, and a numbered copy beats one without.
+func _newer(a: Dictionary, b: Dictionary) -> bool:
+	if _seq_of(a) == 0 and _seq_of(b) == 0:
+		return float(a.get("_saved_at", 0.0)) > float(b.get("_saved_at", 0.0))
+	return _seq_of(a) > _seq_of(b)
 
 
 func _seq_of(d: Dictionary) -> int:
