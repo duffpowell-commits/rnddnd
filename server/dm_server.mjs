@@ -309,8 +309,8 @@ function openLedger(env, provider) {
     if (found && wantNew) throw new Error(`There is already a ledger at ${claim.file}. Take DM_LEDGER_NEW away: it only makes the first one.`);
     if (!found && wantNew && fs.existsSync(claim.file + ".mark")) throw new Error(`A ledger was here before (${claim.file}.mark is still there), so this is not a first start. Put the ledger back, or delete the mark if you really mean to count from zero.`);
     if (!found && !wantNew) throw new Error(`No ledger at ${claim.file}. If this is the very first start, use DM_LEDGER_NEW=yes once. If it isn't, this month's count is lost: put the file back.`);
-    const ledger = new Ledger({ file: claim.file, capMicro: capFor(env.DM_CAP_USD), provider: provider.name, kind: kindOf(provider.name), mine: claim.mine });
-    if (!found && !ledger.create()) throw new Error(`The ledger cannot be written: ${ledger.locked}`);
+    const ledger = new Ledger({ file: claim.file, create: wantNew, capMicro: capFor(env.DM_CAP_USD), provider: provider.name, kind: kindOf(provider.name), mine: claim.mine });
+    if (wantNew && ledger.locked !== "") throw new Error(`The ledger cannot be made: ${ledger.locked}`);
     return { ledger, release: claim.release };
   } catch (e) {
     claim.release();

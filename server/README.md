@@ -45,10 +45,10 @@ copy use `server/package.json` (the official Anthropic SDK and wrangler, version
 
 - `beat` must be one of the 21 beats the rules engine emits (`lib/prompt.mjs`). The phone cannot
   send a prompt. The prompt is built here, so this is not a free chat endpoint.
-- Names are cut to 20 plain characters on one line. Damage is a whole number.
+- Names are cut to 20 plain letters on one line, without their digits ("Bo2" is "Bo" to the AI). Damage is a whole number.
 - The answer is at most 2 short lines (3 for the opening). A line may state one number, once:
-  the damage the dice gave, whole, in plain digits. `4.4`, `-4`, `4%`, `９` or "twelve damage" drops the
-  line. Server and phone run the same cases (`line_cases.json`).
+  the damage the dice gave, whole, in plain digits. `4.4`, `-4`, `4%`, `９`, "twelve" or "Damage: two" drops the
+  line, and a hero's name excuses nothing. Server and phone run the same cases (`line_cases.json`).
 - `200 {lines}` or an error: `400` bad request, `401` wrong pass, `402` cap reached, `413` too big,
   `429` slow down, `502` provider failed. On anything but 200 the phone uses its built-in line and
   stops asking for a while (30 s after a failure, 10 min after `402`).
@@ -105,8 +105,12 @@ For this to reach $70, the OpenAI-side monthly budget has to allow it too.
 3. After the call, the real cost replaces the hold. A failed call, or a cost it cannot read, is
    charged the full hold.
 4. A ledger file it cannot read, or with any field missing or odd, locks spending. A missing file
-   stops the server from starting. An older copy put back later locks too: `<ledger>.mark` holds the
-   number of the last write. It never restarts from zero by itself.
+   stops the server from starting. `<ledger>.mark` holds a fingerprint and the
+   sums of the last write, so an older copy, another ledger or an edited one locks too. After a crash
+   the ledger may be one write ahead of its mark, and only if its sums are one real step on. Making a
+   ledger never writes over a file, even one that appears at that very moment, and never deletes one: if the
+   making fails halfway, what is there stays and locks until a person looks. A locked ledger is never
+   written to. It never restarts from zero by itself.
 5. The cap is `HARD_CAP_MICRO = 5_000_000` (micro-dollars) in code. Settings can lower it only.
 6. A new month (UTC) starts at zero. A clock set backwards does not reopen the old month.
 
