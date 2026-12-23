@@ -966,3 +966,145 @@ RED  a name hides a word the tone rules out -> 44 - names: the shared cases (ser
 RED  the mock does not say it is a mock -> 33 - the mock answers for free and says it is a mock
 after restore: GREEN
 SERVER MUTATIONS ALL CAUGHT (107)
+
+
+===== #2 at its fifth round merged in =====
+The new ledger tests were seen red on 56ce1e7: review_fixes_pr2_2026-12-22.txt, fifth round. The new store check
+(claude.test.mjs: a health check in the next month writes no zero over a store nobody can read) was red here
+with only the "locked writes nothing" line taken out.
+node --test, all six server files: 73 pass, 0 fail
+== every server guard broken on purpose (four private copies at once) ==
+baseline: GREEN
+RED  the hard cap is raised in code -> 2 - Cloudflare: OpenAI gets the $70 promo, the same settings; 3 - Cloudflare: switching to Claude after $6 of O
+RED  the promo ceiling is raised -> 19 - the Dec 26 promo: up to $70 until the end of Dec 26 Cen
+RED  calls in flight are not counted against the cap -> 21 - many calls at once cannot pass the cap together; 22 - a call is refused when its worst ca
+RED  a ledger with nonsense fields is trusted -> 62 - a ledger file with any field missing or odd locks spend
+RED  a failed provider call is free -> 26 - a failed or unreadable provider answer is charged the f; 67 - openai: a refusal or an error answer gives n
+RED  no body size limit -> 38 - a body that is too big is refused
+RED  names go into the prompt uncut -> 28 - only known beats are accepted, and the phone cannot sen; 31 - a hero's digits never reach the AI, so it ca
+RED  only decimal digits count as numbers -> 44 - names: the shared cases (server/line_cases.json; the ph
+RED  anything may stand after the damage -> 44 - names: the shared cases (server/line_cases.json; the ph
+RED  a deleted ledger can be made new -> 47 - a lost ledger stops a server that costs money; only a p
+RED  the first-start setting may stay on -> 47 - a lost ledger stops a server that costs money; only a p
+RED  the lock belongs to a path, not to the file -> 51 - a second server on the same ledger is refused while the
+RED  small number words are kept -> 44 - names: the shared cases (server/line_cases.json; the ph
+RED  a ledger naming another write is believed -> 59 - after a crash, the one write ahead of the mark must be 
+RED  making a ledger writes over one that is there -> 56 - a file that comes back while a ledger is being made is ; 58 - a locked ledger writes nothin
+RED  a mark that is already there leaves a half behind -> 61 - opening a ledger that vanished a moment ago locks; maki
+RED  a refusal may bring a refund -> 59 - after a crash, the one write ahead of the mark must be 
+RED  a new month may forget an open hold -> 59 - after a crash, the one write ahead of the mark must be 
+RED  answers are not cut to two lines -> 30 - answers are cut to short lines and a made-up number is 
+RED  the worst-case price is a guess, not a bound -> 13 - claude: the hold covers the worst a call can cost at th; 27 - the worst-case price is never 
+RED  Opus is charged Haiku's output price -> 10 - claude: prices match the price list by hand; 12 - claude: a refusal gives no text (the phone uses it
+RED  the hold ignores Opus's bigger max_tokens -> 14 - the cap stops Claude: once the month can't fit one more
+RED  the Cloudflare path has no body limit -> 16 - Cloudflare wrapper: same answers through the fetch API,
+RED  a ChatGPT refusal's text is passed on -> 67 - openai: a refusal or an error answer gives no lines, an
+RED  the tone never reaches the prompt -> 41 - tone: the table's pick goes in the prompt, defaults to 
+RED  the pretend price is not charged to the ledger -> 34 - the pretend-priced mock trips the cap through the whole; 45 - a killed server that starts 
+RED  the Worker always claims OpenAI -> 2 - Cloudflare: OpenAI gets the $70 promo, the same settings; 3 - Cloudflare: switching to Claude after $6 of 
+RED  a name hides a word the tone rules out -> 44 - names: the shared cases (server/line_cases.json; the ph
+after restore: GREEN
+SERVER MUTATIONS ALL CAUGHT (28)
+baseline: GREEN
+RED  a setting can raise the cap -> 19 - the Dec 26 promo: up to $70 until the end of Dec 26 Cen
+RED  the promo runs a day longer -> 2 - Cloudflare: OpenAI gets the $70 promo, the same settings; 19 - the Dec 26 promo: up to $70 until the end of De
+RED  a hold is not written down before the call -> 8 - killed in the middle of an OpenAI call, then started on ; 17 - Durable Object store: the count 
+RED  the month never rolls over -> 19 - the Dec 26 promo: up to $70 until the end of Dec 26 Cen; 25 - a new month starts from zero; the old month's co
+RED  the provider's error text is sent to the phone -> 26 - a failed or unreadable provider answer is charged the f
+RED  an empty answer is sent as a success -> 12 - claude: a refusal gives no text (the phone uses its own; 32 - a provider answer with nothing usable 
+RED  a name's digits reach the AI -> 31 - a hero's digits never reach the AI, so it can't be aske
+RED  the damage may be said twice -> 44 - names: the shared cases (server/line_cases.json; the ph
+RED  a scale after the damage is ignored -> 44 - names: the shared cases (server/line_cases.json; the ph
+RED  free money and pretend money share a ledger -> 48 - a ledger made for free or pretend money is never read a
+RED  the new ledger is not written before the first call -> 47 - a lost ledger stops a server that costs money; only a p; 48 - a ledger made for free 
+RED  the lock is not looked at again -> 53 - a server whose lock was taken away stops spending
+RED  any ledger may stand in for this one -> 49 - an older copy of the ledger put back later locks spendi; 54 - another ledger of the same kind can't 
+RED  a crash after the ledger and before its mark locks -> 55 - an edited balance locks, and a crash between the ledger; 59 - after a crash, the one w
+RED  making a ledger writes over a mark that is there -> 56 - a file that comes back while a ledger is being made is ; 57 - a failed making deletes no
+RED  a locked ledger is still written -> 17 - Durable Object store: the count survives a restart, a c; 58 - a locked ledger writes nothing, not even w
+RED  a settled call may lower the spending -> 59 - after a crash, the one write ahead of the mark must be 
+RED  any month counts as a new one -> 59 - after a crash, the one write ahead of the mark must be 
+RED  long lines are not cut -> 30 - answers are cut to short lines and a made-up number is 
+RED  a paid provider starts without Duff's spend OK -> 35 - the mocks are free; claude is the one paid provider and; 63 - openai: needs Duff's spend O
+RED  Haiku's thinking is left on -> 9 - claude: sends the model's settings and reads back the li
+RED  the 80% warning never comes -> 15 - health is the read-only spend report: warn at 80%, capp
+RED  ChatGPT input charged below the cache-write price -> 65 - openai: input is charged at the cache-write price, so t
+RED  a ChatGPT error answer counts as a good one -> 69 - openai: an error answer is an error (never read as an e
+RED  any tone name is accepted -> 41 - tone: the table's pick goes in the prompt, defaults to 
+RED  every provider gets the $70 promo -> 2 - Cloudflare: OpenAI gets the $70 promo, the same settings; 3 - Cloudflare: switching to Claude after $6 o
+RED  the Node server never says who it pays -> 5 - Node server: same rule through start(); 7 - Node server: OpenAI's $6 counts when the same ledger fi
+RED  the mock does not say it is a mock -> 33 - the mock answers for free and says it is a mock
+after restore: GREEN
+SERVER MUTATIONS ALL CAUGHT (28)
+baseline: GREEN
+RED  a ledger can be built above the cap -> 2 - Cloudflare: OpenAI gets the $70 promo, the same settings; 3 - Cloudflare: switching to Claude after $6
+RED  an unreadable cap setting means no cap change -> 18 - the hard cap is five dollars and a setting can only low
+RED  holds left by a crash are forgotten -> 8 - killed in the middle of an OpenAI call, then started on ; 17 - Durable Object store: the count survive
+RED  a clock set back reopens the old month -> 25 - a new month starts from zero; the old month's count is 
+RED  the table pass is not checked -> 39 - with a table pass set, a phone without it gets nothing
+RED  any beat name is accepted -> 28 - only known beats are accepted, and the phone cannot sen
+RED  made-up numbers are kept -> 30 - answers are cut to short lines and a made-up number is ; 44 - names: the shared cases (server/line_cases.json; t
+RED  anything may stand before the damage -> 44 - names: the shared cases (server/line_cases.json; the ph
+RED  a blank ledger path counts in memory -> 46 - a blank ledger path is refused: it would count in memor
+RED  a hard link is let through -> 50 - a hard link is a second name for one ledger: neither na
+RED  a second server may use the ledger -> 51 - a second server on the same ledger is refused while the; 52 - many servers racing for a dead one's led
+RED  numbers in words are kept -> 44 - names: the shared cases (server/line_cases.json; the ph
+RED  a ledger is known by its write count alone -> 55 - an edited balance locks, and a crash between the ledger; 59 - after a crash, the one write ahe
+RED  the mark does not catch up when a ledger opens -> 55 - an edited balance locks, and a crash between the ledger
+RED  a failed making deletes the ledger that is there -> 57 - a failed making deletes nothing: the file at that name 
+RED  the sums after a crash are not checked -> 59 - after a crash, the one write ahead of the mark must be 
+RED  a settled call may add a hold -> 59 - after a crash, the one write ahead of the mark must be 
+RED  a restart is not a step the check knows -> 59 - after a crash, the one write ahead of the mark must be 
+RED  the opening gets two lines, not three -> 29 - every beat builds a prompt, in every voice
+RED  claude starts without a key -> 35 - the mocks are free; claude is the one paid provider and
+RED  cache reads are free -> 11 - claude: cache tokens, if any ever appear, are charged, 
+RED  capped only after a refusal -> 7 - Node server: OpenAI's $6 counts when the same ledger fil; 14 - the cap stops Claude: once the month can't fit 
+RED  Astra charged Luna's output price -> 65 - openai: input is charged at the cache-write price, so t
+RED  made-up monsters and loot are kept -> 43 - made-up things: a line naming a creature or loot that i; 44 - names: the shared cases (server/line_cas
+RED  Family lets blood through -> 42 - tone: a line with a word the table's tone rules out is ; 44 - names: the shared cases (server/line_cases.json; 
+RED  a ledger told nothing gets the promo -> 19 - the Dec 26 promo: up to $70 until the end of Dec 26 Cen
+RED  an OpenAI ledger may pay Claude -> 6 - a ledger counting for OpenAI can't be handed to Claude
+after restore: GREEN
+SERVER MUTATIONS ALL CAUGHT (27)
+baseline: GREEN
+RED  the promo never ends -> 2 - Cloudflare: OpenAI gets the $70 promo, the same settings; 3 - Cloudflare: switching to Claude after $6 of OpenAI refu
+RED  the cap is never checked -> 3 - Cloudflare: switching to Claude after $6 of OpenAI refus; 8 - killed in the middle of an OpenAI call, then starte
+RED  a broken ledger file restarts from zero -> 17 - Durable Object store: the count survives a restart, a c; 24 - a ledger file that cannot be truste
+RED  a cost nobody can read counts as free -> 26 - a failed or unreadable provider answer is charged the f; 67 - openai: a refusal or an error answer 
+RED  no rate limit -> 37 - a table that asks too fast is told to slow down before 
+RED  a table id is not required -> 28 - only known beats are accepted, and the phone cannot sen
+RED  only plain digits count as numbers -> 44 - names: the shared cases (server/line_cases.json; the ph
+RED  a sign before the damage is ignored -> 44 - names: the shared cases (server/line_cases.json; the ph
+RED  a lost ledger starts from zero -> 47 - a lost ledger stops a server that costs money; only a p
+RED  any two digits are a month -> 62 - a ledger file with any field missing or odd locks spend
+RED  a dead server's lock blocks the next start -> 45 - a killed server that starts again still knows the month; 47 - a lost ledger stops a server tha
+RED  Roman numbers are kept -> 44 - names: the shared cases (server/line_cases.json; the ph
+RED  a ledger two writes ahead is believed -> 59 - after a crash, the one write ahead of the mark must be 
+RED  a ledger that vanished opens at zero -> 61 - opening a ledger that vanished a moment ago locks; maki
+RED  a ledger swapped in while one is made is spent from -> 57 - a failed making deletes nothing: the file at that name 
+RED  a hold may bring anything with it -> 59 - after a crash, the one write ahead of the mark must be 
+RED  a restart may forget part of a hold -> 59 - after a crash, the one write ahead of the mark must be 
+RED  a ledger with a field missing is trusted -> 62 - a ledger file with any field missing or odd locks spend
+RED  an unbuilt provider name is accepted -> 35 - the mocks are free; claude is the one paid provider and; 36 - the server will not start on a provide
+RED  ChatGPT starts without a key -> 63 - openai: needs Duff's spend OK and a key, like claude
+RED  a refusal's text is passed on -> 12 - claude: a refusal gives no text (the phone uses its own
+RED  the cap refusal does not carry the budget -> 14 - the cap stops Claude: once the month can't fit one more; 68 - openai: the cap stops ChatGPT bef
+RED  ChatGPT reasons on every model -> 64 - openai: sends one small chat completion with no reasoni
+RED  the tone's banned words are kept -> 42 - tone: a line with a word the table's tone rules out is ; 44 - names: the shared cases (server/line_cases
+RED  a store that can't be read starts from zero -> 17 - Durable Object store: the count survives a restart, a c
+RED  the Worker never says who it pays -> 2 - Cloudflare: OpenAI gets the $70 promo, the same settings; 3 - Cloudflare: switching to Claude after $6 o
+RED  a name hides a made-up thing -> 43 - made-up things: a line naming a creature or loot that i; 44 - names: the shared cases (server/line_cases.jso
+after restore: GREEN
+SERVER MUTATIONS ALL CAUGHT (27)
+== the bot on this code ==
+DM SERVER TESTS PASS (54 tests, node v22.24.0)
+REAL BLOW PASS (1 skeleton rolls by the host in first person: the banner named whose turn it was, the strip read "Skeleton attacks Knight" and "17 + 3 = 20  vs 13   (+) HIT  5 damage", your view jolted, 5 health gone)
+LIVE DM LOBBY PASS (the join screen says the narration is live)
+LIVE DM PASS (the opening came from the server over HTTP in 123 ms: "(mock) The heroes step down into a damp cellar.")
+LIVE DM CAP PASS (the server refused call 3 at its cap; the built-in line "Nice roll. You hear two sets of bones, to the east." covered the beat and the phone stopped asking)
+LIVE DM DOWN PASS (no server answering: the built-in lines opened the game after 188 ms and play went on)
+LIVE DM KILLED PASS (the server gave 3 lines, then its process was killed mid-fight: the next built-in line came 147 ms later, 9 beats were covered and the session played to its end)
+LIVE DM CLEANUP PASS (back at a clean title)
+TV BLOW PASS (a skeleton's host-rolled attack, readable on the table screen: "Skeleton Warrior attacks Cy / 17 + 4 = 21  vs 13   (+) HIT  7 damage"; the banner says "FIGHT  |  ANN'S TURN | Cy   Skeleton Warrior   > Ann   Skeleton")
+AUTOPLAY PASS
+tools/test.sh: ALL PASS (53). The game code did not change, so its guards were not run again.

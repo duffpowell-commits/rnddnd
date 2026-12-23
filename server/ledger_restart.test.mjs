@@ -267,9 +267,61 @@ test("a file that comes back while a ledger is being made is never written over"
     blind.mock.restore();
     assert.notEqual(made.locked, "", `${back} was there`);
     assert.equal(made.reserve(1), null);
-    assert.equal(fs.existsSync(file), back.includes("ledger"), "and nothing of ours is left beside it");
+    // With only a mark there, our half stays: taking it back could take somebody else's. It must never open.
+    const later = new Ledger({ file });
+    assert.notEqual(later.locked, "", "a half-made ledger opened");
+    assert.equal(later.reserve(1), null);
     if (back.includes("ledger")) assert.equal(fs.readFileSync(file, "utf8"), "somebody's count");
     if (back.includes("mark")) assert.equal(fs.readFileSync(file + ".mark", "utf8"), "somebody's mark");
+  }
+});
+
+test("a failed making deletes nothing: the file at that name may be somebody else's by then", () => {
+  // Vig's race (review of 56ce1e7): our ledger is out, its mark is not yet, and somebody puts theirs back.
+  const theirs = JSON.stringify({ somebody: "else's count" });
+  for (const markToo of [true, false]) {
+    const file = path.join(dir(), "ledger.json");
+    const real = fs.linkSync;
+    let swapped = false;
+    const race = mock.method(fs, "linkSync", (from, to) => {
+      if (to === file + ".mark") {
+        fs.writeFileSync(file + ".restored", theirs);
+        fs.renameSync(file + ".restored", file);
+        if (markToo) fs.writeFileSync(to, "somebody's mark");
+        swapped = true;
+      }
+      return real(from, to);
+    });
+    const made = new Ledger({ file, create: true });
+    race.mock.restore();
+    assert.equal(swapped, true, "the race was never run");
+    assert.ok(fs.existsSync(file), "their ledger was deleted");
+    assert.equal(fs.readFileSync(file, "utf8"), theirs);
+    if (markToo) assert.equal(fs.readFileSync(file + ".mark", "utf8"), "somebody's mark");
+    assert.notEqual(made.locked, "", "spending on top of somebody else's ledger");
+    assert.equal(made.reserve(1), null);
+    assert.equal(fs.readFileSync(file, "utf8"), theirs, "and nothing is written over it afterwards");
+    assert.notEqual(new Ledger({ file }).locked, "");
+  }
+});
+
+test("a locked ledger writes nothing, not even when a new month begins", () => {
+  // Found while closing the race above: a health check in the next month wrote a zero over the file.
+  let t = Date.UTC(2026, 11, 20);
+  const now = () => new Date(t);
+  for (const create of [true, false]) {
+    const file = path.join(dir(), "ledger.json");
+    fs.writeFileSync(file, "somebody's count");
+    if (!create) fs.writeFileSync(file + ".mark", "somebody's mark");
+    t = Date.UTC(2026, 11, 20);
+    const l = new Ledger({ file, create, now });
+    assert.notEqual(l.locked, "");
+    t = Date.UTC(2027, 0, 2);
+    l.status();
+    assert.equal(l.reserve(1), null);
+    assert.equal(fs.readFileSync(file, "utf8"), "somebody's count");
+    assert.equal(fs.existsSync(file + ".mark"), !create);
+    if (!create) assert.equal(fs.readFileSync(file + ".mark", "utf8"), "somebody's mark");
   }
 });
 

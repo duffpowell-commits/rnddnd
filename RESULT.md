@@ -32,6 +32,9 @@ one build box), **browser** (a desktop browser on the build box), **device** (a 
   the five steps the server can take (hold, refusal, call back, restart, new month). 120 random steps,
   each cut off between the two files, all open. A forged step that is also a possible one can't be told
   from a real one.
+- **Fifth round** (review of `56ce1e7`): a making that fails halfway deletes nothing, because the file at
+  that name may be somebody else's by then. The half that stays never opens. A ledger swapped in while one
+  is being made locks too, and a locked ledger is never written to (a health check in a new month did).
 - **One number, once.** A narrated line may state only the damage, whole, in plain digits: no `4.4`,
   `-4`, `4%`, `９`, "twelve damage". One list of cases
   for server and phone: `server/line_cases.json`.
@@ -58,7 +61,7 @@ one build box), **browser** (a desktop browser on the build box), **device** (a 
 - **Numbers in any script** (second look, on `c5c9544`), then **signs, decimals and split numbers**
   (third look, on `4311d19`): one strict rule now, written in #2 and merged here. See A0.
 - **Proof**: `docs/proof/review_fixes_2026-12-22.txt` (each round's new tests red on the head it
-  reviewed; 107 server and 50 game guards broken on purpose, all caught).
+  reviewed; 110 server and 50 game guards broken on purpose, all caught).
 - **Known gaps**: banned words in look-alike letters still get through; a hero called Wolf or Gold gets the built-in line whenever the AI says that name,
   and that call is still paid for. Approvals can only be proven to be Duff's GitHub login: studio
   agents post under the same account, so "agents never press Approve" is a rule, not a lock. No live

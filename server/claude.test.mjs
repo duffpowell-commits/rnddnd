@@ -148,8 +148,12 @@ test("Durable Object store: the count survives a restart, a crash's hold is coun
   assert.equal(b.status().spent_usd, 0.01, "an open hold counts as spent after a restart");
   void t;
   kv.set("ledger", "{garbage");
-  const c = new Ledger({ store, now: () => NOW });
+  let later = NOW;
+  const c = new Ledger({ store, now: () => later });
   assert.equal(c.reserve(1), null, "an unreadable ledger spends nothing");
+  later = new Date(NOW.getTime() + 40 * 86400000);
+  c.status();
+  assert.equal(kv.get("ledger"), "{garbage", "and a health check in the next month writes no zero over it");
   const d = new Ledger({ store: { read: () => { throw new Error("storage down"); }, write: () => {} }, now: () => NOW });
   assert.equal(d.reserve(1), null, "a store that can't be read spends nothing");
 });

@@ -235,17 +235,18 @@ export class Ledger {
       this.locked = "another server took this ledger over";
       return;
     }
-    // No look first: the disk itself refuses a name that is taken, so nothing can slip in between.
+    // The disk itself refuses a name that is taken, whatever a look beforehand saw.
     this.seq = 1;
     const text = this._text();
     this.prev = fingerprint(text);
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      if (fs.existsSync(this.file + ".mark")) throw new Error("the mark of another ledger is already here");   // only to leave no half behind
       if (!linkNew(this.file, text)) throw new Error("a ledger is already here");
-      if (!linkNew(this.file + ".mark", this._markText())) {
-        fs.rmSync(this.file);                                  // ours, made a moment ago: leave no half
-        throw new Error("the mark of another ledger is already here");
-      }
+      // From here on nothing is taken back: by now the file at that name may be somebody else's. A half
+      // that stays never opens (its mark is missing or another's), so a person has to look.
+      if (!linkNew(this.file + ".mark", this._markText())) throw new Error(`the mark of another ledger came while this one was being made. Look at ${this.file} and its mark by hand`);
+      if (fs.readFileSync(this.file, "utf8") !== text) throw new Error(`another ledger came while this one was being made. Look at ${this.file} and its mark by hand`);
     } catch (e) {
       this.locked = e.message;
     }
@@ -323,6 +324,7 @@ export class Ledger {
 
   _save() {
     if (!this.file && !this.store) return true;
+    if (this.locked) return false;      // a locked ledger is a person's to look at: write nothing over it
     if (!this.mine()) {
       this.locked = "another server took this ledger over";
       return false;

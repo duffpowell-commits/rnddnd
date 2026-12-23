@@ -108,7 +108,9 @@ For this to reach $70, the OpenAI-side monthly budget has to allow it too.
    stops the server from starting. `<ledger>.mark` holds a fingerprint and the
    sums of the last write, so an older copy, another ledger or an edited one locks too. After a crash
    the ledger may be one write ahead of its mark, and only if its sums are one real step on. Making a
-   ledger never writes over a file, even one that appears at that very moment. It never restarts from zero by itself.
+   ledger never writes over a file, even one that appears at that very moment, and never deletes one: if the
+   making fails halfway, what is there stays and locks until a person looks. A locked ledger is never
+   written to. It never restarts from zero by itself.
 5. The cap is `HARD_CAP_MICRO = 5_000_000` (micro-dollars) in code. Settings can lower it only.
 6. A new month (UTC) starts at zero. A clock set backwards does not reopen the old month.
 
