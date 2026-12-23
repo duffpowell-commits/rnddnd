@@ -177,12 +177,14 @@ MUTS = [
  ("the first message can change what a line dialed as", RL, "{ ...m, as: info.as }", "{ as: info.as, ...m }"),
  ("a line may skip saying who it is", RL, '    if (m?.t !== "who") {', "    if (!m) {"),
  ("a refused line is left hanging", RL, "    if (!res.ok) this._hangup(sock, res.code, res.why);\n    return true;", "    return true;"),
- ("a silent line stays open forever", RL, "      else if (t - i.at >= this.L.knockMs) this._hangup(s, 4000, \"said nothing\");\n", ""),
+ ("a silent line stays open forever", RL, '      if (t - i.at >= this.L.knockMs) this._hangup(s, 4000, "said nothing");', "      if (false) {}"),
+ ("a late key still opens the door", RL, "    if (this.now() - info.at >= this.L.knockMs) {", "    if (false) {"),
+ ("silent lines past their time keep the door full", RL, "    this._closeSilent(this.now());", "    "),
  ("nobody looks again for a silent line", RL, "answeredNext, asked, knockNext);", "answeredNext, asked);"),
  ("anyone may hold any number of silent lines", RL, '    if (n >= this.L.knocks) return { ok: false, code: 4000, why: "busy" };', ""),
  ("a full door tells the host it is not the host", RL, 'code: 4000, why: "busy"', 'code: 4003, why: "busy"'),
  ("a host waking its table is swept away with the idle", RL, 'for (const [s, i] of [...this.socks]) if (i.kind !== "knock") this._hangup(s, 4002, "asleep");', 'for (const [s, i] of [...this.socks]) this._hangup(s, 4002, "asleep");'),
- ("a stranger's knock wakes a sleeping table", RL, '      if (i.kind !== "knock") inside++;\n      else if', '      inside++;\n      if (i.kind !== "knock") continue;\n      if'),
+ ("a stranger's knock wakes a sleeping table", RL, 'for (const i of this.socks.values()) if (i.kind !== "knock") inside++;', "inside = this.socks.size;"),
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]
 TESTS = ['dm_server.test.mjs', 'ledger_restart.test.mjs', 'claude.test.mjs', 'openai.test.mjs', 'relay.test.mjs', 'cap_provider.test.mjs']

@@ -616,6 +616,42 @@ test("a line that never says who it is gets closed, and only a few may knock at 
   assert.equal(r.room.dial(r.sock("later"), "host").ok, true);
 });
 
+test("a line that says who it is after its 10 seconds is too late, even before the room's clock comes round", () => {
+  const r = rig();
+  const h = r.sock("h");
+  r.room.dial(h, "host");
+  r.at(LIMITS.knockMs - 1);
+  r.room.message(h, JSON.stringify({ t: "who", key: "hostkey" }));
+  assert.equal(r.room.host, h, "just in time");
+  r.room.message(h, JSON.stringify({ t: "meta", heir: "heir1" }));
+  r.room.message(h, JSON.stringify({ t: "save", data: "SNAP", seats: [proof("bbb")] }));
+
+  // No tick() anywhere below: the worker's alarm may come late.
+  const late = r.sock("late");
+  r.room.dial(late, "host");
+  r.at(LIMITS.knockMs);
+  r.room.message(late, JSON.stringify({ t: "who", key: "hostkey" }));
+  assert.equal(late.closed?.code, 4000, "the right key, but too late: dial again");
+  assert.equal(r.room.host, h, "and it did not push the host off its line");
+
+  r.room.detach(h);
+  const slow = r.sock("slow");
+  r.room.dial(slow, "claim");
+  r.at(LIMITS.knockMs + 5);
+  r.room.message(slow, JSON.stringify({ t: "who", heir: "heir1", id: "bbb", score: 9, name: "Bo", seat: proof("bbb") }));
+  assert.equal(slow.closed?.code, 4000);
+  assert.deepEqual(slow.got, [], "it is told nothing about the table");
+});
+
+test("silent lines past their 10 seconds don't keep the door full", () => {
+  const r = rig();
+  const old = [];
+  for (let i = 0; i < LIMITS.knocks; i++) r.room.dial(old[i] = r.sock("k" + i), "claim");
+  r.at(LIMITS.knockMs);
+  assert.equal(r.room.dial(r.sock("host"), "host").ok, true, "no tick() came yet, and the host still gets in");
+  assert.ok(old.every((s) => s.closed?.code === 4000));
+});
+
 test("a host that comes back after a long quiet is heard out before the table is put to sleep", () => {
   const r = rig();
   const h = r.sock("h");

@@ -180,6 +180,7 @@ export class Room {
   dial(sock, as) {
     if (as !== "host" && as !== "claim") return this.attach(sock, { as });
     if (!this.live()) return { ok: false, code: 4004, why: "no such table" };
+    this._closeSilent(this.now());                             // the alarm may come late: they hold no place at the door
     let n = 0;
     for (const i of this.socks.values()) if (i.kind === "knock") n++;
     if (n >= this.L.knocks) return { ok: false, code: 4000, why: "busy" };
@@ -187,8 +188,24 @@ export class Room {
     return { ok: true };
   }
 
-  /** The first message of a host's or a claim's line: its key or its proof. Anything else is hung up on. */
+  /** Hang up on lines that did not say who they are in time. Returns when to look again, or Infinity. */
+  _closeSilent(t) {
+    let next = Infinity;
+    for (const [s, i] of [...this.socks]) {
+      if (i.kind !== "knock") continue;
+      if (t - i.at >= this.L.knockMs) this._hangup(s, 4000, "said nothing");
+      else next = Math.min(next, i.at + this.L.knockMs);
+    }
+    return next;
+  }
+
+  /** The first message of a host's or a claim's line: its key or its proof. Anything else is hung up on,
+   *  and so is the right key after knockMs: the time is checked here too, because an alarm may come late. */
   _fromKnock(sock, info, text) {
+    if (this.now() - info.at >= this.L.knockMs) {
+      this._hangup(sock, 4000, "too late");
+      return true;
+    }
     const m = parseObj(text, this.L.seatMsg);
     if (m?.t !== "who") {
       this._hangup(sock, 4000, "say who you are first");
@@ -403,13 +420,9 @@ export class Room {
       return null;
     }
     const answeredNext = this._closeAnswered(t) ?? Infinity;
-    let knockNext = Infinity;
+    const knockNext = this._closeSilent(t);
     let inside = 0;                                            // lines that said who they are: only those can be idle
-    for (const [s, i] of [...this.socks]) {
-      if (i.kind !== "knock") inside++;
-      else if (t - i.at >= this.L.knockMs) this._hangup(s, 4000, "said nothing");
-      else knockNext = Math.min(knockNext, i.at + this.L.knockMs);
-    }
+    for (const i of this.socks.values()) if (i.kind !== "knock") inside++;
     if (this._hostHere() && t - this.heardAt >= this.quietMs) {
       this._hostGone(this.heardAt);
       this.quiet = true;
