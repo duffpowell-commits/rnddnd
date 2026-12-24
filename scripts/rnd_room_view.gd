@@ -581,6 +581,7 @@ func add_trauma(x: float) -> void:
 	_trauma = minf(1.0, _trauma + x)
 
 
+var sparks := 0                         # sparks shown (the bot counts them)
 var striker := ""                       # who struck the last blow shown
 
 ## True while the last blow is still being shown: the step in, the flash, the jolt, your own swing.
@@ -599,7 +600,7 @@ func _strike_fx(who: String, target: String, die: Dictionary) -> void:
 	if mode == "fp" and who == watch:
 		_swing = 0.0
 		swings += 1
-	elif _actors.has(target):
+	elif _actors.has(target) and not bool(die.get("far", false)):
 		var to_target: Vector3 = (_actors[target].node.position - from.node.position)
 		to_target.y = 0.0
 		if to_target.length() > 0.1:
@@ -610,6 +611,12 @@ func _strike_fx(who: String, target: String, die: Dictionary) -> void:
 		return
 	var t: Dictionary = _actors[target]
 	var chest: Vector3 = t.node.position + Vector3(0, 1.3, 0)
+	if bool(die.get("far", false)):
+		_spark(from.node.position + Vector3(0, 1.2, 0), chest)
+	var stood := str(die.get("guard", ""))
+	if hit and _actors.has(stood):                                 # the knight took half: her number, over her
+		_actors[stood].flash = 1.0
+		_float(_actors[stood].node.position + Vector3(0, 1.45, 0), "GUARD  -%d" % int(die.get("guard_dmg", 0)), Color("c9d2e3"))
 	var mine := mode == "fp" and target == watch
 	if hit:
 		t.flash = 1.0
@@ -626,8 +633,30 @@ func _strike_fx(who: String, target: String, die: Dictionary) -> void:
 			add_trauma(0.45 if crit else 0.25)
 	if not mine:
 		var dmg := int(die.get("dmg", 0))
-		_float(chest + Vector3(0, 0.15, 0), ("CRIT  -%d" % dmg) if crit else (("-%d" % dmg) if hit else "MISS"),
+		_float(chest + Vector3(0, 0.15, 0), ("CRIT  -%d" % dmg) if crit else (("-%d" % dmg) if hit else ("DODGED" if str(die.get("label", "")) == "DODGED" else "MISS")),
 			Color("ffd24a") if crit else (Color("ff5a4d") if hit else Color("c9d2e3")), 1.35 if crit else 1.0)
+
+
+## The mage's spark: a bright thread from hand to target that is gone in a blink.
+func _spark(a: Vector3, b: Vector3) -> void:
+	if a.distance_to(b) < 0.1:
+		return
+	var bolt := MeshInstance3D.new()
+	var rod := BoxMesh.new()
+	rod.size = Vector3(0.05, 0.05, a.distance_to(b))
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.albedo_color = Color("bfe6ff")
+	rod.material = glow
+	bolt.mesh = rod
+	bolt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_fx.add_child(bolt)
+	bolt.look_at_from_position((a + b) * 0.5, b, Vector3.UP if absf((b - a).normalized().y) < 0.95 else Vector3.RIGHT)
+	var tw := bolt.create_tween()
+	tw.tween_property(glow, "albedo_color:a", 0.0, 0.28)
+	tw.tween_callback(bolt.queue_free)
+	sparks += 1
 
 
 ## A word that rises off a body and fades: damage, MISS, CRIT. Shape and word carry it, not colour alone.

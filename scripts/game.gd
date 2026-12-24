@@ -16,6 +16,8 @@ const BugReport = preload("res://scripts/bug_report.gd")
 const ControlsLegend = preload("res://scripts/controls_legend.gd")
 const Town = preload("res://scripts/rnd_town.gd")
 const HeroTile = preload("res://scripts/hero_tile.gd")
+const HeroGrowth = preload("res://scripts/hero_growth.gd")
+const Growth = preload("res://scripts/rnd_growth.gd")
 const Rules = preload("res://scripts/rnd_rules.gd")
 const RoomView = preload("res://scripts/rnd_room_view.gd")
 const QR = preload("res://scripts/rnd_qr.gd")
@@ -897,7 +899,8 @@ func _hero_pick(box: VBoxContainer) -> void:
 		var b := HeroTile.make(h, holder, cls == mine, func(): _net.client.act({"t": "pick", "cls": cls}))
 		grid.add_child(b)
 	box.add_child(grid)
-	var line := UI.label("%s: %s" % [str(Rules.hero_info(mine).get("name", "")).to_upper(), str(Rules.hero_info(mine).get("line", ""))], 17, UI.DIM)
+	var line := UI.label("%s: %s" % [str(Rules.hero_info(mine).get("name", "")).to_upper(),
+		HeroGrowth.lobby_line(Rules.hero_info(mine), view.actors[me()].get("g", {}))], 17, UI.DIM)
 	line.name = "HeroLine"
 	box.add_child(line)
 
@@ -954,7 +957,8 @@ func _opening(bottom: VBoxContainer) -> void:
 	var rows := [_row(box), _row(box)]
 	for i in Rules.HANDS.size():
 		var item: String = Rules.HANDS[i]
-		var b := UI.button("%s\n%s" % [str(Rules.HAND_NAMES[item]).to_upper(), HAND_HINT[item]], func(): _net.client.act({"t": "hand", "item": item}), 96)
+		var got := int(a.get("g", {}).get(item, 0))                 # how good this hero is with it already
+		var b := UI.button("%s%s\n%s" % [str(Rules.HAND_NAMES[item]).to_upper(), " %d" % got if got > 0 else "", HAND_HINT[item]], func(): _net.client.act({"t": "hand", "item": item}), 96)
 		b.name = "Hand_" + item
 		b.add_theme_font_size_override("font_size", UI.font_size(19))
 		if held_wide:
@@ -1067,8 +1071,8 @@ func _act() -> void:
 	var c := Rules.context_action(view)
 	if c == "listen":
 		_net.client.act({"t": "listen"})
-	elif c.begins_with("attack:"):
-		_net.client.act({"t": "attack", "target": c.trim_prefix("attack:")})
+	elif c.begins_with("attack:") or c.begins_with("spark:"):
+		_net.client.act({"t": "attack", "target": c.get_slice(":", 1)})
 	elif c == "open":
 		_net.client.act({"t": "interact"})
 	elif c == "leave":
@@ -1091,6 +1095,15 @@ func _sheet() -> void:
 	box.add_child(UI.label("Health %d of %d     Armour %d     To hit +%d" % [int(a.hp), int(a.hpm), int(a.get("ac", 0)), int(a.get("hit", 0))], 20))
 	var bag: Array = a.get("inv", [])
 	box.add_child(UI.label("Bag: " + (", ".join(PackedStringArray(bag)) if not bag.is_empty() else "empty"), 20))
+	if a.has("rec"):                                               # tonight's marks count when the night ends
+		var now: Dictionary = a.rec.duplicate()
+		for s in a.get("learn", {}):
+			now[s] = mini(Growth.TOP, int(now.get(s, 0)) + int(a.learn[s]))
+		box.add_child(HeroGrowth.rows(a.rec, now, str(a.get("hand", ""))))
+		var look := int(a.get("g", {}).get("look", 1))
+		var move: String = Growth.move_words(str(a.cls), look)
+		if move != "":
+			box.add_child(UI.label("%s: %s" % [Growth.MOVES[str(a.cls)][0], move], 18, UI.ACCENT))
 	box.add_child(UI.label("FOR YOUR EYES ONLY", 18, UI.key("info")))
 	box.add_child(UI.label(str(a.get("secret", "")), 20))
 	if str(view.get("dm", "")) == "robot":                    # table safety: anyone can pull the robot DM's last line
@@ -1126,7 +1139,7 @@ func tap(p: Vector2) -> void:
 		return
 	for id in view.actors:
 		var m: Dictionary = view.actors[id]
-		if m.kind == "mob" and bool(m.alive) and int(m.x) == c.x and int(m.y) == c.y and Rules.adjacent(view.actors[me()], m):
+		if m.kind == "mob" and bool(m.alive) and int(m.x) == c.x and int(m.y) == c.y and Rules.hit_from(view, me(), id) != "":
 			_net.client.act({"t": "attack", "target": id})
 			return
 	if Rules.view_reach(view).has(c):
@@ -1230,6 +1243,9 @@ func _dm_tools() -> void:
 		if a.kind == "mob" and bool(a.alive):
 			var mid: String = id
 			box.add_child(UI.button("SHOW %s HEALTH" % str(a.name).to_upper(), func(): act.call({"t": "reveal", "target": mid})))
+		elif a.kind == "pc" and not bool(view.get("dm_marked", false)) and str(view.phase) in ["explore", "fight"]:
+			var to := str(a.get("seat", ""))
+			box.add_child(UI.button("A MARK FOR %s'S IDEA" % str(a.name).to_upper(), func(): act.call({"t": "mark", "to": to})))
 	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box), 88))
 
 
@@ -1307,6 +1323,8 @@ func _refresh() -> void:
 			label = "ROLL d20"
 		elif c.begins_with("attack:"):
 			label = "ATTACK %s" % str(name_of.call(c.trim_prefix("attack:"))).to_upper()
+		elif c.begins_with("spark:"):
+			label = "SPARK: %s" % str(name_of.call(c.trim_prefix("spark:"))).to_upper()
 		elif c == "open":
 			label = "SHUT THE DOOR" if Rules.would_shut(view) else "OPEN"
 		elif c == "leave":
@@ -1314,7 +1332,7 @@ func _refresh() -> void:
 		elif c == "use":
 			label = "DRINK THE DRAUGHT"
 		elif c == "song":
-			label = "SING: +%d TO THE OTHERS" % int(view.get("cfg", {}).get("song_hit_bonus", 2))
+			label = "SING: +%d TO THE OTHERS" % Rules.song_bonus(view, view.actors[me()])
 		act_btn.text = label
 		if held_wide:
 			UI.fit_button(act_btn, 22, _corner_w(not bool(_settings.get_value("left_handed")), CORNER_R) if not map_open else 200.0, 96.0)
@@ -1527,6 +1545,9 @@ func _show_ending() -> void:
 	var epilogue := UI.label(_epilogue(), 22)
 	epilogue.name = "Epilogue"
 	sheet_box.add_child(epilogue)
+	var night: Variant = view.get("grow", {})
+	if night is Dictionary and not night.is_empty():
+		sheet_box.add_child(HeroGrowth.night_card(night, held_wide))
 	if _net.mode in ["solo", "host"]:
 		sheet_box.add_child(UI.button("PLAY AGAIN", play_again, 88))
 	sheet_box.add_child(UI.button("TITLE", quit_to_title))

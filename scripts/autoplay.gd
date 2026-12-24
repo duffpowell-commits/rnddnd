@@ -15,6 +15,7 @@ var failed := false
 const HeroTile = preload("res://scripts/hero_tile.gd")
 const UI = preload("res://scripts/ui.gd")
 const Rules = preload("res://scripts/rnd_rules.gd")
+const Growth = preload("res://scripts/rnd_growth.gd")
 const Bot = preload("res://scripts/rnd_bot.gd")
 const Table = preload("res://scripts/rnd_table.gd")
 const Host = preload("res://scripts/rnd_host.gd")
@@ -358,6 +359,7 @@ func _run() -> void:
 	var profile: Dictionary = save.read_profile()
 	_check(wrote_profile and int(profile.get("stars", 0)) == 2 and int(profile.get("_version", 0)) == save.PROFILE_VERSION,
 		"PROFILE PASS (updated progress survives game over)")
+	await _growth_checks(game)
 	await _click("TITLE")
 	await _wait_scene("Title")
 	await _frames(5)
@@ -932,6 +934,65 @@ func _shot(name: String) -> void:
 
 
 ## The visible, enabled button whose text starts with `prefix` (topmost sheet wins).
+## Heroes that grow: the night's card, the phone keeping it, and the next night starting with it.
+func _growth_checks(game: Control) -> void:
+	var save: Node = get_node("/root/Save")
+	var net: Node = get_node("/root/Net")
+	var night: Dictionary = game.view.get("grow", {})
+	var card := game.find_child("Night", true, false) as Control
+	var cls := str(night.get("cls", ""))
+	var kept: Dictionary = save.read_profile().get("heroes", {}).get(cls, {})
+	_check(card != null and card.is_visible_in_tree() and not night.get("got", {}).is_empty() and Growth.clean_record(kept) == Growth.clean_record(night.get("after")),
+		"NIGHT LEARNED PASS (the ending shows what the %s learned, %s, and the phone kept it)" % [cls, night.get("got", {})])
+	var fits := card != null
+	if card != null:
+		for l in card.find_children("*", "Label", true, false):
+			fits = fits and card.get_global_rect().grow(2.0).encloses((l as Label).get_global_rect())
+	_check(fits, "NIGHT FITS PASS (every word on the card is inside it)")
+	# A dozen nights later: a seasoned mage at the next table.
+	net.keep_hero("mage", {"blade": 3, "torch": 8})
+	net.start_solo("torch", "")
+	net.client.act({"t": "pick", "cls": "mage"})
+	var st: Dictionary = net.table.state
+	var me: Dictionary = st.actors[str(net.client.view.you)]
+	_check(str(me.cls) == "mage" and int(me.g.torch) == 2 and int(me.g.look) == 2, "GROWN HERO PASS (the mage sits down at the next table with torch %d and SPARK)" % int(me.g.torch))
+	net.client.act({"t": "start"})
+	net.client.act({"t": "hand", "item": "torch"})
+	net.client.act({"t": "listen"})
+	get_tree().change_scene_to_file("res://scenes/game.tscn")
+	await _wait_scene("Game")
+	game = get_tree().current_scene
+	await _frames(10)
+	var m: Dictionary = st.actors.mob_minion                         # two tiles down the hall, in plain sight
+	m.merge({"x": int(me.x) + 2, "y": int(me.y), "hp": 30, "hpm": 30, "seen": true}, true)
+	st.flags.fight = true
+	st.phase = "fight"
+	st.order = [str(net.client.view.you), "mob_minion"]
+	st.turn = 0
+	st.acted = false
+	net.table.refresh()
+	await _frames(10)
+	var spark := _find("SPARK")
+	var before: int = game.rv.sparks
+	if spark != null:
+		await _click("SPARK")
+		await _until(func(): return game.rv.sparks > before, 3.0)
+	await _shot("spark")
+	_check(spark != null and game.rv.sparks == before + 1 and bool(st.acted), "SPARK PASS (the button says SPARK, one tap throws it, and it shows)")
+	await _until(func(): return not game.rv.blow_showing() and game._dice_left <= 0.0, 8.0)
+	game._sheet()
+	await _frames(10)
+	var rows := game.find_child("Skills", true, false) as Control
+	_check(rows != null and rows.is_visible_in_tree() and rows.get_node("Skill_torch/Name").text.begins_with("TORCH 2"), "SHEET GROWTH PASS (the YOU sheet shows your ranks)")
+	await _shot("grown_sheet")
+	await _click("CLOSE")
+	st.ending = "slipped"                                            # and home, so the rest of the run starts where it did
+	net.client.act({"t": "face", "f": 1})
+	await _until(func(): return game.over, 8.0)
+	save.write_profile({"stars": 2})                                 # new heroes again: the checks after this count on them
+	await _frames(10)
+
+
 func _find(prefix: String) -> Button:
 	var found: Button = null
 	for b in get_tree().root.find_children("*", "Button", true, false):

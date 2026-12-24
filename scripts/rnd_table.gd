@@ -4,7 +4,7 @@ extends RefCounted
 ## seat may know (Rules.view_for). The host's own screen is peer 0 and goes through the same door,
 ## so the host cannot see more than its seat either.
 ##
-## Messages in:  {"t":"hello","name":..,"role":"player|dm|tv","token":..}   {"t":"act","a":{...}}
+## Messages in:  {"t":"hello","name":..,"role":"player|dm|tv","token":..,"heroes":{..marks..}}   {"t":"act","a":{...}}
 ## Messages out: {"t":"welcome",...}  {"t":"view","v":{...}}  {"t":"ack","id":..,"ok":..,"err":..}
 ##               {"t":"refused","why":..}
 ## A seat is kept by its secret token: a phone that drops and comes back with the same token gets
@@ -105,7 +105,7 @@ func _hello(peer: int, msg: Dictionary) -> void:
 				return
 		seat = "s%d" % _next_seat
 		if role == "player":
-			if Rules.add_hero(state, seat, who) == "":
+			if Rules.add_hero(state, seat, who, msg.get("heroes", {})) == "":
 				outbox.emit(peer, {"t": "refused", "why": "The table is full or already playing. Join as the table screen to watch."})
 				return
 		_next_seat += 1
@@ -113,6 +113,8 @@ func _hello(peer: int, msg: Dictionary) -> void:
 		if role == "dm":
 			state.dm = "human"
 		sat.emit()
+	elif role == "player":
+		Rules.remember_heroes(state, seat, msg.get("heroes", {}))     # back in the lobby: the phone may know more now
 	for id in seats:                                                 # one live connection per seat
 		if int(seats[id].peer) == peer:
 			seats[id].peer = -1

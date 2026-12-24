@@ -16,6 +16,7 @@ const Guest = preload("res://scripts/rnd_guest.gd")
 const Election = preload("res://scripts/rnd_election.gd")
 const Narrator = preload("res://scripts/rnd_narrator.gd")
 const Relay = preload("res://scripts/rnd_relay.gd")
+const Growth = preload("res://scripts/rnd_growth.gd")
 
 const HTTP_PORT := 8377
 const WS_PORT := 8378
@@ -29,6 +30,7 @@ const DM_PASS_SETTING := "rnddnd/dm_table_pass"
 ## Gameplay numbers with live sliders (DEV MENU -> TUNE). Copied into a table when it opens.
 const TUNE := {"move_tiles": [2.0, 8.0], "sight": [4.0, 14.0], "pc_hp": [4.0, 30.0], "pc_hit": [0.0, 10.0],
 	"minion_hp": [2.0, 30.0], "warrior_hp": [2.0, 40.0], "chest_dc": [2.0, 20.0], "mob_delay": [0.2, 3.0],
+	"tough_hp_pct": [0.0, 10.0],
 	"dm_wait": [1.0, 8.0], "claim_after": [2.0, 30.0], "away_pass": [10.0, 180.0]}
 ## Said to the table when another phone took it over (slice 2: the host phone died).
 const MOVED_LINE := "The table moved to %s's phone."
@@ -44,6 +46,7 @@ var pc_hit := 4.0
 var minion_hp := 7.0
 var warrior_hp := 12.0
 var chest_dc := 12.0
+var tough_hp_pct := float(Rules.DEFAULT_CFG.tough_hp_pct)          # the cellar's answer to a grown party, per step of growth and per hero
 var mob_delay := 1.1
 var dm_wait := 3.5                        # seconds the table waits for a live line before the authored one is used
 var away_pass := 60.0                     # seconds a robot-DM table waits for a gone phone on its turn
@@ -112,7 +115,7 @@ func _seed() -> int:
 func cfg() -> Dictionary:
 	return {"move_tiles": int(round(move_tiles)), "sight": int(round(sight)), "pc_hp": int(round(pc_hp)),
 		"pc_hit": int(round(pc_hit)), "minion_hp": int(round(minion_hp)), "warrior_hp": int(round(warrior_hp)),
-		"chest_dc": int(round(chest_dc))}
+		"chest_dc": int(round(chest_dc)), "tough_hp_pct": int(round(tough_hp_pct))}
 
 
 # ---------------------------------------------------------------- starting and stopping
@@ -293,10 +296,35 @@ func _serve() -> bool:
 func _seat_me(role: String, player_name: String) -> void:
 	client.role = role
 	client.player_name = player_name
+	_own_heroes(client)
 	client.send.connect(func(m: Dictionary):
 		if table != null:
 			table.handle(0, m.duplicate(true)))
 	client.hello()
+
+
+## This phone's heroes: told to the table when the player sits down, kept when a night ends. They live in
+## Save's profile, which a finished run never clears.
+func _own_heroes(c: RefCounted) -> void:
+	var save: Node = get_node_or_null("/root/Save")
+	if save == null:
+		return
+	c.heroes = Growth.clean(save.read_profile().get("heroes", {}), Growth.MOVES.keys())
+	c.grew.connect(keep_hero)
+
+
+func keep_hero(cls: String, record: Dictionary) -> void:
+	var save: Node = get_node_or_null("/root/Save")
+	if save == null or not Growth.MOVES.has(cls):
+		return
+	var profile: Dictionary = save.read_profile()
+	var all := Growth.clean(profile.get("heroes", {}), Growth.MOVES.keys())
+	var now := Growth.merge(all.get(cls, {}), record)
+	if all.has(cls) and all[cls] == now:                          # the same night, heard again
+		return
+	all[cls] = now
+	profile["heroes"] = all
+	save.write_profile(profile)
 
 
 func _checkpoint() -> void:
@@ -347,6 +375,7 @@ func _join_url(url: String, role: String, player_name: String, token: String, di
 		status = guest.status
 		refusal = guest.refusal
 		status_changed.emit())
+	_own_heroes(client)
 	guest.start(url, role, player_name, token)
 	status_changed.emit()
 

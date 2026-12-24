@@ -8,6 +8,7 @@ signal send(msg: Dictionary)
 signal view_changed
 signal refused(why: String)
 signal rejected(err: String)                 # the host said no to an action (shown as a short toast)
+signal grew(cls: String, record: Dictionary) # a night ended: this seat's hero and its marks now (Net keeps them)
 
 const SEATS_FILE := "user://seats.cfg"
 
@@ -21,6 +22,7 @@ var wrong_seat := false                      # the table offered a seat of anoth
 var persist := true                          # keep the seat key on this device (stand-in bot seats do not)
 var alias := ""                              # also keep the key under this name (a remote table's code)
 var app := not OS.has_feature("web")         # the app can take the table over if the host dies; a browser can't
+var heroes: Dictionary = {}                  # this phone's own heroes, {cls: marks}: told to the table in hello
 var pending: Dictionary = {}                 # action id -> action, until the host acks it
 var _heir_kept := ""
 var _tag := ""
@@ -32,7 +34,10 @@ func _init() -> void:
 
 
 func hello() -> void:
-	send.emit({"t": "hello", "name": player_name, "role": role, "token": token, "app": app})
+	var m := {"t": "hello", "name": player_name, "role": role, "token": token, "app": app}
+	if role == "player" and not heroes.is_empty():
+		m["heroes"] = heroes
+	send.emit(m)
 
 
 ## Queue an action and send it. Returns its id.
@@ -70,6 +75,9 @@ func on_msg(msg: Dictionary) -> void:
 			if v is Dictionary and not wrong_seat and str(v.get("role", role)) == role:
 				view = v
 				_keep_heir()
+				var night: Variant = view.get("grow", {})
+				if role == "player" and night is Dictionary and night.get("after") is Dictionary:
+					grew.emit(str(night.get("cls", "")), night.after)
 				view_changed.emit()
 		"ack":
 			pending.erase(str(msg.get("id", "")))
