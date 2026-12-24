@@ -1,6 +1,6 @@
 extends SceneTree
 ## Pictures of the growing-heroes screens, from the running game:
-## xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script tools/growth_shot.gd -- /tmp/out
+## xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 --script tools/growth_shot.gd -- /tmp/out [text_size 0-3] [ends|sheet]
 const Rules = preload("res://scripts/rnd_rules.gd")
 const Growth = preload("res://scripts/rnd_growth.gd")
 var out := "/tmp/out"
@@ -14,7 +14,7 @@ func _init() -> void:
 		out = a[0]
 	if a.size() > 1:
 		text = int(a[1])
-		a_only = "ends"
+		a_only = a[2] if a.size() > 2 else "ends"
 	DirAccess.make_dir_recursive_absolute(out)
 	_run.call_deferred()
 
@@ -65,6 +65,12 @@ func _run() -> void:
 	save.path = "user://shot_run.json"
 	save.profile_path = "user://shot_profile.json"
 	root.get_node("Settings").set_value("text_size", text)
+	if a_only == "sheet":
+		await _night(net, "sheet_you_%d" % text, "barbarian", "empty", {"blade": 8, "torch": 3, "lockpick": 1, "empty": 9}, {"empty": 2, "blade": 1}, "")
+		var close: Button = current_scene.get_tree().root.find_children("*", "Button", true, false).filter(func(b): return b.text == "CLOSE").back()
+		print("CLOSE ends at ", close.get_global_rect().end.y, " of ", current_scene.size.y)
+		quit()
+		return
 	await _night(net, "night_first", "knight", "blade", Growth.fresh(), {"blade": 2, "torch": 1}, "cleared")
 	await _night(net, "night_seasoned", "knight", "blade", {"blade": 6, "torch": 2, "lockpick": 1, "empty": 2}, {"blade": 2, "torch": 1}, "cleared")
 	await _night(net, "night_fallen", "mage", "torch", {"blade": 1, "torch": 4, "lockpick": 0, "empty": 1}, {"torch": 2, "blade": 1}, "fallen")

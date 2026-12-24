@@ -265,12 +265,35 @@ static func sheet(parent: Node, width: int = 460) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.name = "SheetScroll"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	var tall := VBoxContainer.new()
+	tall.add_theme_constant_override("separation", 12)
+	panel.add_child(tall)
+	tall.add_child(scroll)
 	scroll.add_child(box)
+	var foot := HBoxContainer.new()                                  # see foot() below
+	foot.name = "SheetFoot"
+	foot.add_theme_constant_override("separation", 12)
+	foot.visible = false
+	tall.add_child(foot)
+	box.set_meta("foot", foot)
+	foot.minimum_size_changed.connect(func(): _fit_sheet.call_deferred(box.get_instance_id(), room.y - 64.0))
 	var id := box.get_instance_id()                                  # by id: a sheet can be closed before these run
 	box.minimum_size_changed.connect(func(): _fit_sheet.call_deferred(id, room.y - 64.0))
 	_fill_sheet.call_deferred(id, room.y - 64.0)
 	return box
+
+
+## Buttons that stay in sight under a sheet that scrolls. Upright, a sheet doesn't scroll: they go at the end of the list.
+static func foot(box: Container, buttons: Array) -> void:
+	var into: Container = box
+	if box.has_meta("foot"):
+		into = box.get_meta("foot")
+		into.visible = true
+	for b: Button in buttons:
+		into.add_child(b)
+		if into != box:
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 static func _fill_sheet(id: int, most: float) -> void:
@@ -287,6 +310,9 @@ static func _fit_sheet(id: int, most: float) -> void:
 	var scroll := box.get_parent() as ScrollContainer
 	if scroll == null:
 		return
+	var under: Control = box.get_meta("foot")
+	if under.visible:
+		most -= under.get_combined_minimum_size().y + 12.0
 	scroll.custom_minimum_size.y = minf(box.get_combined_minimum_size().y, most)
 	if scroll.is_inside_tree() and not scroll.get_tree().process_frame.is_connected(scroll.queue_sort):
 		scroll.get_tree().process_frame.connect(scroll.queue_sort, CONNECT_ONE_SHOT)      # the words settle a frame late

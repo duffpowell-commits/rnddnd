@@ -345,7 +345,7 @@ func _run() -> void:
 	for e in net.table.state.log:
 		if e.roll.has("target"):
 			fights += 1
-	_shot("ending")
+	await _shot("ending")
 	_check(game.turn_waits >= 1, "TURN AFTER BLOW PASS (in the bot's own fight your turn waited %d times for a blow to finish)" % game.turn_waits)
 	_check(fights > rolls0 and game.fight_seen_fp, "FIGHT PASS (one first-person fight: %d attack rolls, all rolled by the host engine)" % fights)
 	var rv: Node3D = game.rv
@@ -985,7 +985,21 @@ func _growth_checks(game: Control) -> void:
 	var rows := game.find_child("Skills", true, false) as Control
 	_check(rows != null and rows.is_visible_in_tree() and rows.get_node("Skill_torch/Name").text.begins_with("TORCH 2"), "SHEET GROWTH PASS (the YOU sheet shows your ranks)")
 	await _shot("grown_sheet")
-	await _click("CLOSE")
+	for sh in get_tree().get_nodes_in_group("sheet"):
+		sh.queue_free()
+	await _frames(2)
+	var small: int = get_node("/root/Settings").get_value("text_size")
+	get_node("/root/Settings").set_value("text_size", 3)
+	game._sheet()
+	await _frames(10)
+	var shut := _find("CLOSE")
+	var seen := shut != null and get_viewport().get_visible_rect().encloses(shut.get_global_rect())
+	if shut != null:
+		await _finger(shut.get_global_rect().get_center())
+		await _frames(5)
+	_check(seen and get_tree().get_nodes_in_group("sheet").is_empty(), "GROWN SHEET SHUTS PASS (largest text, a move to read: CLOSE is on the screen and one touch closes it)")
+	get_node("/root/Settings").set_value("text_size", small)
+	await _frames(4)
 	st.ending = "slipped"                                            # and home, so the rest of the run starts where it did
 	net.client.act({"t": "face", "f": 1})
 	await _until(func(): return game.over, 8.0)

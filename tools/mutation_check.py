@@ -121,7 +121,7 @@ MUTS = [
  ("live DM lines are not cut to two", "scripts/rnd_narrator.gd", '			if out.size() >= most:\n				break', '			if false:\n				break'),
  ("the phone keeps asking a server that said no", "scripts/rnd_narrator.gd", '				_rest_until = int(now.call()) + (rest_cap_ms if code == 402 else rest_error_ms)', '				pass'),
  ("over the cap rests no longer than a dead line", "scripts/rnd_narrator.gd", '(rest_cap_ms if code == 402 else rest_error_ms)', '(rest_error_ms)'),
- ("no authored line when the server fails", "scripts/rnd_narrator.gd", '				fell_back += 1\n				fallback.request(beat, ctx, persona, done)\n			else:', '				fell_back += 1\n			else:'),
+ ("no authored line when the server fails", "scripts/rnd_narrator.gd", '				covered = true\n				fallback.request(beat, ctx, persona, done)\n			else:', '				covered = true\n			else:'),
  ("everything in a beat is sent to the server", "scripts/rnd_narrator.gd", '		for k in SEND:\n			if ctx.has(k):', '		for k in ctx:\n			if ctx.has(k):'),
  ("a transport that answers twice is heard twice", "scripts/rnd_narrator.gd", '			if once.done:\n				return', '			if false:\n				return'),
  ("late lines are never sent on to the seats", "scripts/rnd_table.gd", '		if not _narrating:\n			_broadcast()', '		if false:\n			_broadcast()'),

@@ -1095,24 +1095,39 @@ func _sheet() -> void:
 	box.add_child(UI.label("Health %d of %d     Armour %d     To hit +%d" % [int(a.hp), int(a.hpm), int(a.get("ac", 0)), int(a.get("hit", 0))], 20))
 	var bag: Array = a.get("inv", [])
 	box.add_child(UI.label("Bag: " + (", ".join(PackedStringArray(bag)) if not bag.is_empty() else "empty"), 20))
+	var said: Container = box                                      # sideways: your secret on the left, your marks on the right,
+	var learned: Container = box                                   # so CLOSE stays on the screen at the largest text
+	if a.has("rec") and UI.is_wide(self):
+		var sides := HBoxContainer.new()
+		sides.name = "Sides"
+		sides.add_theme_constant_override("separation", 28)
+		said = VBoxContainer.new()
+		learned = VBoxContainer.new()
+		for side: Container in [said, learned]:
+			side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			side.add_theme_constant_override("separation", 10)
+			sides.add_child(side)
+		box.add_child(sides)
 	if a.has("rec"):                                               # tonight's marks count when the night ends
 		var now: Dictionary = a.rec.duplicate()
 		for s in a.get("learn", {}):
 			now[s] = mini(Growth.TOP, int(now.get(s, 0)) + int(a.learn[s]))
-		box.add_child(HeroGrowth.rows(a.rec, now, str(a.get("hand", ""))))
+		learned.add_child(HeroGrowth.rows(a.rec, now, str(a.get("hand", ""))))
 		var look := int(a.get("g", {}).get("look", 1))
 		var move: String = Growth.move_words(str(a.cls), look)
 		if move != "":
-			box.add_child(UI.label("%s: %s" % [Growth.MOVES[str(a.cls)][0], move], 18, UI.ACCENT))
-	box.add_child(UI.label("FOR YOUR EYES ONLY", 18, UI.key("info")))
-	box.add_child(UI.label(str(a.get("secret", "")), 20))
+			learned.add_child(UI.label("%s: %s" % [Growth.MOVES[str(a.cls)][0], move], 18, UI.ACCENT))
+	said.add_child(UI.label("FOR YOUR EYES ONLY", 18, UI.key("info")))
+	said.add_child(UI.label(str(a.get("secret", "")), 20))
+	var under: Array = []
 	if str(view.get("dm", "")) == "robot":                    # table safety: anyone can pull the robot DM's last line
 		var pull := UI.button("SKIP THE DM'S LAST LINE", func():
 			_net.client.act({"t": "pull_line"})
 			UI.close_sheet(box))
 		pull.name = "PullLine"
-		box.add_child(pull)
-	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box), 88))
+		under.append(pull)
+	under.append(UI.button("CLOSE", func(): UI.close_sheet(box), 88))
+	UI.foot(box, under)
 
 
 func _field_input(e: InputEvent) -> void:
