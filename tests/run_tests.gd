@@ -2612,6 +2612,9 @@ func test_town_paint_is_small_and_unchanged() -> void:
 		var was := (load(path) as Texture2D).get_image()
 		var b := Small.pack(was)
 		var now := Small.unpack(b)
+		check(now != null, "%s opens again" % one)
+		if now == null:
+			continue
 		check(now.get_data() == was.get_data() and now.get_size() == was.get_size() and now.get_format() == was.get_format() and now.has_mipmaps() and was.has_mipmaps(), "%s comes back the same" % one)
 		check(b.size() < was.get_data_size() * 0.85, "%s is smaller: %d of %d" % [one, b.size(), was.get_data_size()])
 		check(ImageTexture.create_from_image(now).has_alpha() == (load(path) as Texture2D).has_alpha(), "%s glows as much as it did (Town.paint)" % one)
@@ -2621,7 +2624,8 @@ func test_town_paint_is_small_and_unchanged() -> void:
 	var src := (load("res://assets/models/town/rnddnd_town_fist_mage_col_v1.webp") as Texture2D).get_image()
 	f.store_buffer(Small.pack(src))
 	f.close()
-	check(Small.open("user://t.webp").get_image().get_data() == src.get_data(), "and a squeezed one opens by its ordinary name")
+	var opened := Small.open("user://t.webp")
+	check(opened != null and opened.get_image() != null and opened.get_image().get_data() == src.get_data(), "and a squeezed one opens by its ordinary name")
 	DirAccess.remove_absolute("user://t.webp" + Small.EXT)
 	check(str(ProjectSettings.get_setting("editor_plugins/enabled", [])).contains("small_paint"), "the squeezer is on for exports")
 
