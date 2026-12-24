@@ -975,10 +975,25 @@ func _growth_checks(game: Control) -> void:
 	var spark := _find("SPARK")
 	var before: int = game.rv.sparks
 	if spark != null:
+		Engine.time_scale = 0.12                                   # slow enough to look at it in the air
 		await _click("SPARK")
 		await _until(func(): return game.rv.sparks > before, 3.0)
-	await _shot("spark")
-	_check(spark != null and game.rv.sparks == before + 1 and bool(st.acted), "SPARK PASS (the button says SPARK, one tap throws it, and it shows)")
+	var flew: PackedVector2Array = []                              # where it was on the screen, look by look
+	for i in 400:
+		var it: Node3D = game.rv._fx.get_node_or_null("Spark")
+		if it == null:
+			break
+		if it.visible and it.has_meta("at"):
+			var p: Vector2 = game.rv.cam.unproject_position(it.get_meta("at"))
+			if flew.is_empty() or flew[-1].distance_to(p) > 1.0:
+				flew.append(p)
+			if flew.size() == 3:
+				await _shot("spark")
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+	var view_box := get_viewport().get_visible_rect()
+	_check(spark != null and game.rv.sparks == before + 1 and bool(st.acted) and flew.size() >= 3 and Array(flew).all(func(p): return view_box.has_point(p)),
+		"SPARK PASS (the button says SPARK, one tap throws it, and it crosses the screen from the staff to the skeleton: seen in %d places)" % flew.size())
 	await _until(func(): return not game.rv.blow_showing() and game._dice_left <= 0.0, 8.0)
 	game._sheet()
 	await _frames(10)
@@ -2354,6 +2369,8 @@ func _wide_checks(game: Node) -> void:
 	var kinds := 0
 	var captions := 0
 	var put_off := 0
+	var loose: PackedStringArray = []
+	var poses := 0
 	for shape in WIDE_SHAPES:
 		get_window().size = shape[1]
 		UI.cutout = shape[2]
@@ -2366,6 +2383,17 @@ func _wide_checks(game: Node) -> void:
 				get_node("/root/Net").table.refresh()
 				await _frames(4)
 				held["%s with the %s" % [cls, item]] = _held_points(game)
+			for far in [false, true]:                                # the whole swing, and the spark: the arm never ends in mid-air
+				for i in 21:
+					game.rv._far = far
+					game.rv._swing = i / 20.0
+					game.rv._hands(0.0)
+					poses += 1
+					var open: int = game.rv.sleeve_in_sight()
+					if open != 0:
+						loose.append("%s, %s, %s at %d%%: %d%% of the open sleeve shows" % [shape[0], cls, "spark" if far else "blow", i * 5, open])
+			game.rv._far = false
+			game.rv._swing = 1.0
 		hero.cls = was[3]
 		hero.hand = was[4]
 		get_node("/root/Net").table.refresh()
@@ -2451,6 +2479,7 @@ func _wide_checks(game: Node) -> void:
 	get_node("/root/Battery")._idle = 0.0                            # nobody touched the screen meanwhile
 	await _frames(8)
 	_check(bad.is_empty() and seen == 144, "WIDE FIT PASS (%d screens: 3 phone shapes, 4 text sizes, each in both hands, a camera hole at the end%s)" % [seen, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 6)) + " (%d in all)" % bad.size()])
+	_check(loose.is_empty() and poses == 630, "WHOLE ARM PASS (%d moments of all five heroes' blows and the spark, 3 phone shapes: the arm always runs off the screen%s)" % [poses, "" if loose.is_empty() else ": " + "; ".join(loose.slice(0, 4)) + " (%d in all)" % loose.size()])
 	_check(put_off == 24, "SLEEP PUT OFF PASS (the \"table fell asleep\" pop-up closed by hand is forgotten by the next view, %d of 24)" % put_off)
 	_check(hidden.is_empty() and looks == 48 * kinds and kinds == 15 and captions == 24, "WIDE VIEW PASS (%d looks: every weapon and everything in the other hand, above the fist, filled in on a 6-unit grid, and the whole ring of the tile ahead are on the screen and under no panel, with a caption, a roll and the longest lines showing too%s)" % [looks, "" if hidden.is_empty() else ": " + "; ".join(hidden.slice(0, 6)) + " (%d in all)" % hidden.size()])
 

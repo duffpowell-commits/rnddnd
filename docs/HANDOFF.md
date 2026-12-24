@@ -9,6 +9,8 @@ count double until they catch the table's leader. The DM's phone can give one ma
 seat's own `grow`; nobody sees another player's marks, only the look (`g`). **A new hero plays exactly as before**, and a grown
 party meets tougher skeletons (`tough_hp_pct`, TUNE) that shove doors: `tools/growth_sim.gd` keeps the odds about level.
 Pictures: `tools/growth_shot.gd`. `UI.foot()` keeps a sheet's last buttons on the screen while the rest scrolls.
+In first person every hero's swing used to lift the open end of the sleeve into view; `SWING` keeps the elbow low now, the spark has
+its own pose (`POINT`) and flies from the staff's stone, and the bot's WHOLE ARM check looks at 630 moments. `tools/swing_shot.gd` draws them.
 Not built: the worn and grand looks (step 2, after Duff has seen drawings). Same bodies as before.
 
 **Dec 22 2026, widescreen (Duff: "This should be widescreen"; "unless specified our games will be made widescreen as a standard"),
