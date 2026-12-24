@@ -16,6 +16,7 @@ var _ver_taps := 0
 var _box: VBoxContainer
 var _role := "player"
 var _name := ""
+var _code := ""                          # a remote table code typed in PLAY WITH FRIENDS (slice 2)
 var _auto_done := false
 
 
@@ -145,15 +146,22 @@ func solo() -> void:
 	_box.add_child(UI.button("BACK", _close))
 
 
-## The table this browser tab was opened from: {host, ws, session}, or {} in the app.
+## The table this browser tab was opened from: {host, ws, session} (the host phone's own link on
+## the Wi-Fi), {remote, base} (the server's link for friends far away, slice 2), or {} in the app.
 static func web_table() -> Dictionary:
 	if not OS.has_feature("web"):
 		return {}
 	var host := str(JavaScriptBridge.eval("window.location.hostname", true))
 	var query := str(JavaScriptBridge.eval("window.location.search", true)).trim_prefix("?")
+	return parse_table_link(host, str(JavaScriptBridge.eval("window.location.origin", true)), query)
+
+
+static func parse_table_link(host: String, origin: String, query: String) -> Dictionary:
 	var q := {}
 	for pair in query.split("&", false):
 		q[pair.get_slice("=", 0)] = pair.get_slice("=", 1).uri_decode()
+	if q.has("t") and str(q["t"]).length() == 6 and origin.begins_with("http"):
+		return {"remote": str(q["t"]).to_lower(), "base": origin}
 	if host == "" or not q.has("s") or not q.has("w"):
 		return {}
 	return {"host": host, "ws": int(q["w"]), "session": str(q["s"])}
@@ -175,10 +183,20 @@ func friends() -> void:
 	line.text = _name
 	line.custom_minimum_size = Vector2(0, UI.MIN_TOUCH)
 	_box.add_child(line)
+	# Slice 2: a friend far away gives you the 6-letter code from their lobby.
+	var code_line := LineEdit.new()
+	code_line.name = "TableCodeInput"
+	code_line.placeholder_text = "Friend far away? Their table code"
+	code_line.max_length = 6
+	code_line.text = _code
+	code_line.custom_minimum_size = Vector2(0, UI.MIN_TOUCH)
+	if not OS.has_feature("web") and get_node("/root/Net").server_base() != "":
+		_box.add_child(code_line)
 	for r in [["I'M A PLAYER", "player"], ["I'M THE DUNGEON MASTER", "dm"], ["THIS IS THE TABLE SCREEN (TV)", "tv"]]:
 		var role: String = r[1]
 		_box.add_child(UI.button(r[0], func():
 			_name = line.text.strip_edges()
+			_code = code_line.text.strip_edges().to_lower()
 			_find(role), 88 if role == "player" else UI.MIN_TOUCH))
 	_box.add_child(UI.button("BACK", _close))
 
@@ -188,6 +206,14 @@ func _find(role: String) -> void:
 	var net: Node = get_node("/root/Net")
 	var web := web_table()
 	_close()
+	if web.has("remote"):
+		net.join_remote(str(web.remote), role, _name, str(web.base))
+		get_node("/root/Loader").go("res://scenes/game.tscn")
+		return
+	if _code.length() == 6:
+		net.join_remote(_code, role, _name)
+		get_node("/root/Loader").go("res://scenes/game.tscn")
+		return
 	if not web.is_empty():
 		net.join(str(web.host), int(web.ws), role, _name, str(web.session))
 		get_node("/root/Loader").go("res://scenes/game.tscn")

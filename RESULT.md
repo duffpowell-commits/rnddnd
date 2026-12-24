@@ -305,8 +305,9 @@ Counts on my last local run: `tools/test.sh` -> `TESTS PASS` (37 tests, 15 of th
    1:10 PM CT); applied in round 1.** Record: `docs/proposals/build_yml_browser_client.md`.
 2. **CLAUDE.md handoff text** still describes the template. Same block. Options: (a) I update it in
    its own PR, (b) leave it, `docs/HANDOFF.md` carries the handoff.
-3. **If the host phone dies mid-session:** today the table waits for that phone. A handoff to
-   another phone is real work and was not in the dispatch's list. Slice 1 or later?
+3. ~~**If the host phone dies mid-session.**~~ **Settled: slice 2** (Duff, Dec 21: handoff lands
+   with remote play). Built on `claude/rnddnd-slice2`: with the server reachable, another app phone
+   takes the table over after 20 s of host silence. A table with no internet still waits.
 4. ~~`KEYSTONE_PASS` on this repo is missing.~~ **Settled: it's there and it works** (Duff, Dec 21:
    "Keystone Pass is already in the repo secrets"). Build run 50670654348 (Dec 20, 20:38 UTC, PR #1)
    printed `Signing with the keystone key, SHA-256 F4:67:23:EE:...:7A:27`; that android job failed

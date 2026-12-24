@@ -28,6 +28,14 @@
 //   DM_LEDGER_NEW   "yes" on the very first start only: makes the ledger file. Refused if one exists
 //   DM_TABLE_PASS   optional shared word the host phone must send (header x-table-pass)
 //   DM_API_KEY      a live provider's key. Read only by that provider. Never logged or returned.
+//   RELAY_HANDOFF_S seconds of host silence before another phone may take over (default 20, Duff's
+//                   lock). The CI autoplay bot sets it shorter so the run stays short.
+//   RELAY_IDLE_S    seconds with no play before a table falls asleep (default 1800); the bot's second
+//                   server sets 5
+//   RELAY_TABLES_PER_DAY  how many tables may open in a day (default 50)
+//
+// Remote play (slice 2, lib/relay.mjs): POST /v1/table opens a table room -> {code, host_key};
+// GET /v1/table/<code>?as=host|seat|claim upgrades to a WebSocket into that room.
 // The mocks need no install: `node server/dm_server.mjs`. Tests: `node --test server/`. The claude
 // provider needs `npm ci` in server/ (the official SDK). On Cloudflare it runs as server/worker.mjs.
 
@@ -38,6 +46,9 @@ import fs from "node:fs";
 import { Ledger, capFor, claimLedger, kindOf } from "./lib/ledger.mjs";
 import { readRequest, buildPrompt, cleanLines } from "./lib/prompt.mjs";
 import { load, worstCaseMicro, actualMicro } from "./lib/providers.mjs";
+import { randomBytes } from "node:crypto";
+import { Room, TableCounter, LIMITS, word, socketParams, codeFromPath } from "./lib/relay.mjs";
+import { acceptUpgrade } from "./lib/ws_node.mjs";
 
 export const MAX_BODY = 2048;          // bytes; a beat is tiny
 export const MAX_TOKENS = 80;          // two short lines (a provider may ask for more: Opus 5.5 thinks first)
@@ -143,6 +154,66 @@ export const CORS = {
   "access-control-allow-methods": "POST, GET, OPTIONS",
 };
 
+/** The Node copy of the table relay: rooms in memory, ticked twice a second. */
+export function createRelay({ limits = LIMITS, perDay = 50, now = () => Date.now(), log = () => {} } = {}) {
+  const rooms = new Map();                       // code -> Room
+  const counter = new TableCounter({ store: memStore(), now, perDay });
+  const rand = (n) => randomBytes(n);
+  const roomFor = (code) => {
+    let r = rooms.get(code);
+    if (!r) {
+      r = new Room({ store: memStore(), now, rand, limits, log,
+        send: (ws, text) => ws.send(text), close: (ws, code, why) => ws.close(code, why) });
+      rooms.set(code, r);
+    }
+    return r;
+  };
+  const timer = setInterval(() => {
+    for (const [code, r] of rooms) {
+      r.tick();
+      if (!r.live() && r.socks.size === 0) rooms.delete(code);
+    }
+  }, 250);
+  timer.unref?.();
+  return {
+    rooms,
+    stop: () => clearInterval(timer),
+    create() {
+      if (!counter.take()) return [429, { error: "too_many_tables" }];
+      for (let i = 0; i < 5; i++) {
+        const code = word(rand, 6);
+        const hostKey = word(rand, 24);
+        if (roomFor(code).init(code, hostKey)) {
+          log("table_opened", { code });
+          return [200, { code, host_key: hostKey }];
+        }
+      }
+      return [503, { error: "busy" }];
+    },
+    upgrade(req, socket) {
+      socket.on("error", () => {});              // a phone gone mid-refusal is no reason to crash (Dec 22)
+      const code = codeFromPath((req.url ?? "").split("?")[0]);
+      if (!code) {
+        socket.end("HTTP/1.1 404 Not Found\r\n\r\n");
+        return;
+      }
+      const ws = acceptUpgrade(req, socket, limits.hostMsg + 1024);
+      if (!ws) return;
+      const room = rooms.get(code);
+      if (!room) return ws.close(4004, "no such table");
+      const res = room.attach(ws, socketParams(req.url ?? ""));
+      if (!res.ok) return ws.close(res.code, res.why);
+      ws.onmessage = (text) => room.message(ws, text);
+      ws.onclose = () => room.detach(ws);
+    },
+  };
+}
+
+function memStore() {
+  const m = new Map();
+  return { get: (k) => m.get(k), put: (k, v) => m.set(k, v), delete: (k) => m.delete(k) };
+}
+
 /** Node http handler around createCore (this file run with `node`, and the tests). */
 export function createApp(opts) {
   const { narrate, health } = createCore(opts);
@@ -160,6 +231,12 @@ export function createApp(opts) {
       return res.end();
     }
     if (req.method === "GET" && url === "/v1/health") return send(200, health());
+    if (req.method === "POST" && url === "/v1/table" && opts.relay) {
+      req.resume();
+      if (opts.tablePass && !samePass(req.headers["x-table-pass"] ?? "", opts.tablePass)) return send(401, { error: "pass" });
+      const [code, obj] = opts.relay.create();
+      return send(code, obj);
+    }
     if (req.method !== "POST" || url !== "/v1/narrate") return send(404, { error: "not_found" });
     const chunks = [];
     let size = 0;
@@ -246,7 +323,12 @@ export function start(env = process.env) {
   const provider = load(env);
   const { ledger, release } = openLedger(env, provider);
   const log = (what, extra = {}) => console.log(JSON.stringify({ at: new Date().toISOString(), what, ...extra }));
-  const server = http.createServer(createApp({ provider, ledger, tablePass: String(env.DM_TABLE_PASS ?? ""), log }));
+  const handoff = Number(env.RELAY_HANDOFF_S ?? 20);
+  const relay = createRelay({ log, perDay: Number(env.RELAY_TABLES_PER_DAY ?? 50),
+    limits: { ...LIMITS, idleMs: Number(env.RELAY_IDLE_S) > 0 ? Math.round(Number(env.RELAY_IDLE_S) * 1000) : LIMITS.idleMs, handoffMs: Number.isFinite(handoff) && handoff > 0 ? Math.round(handoff * 1000) : LIMITS.handoffMs } });
+  const server = http.createServer(createApp({ provider, ledger, tablePass: String(env.DM_TABLE_PASS ?? ""), log, relay }));
+  server.on("upgrade", (req, socket) => relay.upgrade(req, socket));
+  server.on("close", () => relay.stop());
   server.requestTimeout = 10000;
   server.on("close", release);
   process.once("exit", release);

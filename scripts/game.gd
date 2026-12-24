@@ -48,6 +48,8 @@ var rv: Node3D
 var field: Control
 var hud: Control
 var banner: Label
+var order_label: Label                    # phones: the turn order on its own line under the top bar
+var _pause_btn: Button
 var say_label: Label
 var whisper_label: Label
 var dice_box: PanelContainer
@@ -64,6 +66,8 @@ var toast: Label
 var _net: Node
 var _settings: Node
 var _sig := ""
+var _sleep_box: VBoxContainer              # the host's "the table fell asleep" sheet
+var _sleep_seen := false
 var _tags: Dictionary = {}
 var _last_log := -1
 var _dice_left := 0.0
@@ -108,8 +112,7 @@ func _ready() -> void:
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hud)
-	_net.client.view_changed.connect(_on_view)
-	_net.client.rejected.connect(_say_toast)
+	_bind_client()
 	_net.status_changed.connect(_on_view)
 	get_viewport().size_changed.connect(func(): _sig = ""; _on_view())
 	get_node("/root/Audio").music("music_loop")
@@ -154,7 +157,27 @@ func _on_setting(key: String) -> void:
 
 # ---------------------------------------------------------------- view -> screen
 
+## Listen to Net's current seat. After a host handoff (slice 2) Net seats this phone again with a
+## new client, so the screen follows it.
+var _bound: RefCounted
+
+
+func _bind_client() -> void:
+	if _bound == _net.client:
+		return
+	if _bound != null:
+		if _bound.view_changed.is_connected(_on_view):
+			_bound.view_changed.disconnect(_on_view)
+		if _bound.rejected.is_connected(_say_toast):
+			_bound.rejected.disconnect(_say_toast)
+	_bound = _net.client
+	_bound.view_changed.connect(_on_view)
+	_bound.rejected.connect(_say_toast)
+
+
 func _on_view() -> void:
+	_bind_client()
+	_sleep_sheet()
 	view = _net.client.view
 	if not view.is_empty() and str(view.get("role", "")) != str(_net.my_role):
 		view = {}                                                  # a seat of another kind: keep it off this screen
@@ -174,12 +197,35 @@ func _on_view() -> void:
 	else:
 		rv.mode = "top"
 	_layout("%s|%s|%s|%s|%s|%s" % [role(), phase, _settings.get_value("left_handed"), size.x > size.y, map_open,
-		("%d%s%s%s" % [view.get("seats", []).size(), view.get("persona", ""), view.get("live", false), view.get("tone", "")]) if phase == "lobby" else "0"])
+		("%d%s%s%s%d%s" % [view.get("seats", []).hash(), view.get("persona", ""), view.get("live", false), view.get("tone", ""),
+			view.get("join", {}).hash(), _net.relay != null and _net.relay.online()]) if phase == "lobby" else "0"])
 	_refresh()
 	_new_lines()
 	if phase == "ended" and not _ending_shown:
 		_ending_shown = true
 		_show_ending()
+
+
+## The host's phone, when nobody played for 30 minutes and the server sent the far friends off.
+## They can only come back once this host plays on: the button, or any move at the table.
+func _sleep_sheet() -> void:
+	var asleep: bool = _net.relay != null and _net.relay.status == "asleep"
+	if not asleep:
+		if _net.relay == null or _net.relay.online():
+			_sleep_seen = false
+		if is_instance_valid(_sleep_box):                          # NOT NOW may have freed it already
+			UI.close_sheet(_sleep_box)
+		_sleep_box = null
+		return
+	if _sleep_seen:
+		return
+	_sleep_seen = true
+	_sleep_box = UI.sheet(self)
+	_sleep_box.name = "SleepSheet"
+	_sleep_box.add_child(UI.label("THE TABLE FELL ASLEEP", 28, UI.ACCENT))
+	_sleep_box.add_child(UI.label("Nobody played for a while. Friends who are not in the room can't join until you wake the table.", 18))
+	_sleep_box.add_child(UI.button("WAKE THE TABLE", func(): _net.relay.play_on(), 88))
+	_sleep_box.add_child(UI.button("NOT NOW", func(): UI.close_sheet(_sleep_box)))
 
 
 func _layout(sig: String) -> void:
@@ -190,6 +236,7 @@ func _layout(sig: String) -> void:
 		c.queue_free()
 	_tags.clear()
 	banner = null
+	order_label = null
 	say_label = null
 	whisper_label = null
 	act_btn = null
@@ -199,6 +246,7 @@ func _layout(sig: String) -> void:
 	var wide := size.x > size.y
 	var pause_btn := UI.button("PAUSE", pause)
 	pause_btn.name = "Pause"
+	_pause_btn = pause_btn
 	_corner(pause_btn, left, 150)
 	var legend := ControlsLegend.make(["pause"])
 	legend.name = "Legend"
@@ -213,6 +261,23 @@ func _layout(sig: String) -> void:
 	banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(banner)
+	if not wide:
+		# Dec 22 fix: the turn order used to wrap inside the banner and hide behind the story card.
+		# On a phone it gets its own line in the gap above that card, cut with "..." if it is long.
+		order_label = UI.label("", 16, UI.DIM)
+		order_label.name = "Order"
+		order_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		order_label.clip_text = true
+		order_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		order_label.anchor_right = 1.0
+		order_label.offset_left = 24
+		order_label.offset_right = -24
+		order_label.offset_top = 30 + UI.MIN_TOUCH + 8
+		order_label.offset_bottom = 30 + UI.MIN_TOUCH + 44
+		order_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		order_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		order_label.visible = false
+		hud.add_child(order_label)
 	toast = UI.label("", 20, UI.key("warn"))
 	toast.anchor_right = 1.0
 	toast.offset_top = 30 + UI.MIN_TOUCH + 8
@@ -401,6 +466,39 @@ func _card(parent: Node) -> VBoxContainer:
 	return box
 
 
+## Shrink a heading until its longest word fits its box (a word never splits mid-word) and all
+## its lines fit the box's height.
+func _fit_words(l: Label, base: int, box_w := -1.0, box_h := -1.0) -> void:
+	var f: Font = l.get_theme_font("font")
+	var width := box_w if box_w > 0.0 else (l.size.x if l.size.x > 0.0 else size.x - 380.0)
+	var fs := UI.font_size(base)
+	var low := UI.font_size(12)
+	var height := box_h if box_h > 0.0 else (l.size.y if l.size.y > 0.0 else float(UI.MIN_TOUCH))
+	while fs > low:
+		var ok := f.get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_CENTER, width, fs).y <= height + 1.0
+		for w in l.text.replace("\n", " ").split(" ", false):
+			if f.get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width:
+				ok = false
+				break
+		if ok:
+			break
+		fs -= 1
+	l.add_theme_font_size_override("font_size", fs)
+
+
+## One join code: the QR and its words, never wider than the code itself.
+func _code_col(node_name: String, text: String, words: String, px: int, font: int) -> VBoxContainer:
+	var col := VBoxContainer.new()
+	col.name = node_name
+	col.custom_minimum_size.x = px
+	col.add_child(_qr(text, px))
+	var l := UI.label(words, font)
+	l.custom_minimum_size.x = px
+	_fit_words(l, font + 2, px, 9999.0)                            # body text runs +2 (UI.label); big text shrinks, never splits a word
+	col.add_child(l)
+	return col
+
+
 func _qr(text: String, px: int) -> TextureRect:
 	var t := TextureRect.new()
 	t.texture = QR.texture(text, 4)
@@ -415,7 +513,17 @@ func _qr(text: String, px: int) -> TextureRect:
 # ---------------------------------------------------------------- lobby (the join screen)
 
 func _lobby(bottom: VBoxContainer) -> void:
-	var box := _card(bottom)
+	# Dec 22 fix: a full lobby (three join codes, four players and a TV, big text) grew taller than
+	# the phone and covered PAUSE and the title. The card now sits in a box that stops below the top
+	# bar and scrolls when the card is taller than that.
+	var scroll := ScrollContainer.new()
+	scroll.name = "LobbyScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bottom.add_child(scroll)
+	var box := _card(scroll)
+	box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.get_parent().minimum_size_changed.connect(_fit_lobby.bind(scroll))
+	_fit_lobby.call_deferred(scroll)
 	var hosting: bool = _net.mode == "host"
 	var join: Dictionary = view.get("join", {})
 	if bool(view.get("solo", false)):
@@ -426,19 +534,34 @@ func _lobby(bottom: VBoxContainer) -> void:
 		codes.alignment = BoxContainer.ALIGNMENT_CENTER
 		var wifi := str(join.get("wifi", ""))
 		var url := str(join.get("url", ""))
+		var remote := str(join.get("remote", ""))
+		var n_codes := int(wifi != "") + int(url != "") + int(remote != "")
 		var code_px := 250 if size.x > size.y else 200             # bigger on the TV: it is read from the sofa
+		var tiny := 17 if n_codes < 3 else 15
+		if n_codes > 1:
+			# Side by side, and every column fits inside the card on a phone (Dec 22 fix: with three
+			# codes the third ran off the right edge). 110 = the card's own margins and padding.
+			code_px = mini(code_px, int((size.x - 110.0 - UI.GAP * (n_codes - 1)) / n_codes))
+		if remote != "" and size.x <= size.y:
+			code_px = mini(code_px, 160)                           # the invite toggle needs the room on a phone
 		if wifi != "":
-			var w := VBoxContainer.new()
-			w.name = "WifiCode"
-			w.add_child(_qr(wifi, code_px))
-			w.add_child(UI.label("1  JOIN THE WI-FI\n%s" % str(join.get("ssid", "")), 17))
-			codes.add_child(w)
+			codes.add_child(_code_col("WifiCode", wifi, "1  JOIN THE WI-FI\n%s" % str(join.get("ssid", "")), code_px, tiny))
 		if url != "":
-			var u := VBoxContainer.new()
-			u.name = "TableCode"
-			u.add_child(_qr(url, code_px))
-			u.add_child(UI.label("%s  OPEN THE TABLE\n(phone camera)" % ("2" if wifi != "" else "SCAN:"), 17))
-			codes.add_child(u)
+			codes.add_child(_code_col("TableCode", url, "%s  OPEN THE TABLE\n(phone camera)" % ("2" if wifi != "" else "SCAN:"), code_px, tiny))
+		if remote != "":                                           # slice 2: friends who are not in the room
+			var r := _code_col("RemoteCode", remote, ("%d  " % n_codes if n_codes > 1 else "") + "FROM ANYWHERE\ncode %s" % str(join.get("code", "")).to_upper(), code_px, tiny)
+			codes.add_child(r)
+			if hosting:
+				# One tap off (Duff's lock). Seats already at the table keep their seats.
+				var off := UI.button("TURN OFF", func(): _net.set_invites(false))
+				off.name = "Invites"
+				off.add_theme_font_size_override("font_size", UI.font_size(15))
+				r.add_child(off)
+		elif hosting and _net.relay != null and _net.relay.online():
+			var on := UI.button("INVITE FROM ANYWHERE", func(): _net.set_invites(true))
+			on.name = "Invites"
+			on.add_theme_font_size_override("font_size", UI.font_size(15))
+			box.add_child(on)
 		if hosting and url == "":
 			box.add_child(UI.label("Phones with the app find this table by themselves.\nThe scan-to-join link needs the installed build.", 17, UI.DIM))
 		if hosting and wifi == "":
@@ -482,6 +605,26 @@ func _lobby(bottom: VBoxContainer) -> void:
 		box.add_child(go)
 	else:
 		box.add_child(UI.label("You're in. Waiting for the host to start.", 19, UI.DIM))
+
+
+## Size the lobby's scroll box to its card, but never taller than the room under the top bar. Long
+## button words wrap instead of widening the card past the screen.
+func _fit_lobby(scroll: ScrollContainer) -> void:
+	if not is_instance_valid(scroll) or scroll.get_child_count() == 0:
+		return
+	var card: Control = scroll.get_child(0)
+	for b in card.find_children("*", "Button", true, false):
+		if b.autowrap_mode == TextServer.AUTOWRAP_OFF and not b.clip_text:
+			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var top := 30.0 + UI.MIN_TOUCH                                   # the top bar: PAUSE and the title
+	if is_instance_valid(_pause_btn):
+		top = maxf(top, _pause_btn.get_global_rect().end.y)
+	if is_instance_valid(banner):
+		top = maxf(top, banner.get_global_rect().end.y)
+	var room := size.y - top - 12.0 - 40.0                           # 40: the deck's bottom margin
+	var want := minf(card.get_combined_minimum_size().y, room)
+	if absf(scroll.custom_minimum_size.y - want) > 0.5:
+		scroll.custom_minimum_size.y = want
 
 
 func _wifi_sheet() -> void:
@@ -754,9 +897,10 @@ func _refresh() -> void:
 	var name_of := func(id: String) -> String:
 		return str(view.actors[id].name) if view.actors.has(id) else "A skeleton"
 	var text := ""
+	var order_text := ""
 	if _net.status == "reconnecting":
-		text = "LOST THE TABLE. RECONNECTING..."
-	elif _net.status == "refused":
+		text = "LOST THE TABLE\nRECONNECTING..."
+	elif _net.status == "refused" and phase != "ended":            # the room closes behind a finished session: THE END says it
 		text = _net.refusal
 	elif phase == "lobby":
 		text = "THE CELLAR DOOR"
@@ -769,13 +913,21 @@ func _refresh() -> void:
 	elif role() == "player":
 		text = "WATCHING\n%s" % str(name_of.call(active)).to_upper()
 	else:
-		text = "%s%s'S TURN" % ["FIGHT  |  " if bool(view.fight) else "", str(name_of.call(active)).to_upper()]
+		text = "%s%s'S TURN" % ["FIGHT\n" if bool(view.fight) else "", str(name_of.call(active)).to_upper()]
 		var names: PackedStringArray = []
 		for id in view.order:
 			if view.actors.has(id) and bool(view.actors[id].alive):
 				names.append(("> " if id == active else "") + str(view.actors[id].name))
-		text += "\n" + "   ".join(names)                           # turn order, active marked with an arrow
+		order_text = "   ".join(names)                             # turn order, active marked with an arrow
+		if order_label == null:
+			text += "\n" + order_text                              # the TV has room for it in the banner
+		else:
+			text = "FIGHT" if bool(view.fight) else "EXPLORING"     # phone: whose turn is the arrow on the order line
 	banner.text = text
+	_fit_words(banner, 21)
+	if order_label != null:
+		order_label.text = order_text
+		order_label.visible = order_text != ""
 	if act_btn != null:
 		var c := Rules.context_action(view)
 		var label := "TAP A LIT TILE" if my_turn() and int(view.get("moves", 0)) > 0 else ("NOTHING IN REACH" if my_turn() else "WAIT FOR YOUR TURN")

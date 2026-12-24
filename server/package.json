@@ -4,7 +4,7 @@
   "type": "module",
   "description": "rnddnd's robot-DM server: holds the Claude API key, narrates, stops at $5 a month.",
   "scripts": {
-    "test": "node --test --test-reporter=tap dm_server.test.mjs ledger_restart.test.mjs claude.test.mjs openai.test.mjs compare.test.mjs cap_provider.test.mjs",
+    "test": "node --test --test-reporter=tap dm_server.test.mjs ledger_restart.test.mjs claude.test.mjs openai.test.mjs compare.test.mjs relay.test.mjs cap_provider.test.mjs",
     "check": "wrangler deploy --dry-run --outdir dist"
   },
   "dependencies": {

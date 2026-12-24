@@ -24,9 +24,30 @@ DM_SPEND_OK = "duff-approved-spend"
 name = "DM_LEDGER"
 class_name = "DmLedger"
 
+[[durable_objects.bindings]]
+name = "TABLE_ROOM"
+class_name = "TableRoom"
+
+[[durable_objects.bindings]]
+name = "TABLE_COUNT"
+class_name = "TableCount"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["DmLedger"]
+
+# Slice 2 (Duff's lock, Dec 21 2026): one room per table for remote play and host handoff, and a
+# counter that caps how many tables may open in a day. Same free-plan SQLite objects as the ledger.
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["TableRoom", "TableCount"]
+
+# The browser build for remote friends, served at /play/ (the deploy copies the web export here).
+# The Worker answers first, so /v1/... never reaches the files.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
 
 [observability]
 enabled = true

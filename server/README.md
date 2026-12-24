@@ -207,3 +207,52 @@ organization's limits page (the second guard), then API keys -> Create new secre
 
 Slice 2 (remote play) needs a server too. This one is shaped for that (one small HTTP service,
 table ids, per-table limits) but does nothing for remote play yet.
+
+
+## Remote play and host handoff (slice 2, Duff's lock Dec 21 2026)
+
+Scope contract: Google Doc "rnddnd — Slice 2 Scope Contract", locked Dec 21 10:36 AM CT ("Lock it").
+The same Worker now also holds one **table room** per open table (`lib/relay.mjs`, Durable Object
+`TableRoom`). The host phone stays the one referee; the room only passes messages.
+
+| Call | What it does |
+|---|---|
+| `POST /v1/table` | opens a room: `{code, host_key}` (6-letter code). Capped at 50 tables a day (`TableCount`), table pass checked like `/v1/narrate`. |
+| `GET /v1/table/<code>?as=host&key=K` | the host's line (WebSocket). Wrong key: closed 4003. `&wake=1` wakes a sleeping table. |
+| `GET /v1/table/<code>?as=seat` | a remote seat (WebSocket). Plain table messages both ways, as on Wi-Fi. At most 6 per table. |
+| `GET /v1/table/<code>?as=claim&heir=H&id=..&score=..&name=..` | an app phone asking to take the table over. |
+| `GET /play/?t=<code>` | the browser build for friends far away (copied in by the deploy). |
+
+- **Join rule** (enforced on the host phone, `scripts/rnd_relay.gd` `admits`): a new seat from
+  outside the room sits down only in the lobby with invites on; after START only a seat with its own
+  key in its own role (`rnd_table.gd` `seat_by_key`, the table's own test). The invite switch is part
+  of the checkpoint, so a table closed by its host stays closed after a handoff.
+- **Checkpoint**: the host sends the table's save (the same one it keeps for a restart) whenever the
+  table moves, at most twice a second. Deleted when the session ends, or 24 h after the last one.
+- **Host silence**: the host says `{"t":"beat"}` every 3 s. A host whose line closed, or whose line is
+  open but has said nothing for 8 s (a frozen phone), counts as away: the seats are told, and app
+  phones may ask to take over. If it speaks again before 20 s it keeps the table. A beat is not
+  play: idle rooms still fall asleep after 30 min.
+- **Asleep**: after 30 min with no play everyone is hung up with 4002. If the host's line was open, only
+  that host opens the room again, with its key and `wake=1`, which its phone sends after WAKE THE
+  TABLE or a move at its table (`rnd_relay.gd` `play_on`). A redial or a reopened app doesn't. The
+  host has to be heard from after the 30 min for this; one that froze or left just before is replaced
+  as usual, and gets 2 x the takeover wait for it before anyone is hung up. Until then seats and takeovers are refused with 4002, and seats stop
+  knocking (`rnd_guest.gd` `hung_up`). If the host's line was already gone, a phone that joins again
+  may still take the table over.
+- **Handoff**: when the host has been silent for 20 s, the room picks the strongest phone that
+  asked (same rule as `scripts/rnd_election.gd`) and asks if it is still there. On `take` within 5 s
+  it gets the checkpoint and a new host key, and the old key stops working; else the next phone is
+  asked. Until a `take` nothing changes hands. A phone may only ask if its seat is in the checkpoint:
+  the host sends a proof per seat with each save (sha256 of role and seat key, `rnd_table.gd`
+  `host_proofs`), the phone sends its own, and a phone without one is shown nothing. The other seats are asked to say hello again to the new host.
+- **Limits**: 8 KB per seat message, 40-message burst then 4 a second per seat, 512 KB per host
+  message, rooms fall asleep after 30 min with no play. Node copy: `RELAY_HANDOFF_S` (the bot uses 3 s),
+  `RELAY_IDLE_S`,
+  `RELAY_TABLES_PER_DAY`.
+- **Cost**: no AI call of its own; the cap is untouched. Cloudflare free plan (100,000 Durable Object
+  requests and 13,000 GB-s a day; incoming WebSocket messages bill 20:1). Rooms do not use
+  WebSocket hibernation yet: a room is billed for duration while phones are connected, which the
+  free daily allowance covers at this game's size (estimate, not measured).
+- Tests: `node --test --test-reporter=tap server/relay.test.mjs` (31, two table runs through real sockets);
+  `python3 server/mutation_check.py` now breaks the relay's guards too.
