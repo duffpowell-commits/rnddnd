@@ -10,8 +10,10 @@ extends Node
 
 var shots := ""
 var clip := ""                          # --clip=DIR: save a gameplay clip's frames there
-const CLIP_SECS := 15.0                 # vertical 9:16 (the game is portrait), sized for Shorts/Reels/TikTok
+const CLIP_SECS := 15.0                 # widescreen, like the game
 var failed := false
+const HeroTile = preload("res://scripts/hero_tile.gd")
+const UI = preload("res://scripts/ui.gd")
 const Rules = preload("res://scripts/rnd_rules.gd")
 const Bot = preload("res://scripts/rnd_bot.gd")
 const Table = preload("res://scripts/rnd_table.gd")
@@ -39,7 +41,8 @@ func _ready() -> void:
 			clip = a.trim_prefix("--clip=")
 	if shots != "":
 		DirAccess.make_dir_recursive_absolute(shots)
-	get_tree().create_timer(600.0).timeout.connect(func(): _fail("timeout"))
+	# 900 s: the painted room takes a software renderer (CI, sandboxes) about 90 ms a frame where the KayKit room took 32, and remote play adds its own checks.
+	get_tree().create_timer(900.0).timeout.connect(func(): _fail("timeout"))
 	_run.call_deferred()
 
 
@@ -79,12 +82,17 @@ func _run() -> void:
 	var backdrop := get_tree().current_scene.get_node_or_null("Backdrop") as Node3D
 	var yaw0: float = backdrop.cam.rotation.y if backdrop != null else 0.0
 	await _frames(20)
-	_check(backdrop != null and backdrop.mode == "show" and backdrop._flames.size() >= 5 and absf(backdrop.cam.rotation.y - yaw0) > 0.0001
-		and _find("PLAY SOLO") != null and _find("PLAY SOLO").get_global_rect().position.y > get_tree().current_scene.size.y * 0.4,
-		"TITLE ROOM PASS (the cellar is behind the menu: %d flames burning, the view drifting, the menu in the lower half)" % (backdrop._flames.size() if backdrop != null else 0))
+	_check(backdrop != null and backdrop.mode == "show" and backdrop._torches.size() >= 5 and absf(backdrop.cam.rotation.y - yaw0) > 0.0001
+		and _find("PLAY SOLO") != null and _find("PLAY SOLO").get_global_rect().position.x > get_tree().current_scene.size.x * 0.5,
+		"TITLE ROOM PASS (the cellar is behind the menu: %d lanterns lit, the view drifting, the menu under the right thumb)" % (backdrop._torches.size() if backdrop != null else 0))
 	if "--only-remote" in OS.get_cmdline_user_args():              # dev shortcut: just the slice-2 checks
 		await _remote_checks()
 		print("REMOTE CHECKS DONE" if not failed else "REMOTE CHECKS FAILED")
+		get_tree().quit(1 if failed else 0)
+		return
+	if "--only-moves" in OS.get_cmdline_user_args():               # dev shortcut: just the 3D character checks
+		await _character_checks()
+		print("MOVE CHECKS DONE" if not failed else "MOVE CHECKS FAILED")
 		get_tree().quit(1 if failed else 0)
 		return
 	if "--only-table" in OS.get_cmdline_user_args():               # dev shortcut: just the table checks
@@ -137,6 +145,24 @@ func _run() -> void:
 	_check(net.mode == "solo" and net.host == null and net.guest == null,
 		"SOLO OFFLINE PASS (the table runs inside the app: no server, no socket, no account)")
 	await _frames(15)
+	if "--only-wide" in OS.get_cmdline_user_args():                # dev shortcut: just the widescreen checks
+		await _click("START")
+		await _frames(10)
+		await _click("TORCH")
+		await _frames(15)
+		await _click("ROLL d20")
+		await _until(func(): return game._dice_left <= 0.0, 6.0)
+		if "--touch-only" in OS.get_cmdline_user_args():
+			get_node("/root/Net").table.state.moves = 0            # as the full run leaves it
+			await _touch_checks(game)
+			print("TOUCH CHECKS DONE" if not failed else "TOUCH CHECKS FAILED")
+			get_tree().quit(1 if failed else 0)
+			return
+		await _wide_checks(game)
+		await _touch_checks(game)
+		print("WIDE CHECKS DONE" if not failed else "WIDE CHECKS FAILED")
+		get_tree().quit(1 if failed else 0)
+		return
 	_shot("solo_lobby")
 	await _click("START")
 	await _frames(10)
@@ -155,9 +181,13 @@ func _run() -> void:
 			longest = maxi(longest, str(e.text).length())
 	_check(str(game.view.phase) == "explore" and said == 3 and longest <= 90 and str(game.view.actors[me].hand) == "torch",
 		"OPENING PASS (hand picked; the robot DM opens with %d short lines, longest %d characters)" % [said, longest])
+	_check(_offline_shown(game) and not bool(game.view.live), "OFFLINE DM PASS (no server on this phone: the story card says whose words these are)")
 	_check(game.rv.mode == "fp" and game.rv.watch == me, "FIRST PERSON PASS (the view is through your own hero's eyes)")
+	var whispered: bool = game.whisper_label.visible and "Whisper: " in game.whisper_label.text
 	await _click("ROLL d20")
 	await _frames(10)
+	_check(whispered and game.say_label.visible and not game.whisper_label.visible and "\"kind\":\"whisper\"" in JSON.stringify(game.view.log),
+		"WHISPER GONE PASS (the opening whisper leaves the story card with the next public line, and stays in this phone's log)")
 	_check(bool(game.view.first_roll) and game.dice_box.visible, "FIRST ROLL PASS (a live d20 on the phone before any walking)")
 	var rolled := 0
 	for e in game.view.log:
@@ -167,19 +197,25 @@ func _run() -> void:
 	_check(rolled > 0 and game.die_face.text == str(rolled) and game.dice_label.text.contains("LISTEN"),
 		"DICE PASS (the die face tumbled and landed on the %d the host rolled; the strip says what it meant)" % rolled)
 	_shot("first_roll")
-	# First person, Lethemoor style: your sword and torch are in view, and the room is drawn above the controls.
+	# First person, held sideways: your sword and lantern are in view between the thumbs, and the room fills the screen.
 	var hands: Node3D = game.rv._vm
-	var deck_top: float = game.size.y - game.deck.size.y
 	var ahead_px: Vector2 = game.rv.screen_of_cell(Vector2i(int(game.view.actors[me].x), int(game.view.actors[me].y)) + Rules.DIRS[int(game.view.actors[me].f)])
-	_check(hands != null and game.rv._vm_right.get_child_count() == 1 and (game.rv._vm_right.get_child(0) as MeshInstance3D).mesh != null
-		and game.rv._vm_left.get_child_count() >= 2,
-		"HANDS PASS (first person shows what you hold: the knight's sword in the right hand, a lit torch in the left)")
+	_check(hands != null and game.rv._vm_right.get_child_count() == 2 and (game.rv._vm_right.get_child(0) as MeshInstance3D).mesh != null
+		and (game.rv._vm_right.get_child(1) as MeshInstance3D).mesh.resource_path.contains("fist_knight") and game.rv._vm_left.get_child_count() >= 3,
+		"HANDS PASS (first person shows what you hold: the knight's own fist round the sword, and round a lit lantern on the left)")
 	var blade_px: Vector2 = game.rv.cam.unproject_position(game.rv._vm_right.global_transform * Vector3(0, 0.2, 0))
-	var eye_line: Vector2 = game.rv.cam.unproject_position(game.rv.cam.global_position + game.rv.cam.global_transform.basis * Vector3(0, 0, -10) )
-	_check(bool(game.deck.get_meta("solid")) and game.rv.deck > 0.15 and ahead_px.y < deck_top and blade_px.y < deck_top
-		and eye_line.y < game.size.y * 0.5 - 40.0,
-		"DECK PASS (the room is drawn above the control deck: the tile ahead and the blade are clear of the buttons, the eye line is %d px above mid-screen; deck is %d%% of the screen)" % [int(game.size.y * 0.5 - eye_line.y), int(game.rv.deck * 100.0)])
-	# A tap must land on the tile it is drawn on, in the slid-up view too (the engine's own ray misses there).
+	var lamp_px: Vector2 = game.rv.cam.unproject_position(game.rv._vm_left.global_transform * Vector3(0, 0.1, 0))
+	var clear: bool = game.corners.size() == 2
+	var reach_in := 0.0
+	for c: Control in game.corners:
+		var r := c.get_global_rect()
+		for p in [ahead_px, blade_px, lamp_px]:
+			clear = clear and not r.grow(4.0).has_point(p)
+		reach_in = maxf(reach_in, minf(r.end.x, game.size.x - r.position.x))
+		clear = clear and r.position.y > game.size.y * 0.5 and r.end.y <= game.size.y
+	_check(clear and reach_in < game.size.x * 0.34 and game.rv.deck == 0.0,
+		"THUMBS PASS (the controls sit in the two lower corners, %d units in at most of %d; the tile ahead, the blade and the lantern are clear of them)" % [int(reach_in), int(game.size.x)])
+	# A tap must land on the tile it is drawn on.
 	var back: Vector2i = game.rv.cell_at(ahead_px)
 	_check(back == Vector2i(int(game.view.actors[me].x), int(game.view.actors[me].y)) + Rules.DIRS[int(game.view.actors[me].f)],
 		"TAP AIM PASS (a tap on the tile ahead reads back as that tile: %s)" % str(back))
@@ -213,6 +249,8 @@ func _run() -> void:
 	_check(_has_label(str(game.view.actors[me].secret)) and _has_label("Bag: Torch"), "SHEET PASS (own health, bag and secret card)")
 	_shot("sheet")
 	await _click("CLOSE")
+	await _wide_checks(game)
+	await _touch_checks(game)
 	# Sound: play made noise, and nothing the game asked for was missing (placeholder .wav or real .ogg/.mp3).
 	var aud: Node = get_node("/root/Audio")
 	_check(aud.played.size() > 0 and aud.missing.is_empty(),
@@ -257,8 +295,14 @@ func _run() -> void:
 		and ui_bus >= 0 and AudioServer.get_bus_send(ui_bus) == &"SFX", "MASTER VOLUME PASS (saved, UI through SFX)")
 	if master != null:
 		master.value = 1.0
-	await _click("TEXT SIZE")
-	await _frames(5)
+	var tsb := _find("TEXT SIZE")                                    # Vig, playing build 61: changing it threw the list back to the top
+	(tsb.get_parent().get_parent().get_parent() as ScrollContainer).ensure_control_visible(tsb)
+	await _frames(4)
+	var y0: float = tsb.get_global_rect().get_center().y
+	await _tap_at(tsb.get_global_rect().get_center())
+	await _frames(6)
+	var y1: float = _find("TEXT SIZE").get_global_rect().get_center().y
+	_check(absf(y1 - y0) < 48.0, "SETTINGS STAYS PUT PASS (a new text size rebuilds the list, and TEXT SIZE is still under your finger: %d, then %d)" % [int(y0), int(y1)])
 	await _click("COLORBLIND")
 	await _click("LEFT-HANDED")
 	await _frames(10)
@@ -301,6 +345,7 @@ func _run() -> void:
 		if e.roll.has("target"):
 			fights += 1
 	_shot("ending")
+	_check(game.turn_waits >= 1, "TURN AFTER BLOW PASS (in the bot's own fight your turn waited %d times for a blow to finish)" % game.turn_waits)
 	_check(fights > rolls0 and game.fight_seen_fp, "FIGHT PASS (one first-person fight: %d attack rolls, all rolled by the host engine)" % fights)
 	var rv: Node3D = game.rv
 	# The blow HURT FEEL drives by hand is taken off: every number here comes from a roll the host made.
@@ -330,6 +375,17 @@ func _run() -> void:
 	_check("build:" in txt and "device:" in txt, "BUGREPORT PASS")
 	await _click("CLOSE")
 
+	await _character_checks()
+
+	if not failed:
+		print("AUTOPLAY PASS")
+	get_tree().quit(1 if failed else 0)
+
+
+## The dev menu and the 3D character test, from the title.
+func _character_checks() -> void:
+	get_node("/root/Settings").set_value("left_handed", true)      # the harder side: the buttons share it with BACK
+	await _frames(5)
 	# Debug menu (dev builds): 5 taps on the version number.
 	for i in 5:
 		await _click_node(get_tree().current_scene.find_child("Version", true, false))
@@ -341,16 +397,19 @@ func _run() -> void:
 	await _click("3D CHARACTER TEST")
 	await _wait_scene("CharacterTest")
 	await _frames(20)
+	var over: PackedStringArray = []                                  # a tap on one button must never be a tap on another (BACK leaves the scene)
+	var keys := get_tree().current_scene.find_children("*", "Button", true, false).filter(func(k): return k.is_visible_in_tree())
+	for i in keys.size():
+		for j in i:
+			if keys[i].get_global_rect().intersects(keys[j].get_global_rect()):
+				over.append("%s on %s" % [keys[i].text, keys[j].text])
+	_check(over.is_empty(), "BUTTONS APART PASS (3D test: %d buttons, none on another%s)" % [keys.size(), "" if over.is_empty() else ": " + ", ".join(over)])
 	var coach_was: bool = get_tree().current_scene.has_node("UI/Root/Coach_move")
 	await _movement_checks(get_tree().current_scene)
 	await _standards_checks(get_tree().current_scene, coach_was)
 	await _tune_checks(get_tree().current_scene)
 	if clip != "":
 		await _record_clip(get_tree().current_scene)
-
-	if not failed:
-		print("AUTOPLAY PASS")
-	get_tree().quit(1 if failed else 0)
 
 
 # ---------------------------------------------------------------- 3D movement checks
@@ -936,6 +995,9 @@ func _settle(game: Node) -> void:
 
 
 ## Finish the session through the real controls: walk by tapping the map, fight in first person.
+var sings := 0                          # SING taps the bot made in _play_out (the bard's song)
+
+
 func _play_out(game: Node, fight_shot: String) -> void:
 	var guard := 0
 	while str(game.view.phase) != "ended" and guard < 2500:
@@ -968,6 +1030,9 @@ func _play_out(game: Node, fight_shot: String) -> void:
 				await _click("LEAVE")
 			"use":
 				await _click("DRINK")
+			"song":
+				sings += 1
+				await _click("SING")
 			_:
 				await _click("END TURN")
 		await _settle(game)
@@ -995,6 +1060,15 @@ func _hurt_check(game: Node, mob: String) -> void:
 	_check(struck and edge > 0.0,
 		"HURT FEEL PASS (a blow on you in first person: the view jolts, a red edge closes in, your hands flinch; look only, driven directly by the bot)")
 	_shot("hurt_first_person")
+	# Vig, playing build 60: "Your Turn appears during impact". The turn is announced when the blow has landed, not on top of it.
+	game._turn_told = ""                                           # as if the turn had just come round with that blow
+	rv._strike_fx(mob, game.me(), {"ok": true, "label": "HIT", "dmg": 3})
+	game._refresh()
+	var during: String = game.banner.text
+	await _until(func(): return not rv.blow_showing(), 2.0)
+	await _frames(3)
+	_check(ready and during.contains("STRIKES") and not during.contains("YOUR TURN") and game.banner.text.begins_with("YOUR TURN"),
+		"TURN WAITS PASS (\"%s\" while the blow shows, then \"%s\")" % [during.replace("\n", " "), game.banner.text.replace("\n", " ")])
 	await _until(func(): return rv.hurt <= 0.01 and rv._trauma <= 0.01, 2.0)
 	_check(rv.hurt <= 0.01 and rv._trauma <= 0.01, "HURT SETTLES PASS (the jolt and the red edge are gone inside two seconds)")
 	Engine.time_scale = scale_was
@@ -1152,6 +1226,7 @@ func _live_dm_checks() -> void:
 	_check(answered and opening.size() >= 2 and opening[0].begins_with("(mock) ") and remote.fell_back == 0,
 		"LIVE DM PASS (the opening came from the server over HTTP in %d ms: \"%s\")" % [Time.get_ticks_msec() - t0, opening[0] if opening.size() > 0 else ""])
 	await _frames(20)
+	_check(answered and not _offline_shown(game), "LIVE DM NOT OFFLINE PASS (while the server speaks, the story card doesn't say offline)")
 	_shot("live_dm_opening")
 	# ---- 2. The server's cap: the third call is refused there, and the built-in line covers the beat.
 	await _click("ROLL d20")
@@ -1159,6 +1234,8 @@ func _live_dm_checks() -> void:
 	var after: PackedStringArray = says.call(game)
 	_check(covered and remote.resting() and remote.asked == 3 and bool(game.view.first_roll) and not after[-1].begins_with("(mock)"),
 		"LIVE DM CAP PASS (the server refused call 3 at its cap; the built-in line \"%s\" covered the beat and the phone stopped asking)" % (after[-1] if after.size() > 0 else ""))
+	await _frames(5)
+	_check(covered and _offline_shown(game), "LIVE DM GOES OFFLINE PASS (the server stopped answering mid-game: the card says so from the first line it covers)")
 	await _click("PAUSE")
 	await _frames(5)
 	await _click("QUIT TO TITLE")
@@ -1229,6 +1306,11 @@ func _live_dm_checks() -> void:
 	_check(_find("CONTINUE") == null, "LIVE DM CLEANUP PASS (back at a clean title)")
 
 
+func _offline_shown(game: Node) -> bool:
+	var l := game.hud.find_child("OfflineDM", true, false) as Label
+	return l != null and l.is_visible_in_tree() and l.text.contains("OFFLINE") and game.say_label.get_parent().is_ancestor_of(l)
+
+
 func _table_checks() -> void:
 	var net: Node = get_node("/root/Net")
 	var save: Node = get_node("/root/Save")
@@ -1262,6 +1344,31 @@ func _table_checks() -> void:
 	await _frames(10)
 	_check(seated and Rules.heroes(net.table.state).size() == 2,
 		"JOIN PASS (a second phone and a table screen sat down over real sockets; no code typed)")
+	# The hero pick (Duff, Dec 21 2026: "Add a fifth"): five heroes, no two alike, tapped in the lobby.
+	var pick: Node = game.find_child("HeroPick", true, false)
+	var bo_cls: String = str(net.table.state.actors[str(bo.client.view.you)].cls)
+	var bo_btn: Button = game.find_child("Hero_" + bo_cls, true, false)
+	_check(pick != null and pick.get_child_count() == 5 and bo_btn != null and bo_btn.disabled and bo_btn.get_node("Col/Who").text == "TAKEN" and bo_btn.get_node("Col/Holder").text == "Bo",
+		"HERO PICK PASS (five heroes in the lobby; Bo's %s shows his name and can't be taken)" % bo_cls)
+	var faces := {}
+	if pick != null:
+		for b in pick.get_children():
+			if HeroTile.faults(b).is_empty() and (b as Button).size.y >= 150.0 and (b as Button).size.x >= 100.0:
+				faces[(b.get_node("Col/Picture") as TextureRect).texture.resource_path] = true
+	_check(faces.size() == 5, "HERO PICTURE PASS (each hero button shows its own hero: %d of 5)" % faces.size())
+	await _click_node(game.find_child("Hero_bard", true, false))
+	await _until(func(): return str(net.table.state.actors[game.me()].cls) == "bard", 5.0)
+	await _frames(10)
+	var line: Label = game.find_child("HeroLine", true, false)
+	var bard_lit: Button = game.find_child("Hero_bard", true, false)
+	_check(str(net.table.state.actors[game.me()].cls) == "bard" and line != null and line.text.begins_with("BARD:") and bard_lit != null and bard_lit.get_node("Col/Who").text == "YOU",
+		"BARD PICK PASS (one tap made this phone the bard; the lobby says what he does: %s)" % (line.text if line != null else ""))
+	await _shot("hero_pick")
+	bo.client.act({"t": "pick", "cls": "bard"})
+	await _frames(10)
+	_check(str(net.table.state.actors[str(bo.client.view.you)].cls) == bo_cls, "BARD TAKEN PASS (another phone can't take the bard from this one)")
+	await _click_node(game.find_child("Hero_knight", true, false))
+	await _until(func(): return str(net.table.state.actors[game.me()].cls) == "knight", 5.0)
 	var url: String = net.join_url()
 	var has_wifi: bool = game.find_child("WifiCode", true, false) != null
 	var has_link: bool = game.find_child("TableCode", true, false) != null
@@ -1409,6 +1516,8 @@ func _table_checks() -> void:
 	_check(found and net.host == null, "DISCOVERY PASS (found the table on the local network and joined as the table screen; it does not host)")
 	await _frames(20)
 	await _shot("tv_lobby")
+	var tv_bad := _wide_faults(game, 0.0)
+	_check(tv_bad.is_empty() and game.size.x > 1600.0, "TV LOBBY PASS (the codes, the table and the title are all on the table screen, %dx%d%s)" % [int(game.size.x), int(game.size.y), "" if tv_bad.is_empty() else ": " + "; ".join(tv_bad)])
 	ann.client.act({"t": "start"})
 	await _frames(5)
 	ann.client.act({"t": "hand", "item": "torch"})
@@ -1614,21 +1723,32 @@ func _remote_checks() -> void:
 		"REMOTE INVITE PASS (the host opened a table room on the server; the lobby shows the from-anywhere code %s)" % code.to_upper())
 	_shot("remote_lobby")
 
-	var far: Node = _remote_guest(url, code, "player", "Far")
+	var far: Node = _remote_guest(url, code, "player", "YOU")     # named like a tile's own word, so is FREE below (Codex on 3ebf0a9)
 	var sat: bool = await _until(func(): return far.client.seat != "" and game.view.get("seats", []).size() == 2, 10.0)
 	_check(sat and net.relay.remote_seats() == 1, "REMOTE JOIN PASS (a phone with no Wi-Fi to the host sat down through the server)")
 	# A full lobby (Dec 22 fix): all three join codes, four players and a table screen, at every text
 	# size. Nothing may cover the top bar (PAUSE + title), run off the sides, or push START out of reach.
-	var extra: Array = [_remote_guest(url, code, "player", "Cy"), _remote_guest(url, code, "player", "Di"), _remote_guest(url, code, "tv", "")]
+	var extra: Array = [_remote_guest(url, code, "player", "FREE"), _remote_guest(url, code, "player", "Bartholomew-Jo"), _remote_guest(url, code, "tv", "")]
 	await _until(func(): return game.view.get("seats", []).size() == 5, 10.0)
 	await _frames(10)
 	var st: Node = get_node("/root/Settings")
 	var size_was: int = int(st.get_value("text_size"))
 	var fits: PackedStringArray = []
 	var all_fit := true
+	var tiles: PackedStringArray = []                              # what the hero tiles got wrong, any size, both contrasts
+	var hc_was: bool = bool(st.get_value("high_contrast"))
 	for ts in [1, 3, 0, 2]:                                        # NORMAL, HUGE, SMALL, LARGE
 		st.set_value("text_size", ts)
+		st.set_value("high_contrast", true)
 		await _frames(12)
+		tiles.append_array(_hero_tiles(game))
+		if ts == 3:
+			if not await _show_tiles(game):
+				tiles.append("HUGE, high contrast: the tiles' words don't fit on screen together")
+			await _shot("hero_pick_high_contrast_huge")
+		st.set_value("high_contrast", false)
+		await _frames(12)
+		tiles.append_array(_hero_tiles(game))
 		var why: String = await _lobby_fit(game)
 		fits.append("%s %s" % [st.TEXT_NAMES[ts], "ok" if why == "" else why])
 		all_fit = all_fit and why == ""
@@ -1636,8 +1756,13 @@ func _remote_checks() -> void:
 			await _shot("remote_lobby_full")
 		elif ts == 3:
 			await _shot("remote_lobby_full_huge")
+			if not await _show_tiles(game):
+				tiles.append("HUGE: the tiles' words don't fit on screen together")
+			await _shot("hero_pick_huge")
 	st.set_value("text_size", size_was)
+	st.set_value("high_contrast", hc_was)
 	await _frames(10)
+	_check(tiles.is_empty(), "HERO TILES PASS (4 heroes taken, 4 text sizes, both contrasts: yours says YOU, theirs say their names in full%s)" % ("" if tiles.is_empty() else ": " + "; ".join(tiles)))
 	var codes_n := 0
 	for n in ["WifiCode", "TableCode", "RemoteCode"]:
 		if game.find_child(n, true, false) != null:
@@ -1716,6 +1841,8 @@ func _remote_checks() -> void:
 	await _wait_scene("Game")
 	game = get_tree().current_scene
 	await _until(func(): return net.mode == "guest" and game.view.has("heir") and far2.client.seat != "", 10.0)
+	net.client.act({"t": "pick", "cls": "bard"})                    # this phone plays the bard
+	await _until(func(): return str(first.table.state.actors[str(game.view.get("you", ""))].cls) == "bard", 6.0)
 	pat.client.act({"t": "start"})
 	await _until(func(): return str(first.table.state.phase) == "opening", 6.0)
 	pat.client.act({"t": "hand", "item": "blade"})
@@ -1792,7 +1919,13 @@ func _remote_checks() -> void:
 	_check(refused and pat_back, "OLD HOST PASS (the old host's key is refused as host; that phone sits back down at its own hero through the server)")
 	var b1 := _bot_seat(far2, "torch")
 	var b2 := _bot_seat(pat2, "blade")
+	sings = 0
 	await _play_out(game, "handoff_fight")
+	var song_heard := false
+	for e in net.table.state.log:
+		if str(e.text).contains("plays a rousing song"):
+			song_heard = true
+	_check(sings > 0 and song_heard, "SING PASS (this phone played the bard: SING was tapped %d times in the fight and the table heard the song)" % sings)
 	var ended: bool = str(game.view.phase) == "ended"
 	await _until(func(): return far2.status == "refused" and pat2.status == "refused", 5.0)
 	var knocks: int = far2.reconnects + pat2.reconnects
@@ -1872,7 +2005,17 @@ func _sleeping_table_checks() -> void:
 
 	# Third review: the host freezes a moment BEFORE the quiet time is up. That is a lost host, not a
 	# sleeping table: this phone takes over (it froze about 1 s before the 5 s this server allows).
-	await get_tree().create_timer(4.4).timeout
+	# Counted on the wall clock from the last thing the host said that was play (its checkpoint): on a slow
+	# machine the frames and the phone sitting down ate the last half second, and the table slept first.
+	pat.client.act({"t": "tone", "tone": "spooky"})
+	var last_word := Time.get_ticks_msec()
+	var waited: float = rel._save_wait
+	while Time.get_ticks_msec() - last_word < 4100:
+		await get_tree().process_frame
+		if rel._save_wait < waited:                                    # it just sent one
+			last_word = Time.get_ticks_msec()
+		waited = rel._save_wait
+	var froze_after := Time.get_ticks_msec() - last_word
 	var awake_then: bool = rel.online() and net.status == "online"
 	first.set_process(false)
 	rel.set_process(false)
@@ -1880,7 +2023,8 @@ func _sleeping_table_checks() -> void:
 	rel.set_process(true)
 	var out: bool = await _until(func(): return rel.status == "not_host", 8.0)
 	_check(awake_then and took and out and str(net.client.seat) == seat,
-		"FROZEN AT THE IDLE CLOSE PASS (the host froze just before the table would have slept; this phone took it over, and the old host is out)")
+		"FROZEN AT THE IDLE CLOSE PASS (the host froze %.1f s into the 5 s; this phone took it over, and the old host is out)%s"
+		% [froze_after / 1000.0, "" if awake_then and took and out else " awake %s, took %s, out %s, host %s, this phone %s" % [awake_then, took, out, rel.status, net.status]])
 	pat.queue_free()
 	rel.stop()
 	rel.queue_free()
@@ -2115,6 +2259,480 @@ func _frozen_host_checks(url: String) -> void:
 	save.clear()
 	get_tree().reload_current_scene()
 	await _frames(10)
+
+
+## Widescreen (Duff, Dec 22 2026): every text size in both hands on his phone's shape, an iPhone 11's and an old 16:9 phone, with a
+## camera hole at the end. Nothing off the screen, under the hole, cut or split; and in the room, what you hold and the tile ahead
+## are on the screen and clear of every panel, for all five heroes with each thing they can carry.
+const WIDE_SHAPES := [["S26 Ultra", Vector2i(1170, 540), 45.0], ["iPhone 11", Vector2i(1169, 540), 57.0], ["16:9", Vector2i(960, 540), 0.0]]
+const LONG_LINE := "The bones by the well were sorted by length, and whoever did the sorting was careful, patient, and only just interrupted by your big boots."
+
+func _wide_checks(game: Node) -> void:
+	var st: Node = get_node("/root/Settings")
+	var state: Dictionary = get_node("/root/Net").table.state
+	var hero: Dictionary = state.actors[game.me()]
+	var was := [int(st.get_value("text_size")), bool(st.get_value("left_handed")), get_window().size, str(hero.cls), str(hero.hand)]
+	var bad: PackedStringArray = []
+	var hidden: PackedStringArray = []
+	var seen := 0
+	var looks := 0
+	var kinds := 0
+	var captions := 0
+	var put_off := 0
+	for shape in WIDE_SHAPES:
+		get_window().size = shape[1]
+		UI.cutout = shape[2]
+		game.rv.visible = false                                      # drawn only where the picture is what's checked: a software renderer takes 0.1 s for the room
+		var held := {}
+		for cls in game.rv.WEAPON:
+			for item in game.rv.LEFT:
+				hero.cls = cls
+				hero.hand = item
+				get_node("/root/Net").table.refresh()
+				await _frames(4)
+				held["%s with the %s" % [cls, item]] = _held_points(game)
+		hero.cls = was[3]
+		hero.hand = was[4]
+		get_node("/root/Net").table.refresh()
+		await _frames(4)
+		kinds = held.size()
+		var me := Vector2i(int(hero.x), int(hero.y))
+		var ahead := _ahead_points(game, me + Rules.DIRS[int(hero.f)])
+		for n in 8:
+			var ts := n / 2
+			st.set_value("left_handed", n % 2 == 1)
+			st.set_value("text_size", ts)
+			game._sig = ""
+			game._on_view()
+			await _frames(4)
+			var where := "%s, %s-handed, text %d" % [shape[0], "left" if n % 2 == 1 else "right", ts]
+			for what in ["room", "map", "sheet", "asleep", "pause", "settings"]:
+				match what:
+					"map":
+						game.map_open = true
+						game._on_view()
+					"sheet":
+						game.map_open = false
+						game._on_view()
+						game._sheet()
+					"asleep": game._open_sleep()                         # the host's pop-up when the server put the table to sleep
+					"pause": game.pause()
+					"settings": load("res://scripts/settings_sheet.gd").open(game)
+				await _frames(5)
+				if what == "room":                                       # settled: now draw it, twice
+					game.rv.visible = true
+					await _frames(2)
+					game.rv.visible = false
+				seen += 1
+				for f in _wide_faults(game, float(shape[2])):
+					bad.append("%s, %s: %s" % [where, what, f])
+				if what == "room":
+					get_node("/root/Subs").clear()
+					get_node("/root/Subs").cue("[a whisper, just for you]")      # Vig, playing build 61: the caption crossed the lantern and the axe
+					await _frames(3)
+					for words in ["as it is", "the longest lines a DM can send"]:
+						if words != "as it is":
+							_long_words(game)
+							await _frames(3)
+							for f in _wide_faults(game, float(shape[2])):
+								bad.append("%s, room, %s: %s" % [where, words, f])
+						var panels := _panels(game)
+						if OS.has_environment("WIDE_TALK"):
+							print("TALK ", where, " ", words, " ", panels.get("the story card"), " px ", game.say_label.get_theme_font_size("font_size"), "/", game.whisper_label.get_theme_font_size("font_size"), " labels ", game.say_label.size, game.whisper_label.size, " lines ", game.say_label.get_line_count(), "/", game.whisper_label.get_line_count(), " est ", game.say_label.get_theme_font("font").get_multiline_string_size(game.say_label.text, HORIZONTAL_ALIGNMENT_CENTER, game.say_label.size.x, game.say_label.get_theme_font_size("font_size")))
+						for who in held:
+							looks += 1
+							for f in view_faults(held[who], ahead, panels, Rect2(Vector2.ZERO, game.size)):
+								hidden.append("%s, %s, %s: %s" % [where, words, who, f])
+						if ts == 3 and (shape[0] == "iPhone 11" or n % 2 == 0):
+							game.rv.visible = true
+							await _frames(2)
+							await _shot("wide_%s_%s_%s" % ["huge" if words == "as it is" else "longest", str(shape[0]).to_lower().replace(" ", "").replace(":", "x"), "left" if n % 2 == 1 else "right"])
+							game.rv.visible = false
+					captions += int(get_node("/root/Subs").showing() != "")
+					get_node("/root/Subs").clear()
+					game._dice_left = 0.0
+					game.dice_box.visible = false
+					game.view.log = game.view.log.filter(func(e): return int(e.n) < 999998)
+					game._on_view()
+				if what == "pause":
+					continue
+				if what in ["sheet", "asleep", "settings"]:
+					for sh in get_tree().get_nodes_in_group("sheet"):
+						if what != "settings" or sh != game.sheet_box.get_meta("sheet"):
+							sh.queue_free()
+					await _frames(2)
+				if what == "asleep":                                     # put off with NOT NOW, then the next word from the table: the sheet is forgotten
+					game._on_view()
+					put_off += int(typeof(game._sleep_box) == TYPE_NIL)     # a freed sheet still counts as an object, and == null hides that
+			game.resume()
+			await _frames(2)
+	st.set_value("text_size", was[0])
+	st.set_value("left_handed", was[1])
+	get_window().size = was[2]
+	UI.cutout = -1.0
+	game.rv.visible = true
+	game._sig = ""
+	game._on_view()
+	get_node("/root/Battery")._idle = 0.0                            # nobody touched the screen meanwhile
+	await _frames(8)
+	_check(bad.is_empty() and seen == 144, "WIDE FIT PASS (%d screens: 3 phone shapes, 4 text sizes, each in both hands, a camera hole at the end%s)" % [seen, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 6)) + " (%d in all)" % bad.size()])
+	_check(put_off == 24, "SLEEP PUT OFF PASS (the \"table fell asleep\" pop-up closed by hand is forgotten by the next view, %d of 24)" % put_off)
+	_check(hidden.is_empty() and looks == 48 * kinds and kinds == 15 and captions == 24, "WIDE VIEW PASS (%d looks: every weapon and everything in the other hand, above the fist, filled in on a 6-unit grid, and the whole ring of the tile ahead are on the screen and under no panel, with a caption, a roll and the longest lines showing too%s)" % [looks, "" if hidden.is_empty() else ": " + "; ".join(hidden.slice(0, 6)) + " (%d in all)" % hidden.size()])
+
+
+## The longest story line and whisper a DM can send (140 letters each), and a roll with a long name. Only the words on this phone.
+func _long_words(game: Node) -> void:
+	game.view.log.append({"n": 999998, "vis": "all", "kind": "say", "who": "dm", "text": LONG_LINE, "roll": {}})
+	game.view.log.append({"n": 999999, "vis": game.me(), "kind": "whisper", "who": "dm", "text": LONG_LINE, "roll": {}})
+	game._refresh()
+	game._show_die("Bartholomew-Jo listens at the cellar door", {"raw": 17, "mod": 2, "total": 19, "vs": 12, "ok": true, "label": "YOU HEAR BONES", "sides": 20})
+	game._die_spin = 0.0
+	game._land_die()
+
+
+## Where the things in your hands are drawn, in screen points: the whole area each piece covers above the top of its fist, every
+## triangle filled in on a grid finer than any panel's edge could slip through, and its corners.
+const GRID := 6.0
+
+func _held_points(game: Node) -> Dictionary:
+	var out := {}
+	for side in [["the weapon", game.rv._vm_right], ["the other hand", game.rv._vm_left]]:
+		var parts: Array = side[1].get_children().filter(func(c): return c is MeshInstance3D and (c as MeshInstance3D).mesh != null)
+		if parts.size() < 2:
+			out[side[0]] = PackedVector2Array()
+			continue
+		var fist := INF
+		for p in _mesh_corners(game, parts[1]):
+			fist = minf(fist, p.y)
+		out[side[0]] = filled(_mesh_corners(game, parts[0]), fist, GRID)
+	return out
+
+
+## A piece's triangles on the screen, three points each.
+func _mesh_corners(game: Node, piece: MeshInstance3D) -> PackedVector2Array:
+	var out: PackedVector2Array = []
+	for i in piece.mesh.get_surface_count():
+		var arr := piece.mesh.surface_get_arrays(i)
+		var at: PackedVector2Array = []
+		for v in arr[Mesh.ARRAY_VERTEX]:
+			at.append(game.rv.cam.unproject_position(piece.global_transform * v))
+		if arr[Mesh.ARRAY_INDEX] == null or arr[Mesh.ARRAY_INDEX].is_empty():
+			out.append_array(at)
+		else:
+			for k in arr[Mesh.ARRAY_INDEX]:
+				out.append(at[k])
+	return out
+
+
+## One point for every grid square the triangles touch above `low`: the squares inside them, and the ones their corners sit in.
+static func filled(tri: PackedVector2Array, low: float, grid: float) -> PackedVector2Array:
+	var seen := {}
+	for i in range(0, tri.size() - 2, 3):
+		var a := tri[i]
+		var b := tri[i + 1]
+		var c := tri[i + 2]
+		for p in [a, b, c]:
+			if p.y < low:
+				seen[Vector2i((p / grid).floor())] = p
+		var from := Vector2i((a.min(b).min(c) / grid).floor())
+		var to := Vector2i((a.max(b).max(c) / grid).floor())
+		for x in range(from.x, to.x + 1):
+			for y in range(from.y, to.y + 1):
+				var mid := (Vector2(x, y) + Vector2(0.5, 0.5)) * grid
+				if mid.y < low and not seen.has(Vector2i(x, y)) and Geometry2D.point_is_inside_triangle(mid, a, b, c):
+					seen[Vector2i(x, y)] = mid
+	return PackedVector2Array(seen.values())
+
+
+## The tile you would step to, as it is drawn: its middle and the green ring round it, 24 points.
+func _ahead_points(game: Node, cell: Vector2i) -> PackedVector2Array:
+	var mid: Vector3 = Rules.cell_center(cell.x, cell.y)
+	var out: PackedVector2Array = [game.rv.cam.unproject_position(mid)]
+	for i in 24:
+		out.append(game.rv.cam.unproject_position(mid + Vector3(cos(TAU * i / 24.0), 0, sin(TAU * i / 24.0)) * game.rv.RING_OUT))
+	return out
+
+
+## Everything drawn over the room, by name.
+func _panels(game: Node) -> Dictionary:
+	var out := {}
+	var subs: Node = get_node("/root/Subs")
+	if subs.showing() != "":
+		out["the caption " + subs.showing()] = subs._bg.get_global_rect()
+	for c in game.hud.find_children("*", "Control", true, false):
+		if not c.is_visible_in_tree() or c.is_queued_for_deletion():
+			continue
+		if c is Button or c is PanelContainer:
+			var box := c.get_theme_stylebox("panel" if c is PanelContainer else "normal") as StyleBoxFlat
+			if box != null and box.bg_color.a <= 0.0:
+				continue                                               # a frame that only holds things: nothing is drawn
+			out["the button " + str(c.text) if c is Button else ("the roll" if c == game.dice_box else ("the story card" if c.is_ancestor_of(game.say_label) else str(c.name)))] = c.get_global_rect()
+		elif c == game.banner or c == game.toast:                    # words with no box: only where the letters are
+			var f: Font = c.get_theme_font("font")
+			var s: Vector2 = f.get_multiline_string_size(c.text, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, c.get_theme_font_size("font_size"))
+			if c.text != "":
+				out["the words " + str(c.text).replace("\n", " ")] = Rect2(c.get_global_rect().get_center() - s * 0.5, s)
+	return out
+
+
+## What of the held things and the tile ahead can't be seen: off the screen, or under a panel. Pure, so tests can feed it a bad one.
+static func view_faults(held: Dictionary, ahead: PackedVector2Array, panels: Dictionary, screen: Rect2) -> PackedStringArray:
+	var out: PackedStringArray = []
+	var things := held.duplicate()
+	things["the tile ahead"] = ahead
+	for what in things:
+		var pts: PackedVector2Array = things[what]
+		if pts.is_empty():
+			out.append("%s isn't there" % what)
+			continue
+		var lo := pts[0]
+		var hi := pts[0]
+		for p in pts:
+			lo = lo.min(p)
+			hi = hi.max(p)
+		var box := Rect2(lo, hi - lo).grow(0.5)                      # a panel or a screen edge that misses this can't touch any of the points
+		var off := 0
+		for p in pts if not screen.encloses(box) else PackedVector2Array():
+			off += int(not screen.has_point(p))
+		if off > 0:
+			out.append("%s is %d%% off the screen" % [what, ceili(100.0 * off / pts.size())])
+		for name in panels:
+			var r: Rect2 = (panels[name] as Rect2).grow(3.0)             # the hands sway a little
+			if not r.intersects(box):
+				continue
+			var under := 0
+			for p in pts:
+				under += int(r.has_point(p))
+			if under > 0:
+				out.append("%s is %d%% under %s" % [what, ceili(100.0 * under / pts.size()), name])
+	return out
+
+
+## A turn played by finger, start to finish, in both hands on each phone shape: look round, swipe, map, sheet, pause, walk,
+## a far tile on the map, end the turn; at the normal and the largest text. Touches go in at the glass (window pixels), so every bit between the glass and the button is in the check.
+func _touch_checks(game: Node) -> void:
+	var st: Node = get_node("/root/Settings")
+	var table: RefCounted = get_node("/root/Net").table
+	var was := [int(st.get_value("text_size")), bool(st.get_value("left_handed")), get_window().size]
+	var keep: Dictionary = table.state.duplicate(true)
+	var me: String = game.me()
+	var bad: PackedStringArray = []
+	var touches := 0
+	game.rv.visible = false                                          # the touches are what's checked: GitHub's software renderer took 147 s to draw the room meanwhile
+	for shape in WIDE_SHAPES:
+		for left in [false, true]:
+			get_window().size = shape[1]
+			UI.cutout = shape[2]
+			st.set_value("left_handed", left)
+			var ts := 1 if (WIDE_SHAPES.find(shape) + int(left)) % 2 == 0 else 3
+			st.set_value("text_size", ts)
+			for k in keep:
+				table.state[k] = keep[k].duplicate(true) if keep[k] is Dictionary or keep[k] is Array else keep[k]
+			table.state.moves = 4                                    # a fresh turn, facing somewhere to walk to
+			var who: Dictionary = table.state.actors[me]
+			for f in 4:
+				var n: Vector2i = Vector2i(int(who.x), int(who.y)) + Rules.DIRS[f]
+				if Rules.is_floor(n.x, n.y) and not table.state.actors.values().any(func(o): return int(o.x) == n.x and int(o.y) == n.y):
+					who.f = f
+					break
+			table.refresh()
+			game._sig = ""
+			game._on_view()
+			await _frames(12)
+			var where := "%s, %s-handed, text %d" % [shape[0], "left" if left else "right", ts]
+			var hero := func() -> Dictionary: return game.view.actors[me]
+			var f0: int = int(hero.call().f)
+			var step := func(ok: bool, what: String) -> void:
+				if not ok:
+					bad.append("%s: %s" % [where, what])
+			await _finger(_mid("TurnRight", game))
+			await _frames(3)
+			step.call(int(hero.call().f) == posmod(f0 + 1, 4), "the right arrow didn't turn you")
+			await _finger(_mid("TurnLeft", game))
+			await _frames(3)
+			step.call(int(hero.call().f) == f0, "the left arrow didn't turn you back")
+			var middle: Vector2 = game.size * Vector2(0.5, 0.45)
+			await _finger(middle, middle + Vector2(-150, 6))
+			await _frames(3)
+			step.call(int(hero.call().f) == posmod(f0 + 1, 4), "a swipe didn't look round")
+			await _finger(middle, middle + Vector2(150, 6))
+			await _settle(game)
+			await _frames(20)
+			step.call(int(hero.call().f) == f0, "the swipe back didn't")
+			await _finger(_mid("Map", game))
+			await _frames(5)
+			step.call(game.map_open and game.rv.mode == "top", "MAP didn't open the map")
+			await _finger(_mid("Map", game))
+			await _frames(5)
+			step.call(not game.map_open and game.rv.mode == "fp", "EYES didn't come back")
+			await _finger(_mid("Sheet", game))
+			await _frames(5)
+			step.call(get_tree().get_nodes_in_group("sheet").size() == 1, "SHEET didn't open")
+			var close := _find("CLOSE")
+			step.call(close != null, "the sheet has no CLOSE in sight")
+			if close != null:
+				await _finger(close.get_global_rect().get_center())
+				await _frames(5)
+			step.call(get_tree().get_nodes_in_group("sheet").is_empty(), "CLOSE didn't close the sheet")
+			await _finger(game._pause_btn.get_global_rect().get_center())
+			await _frames(5)
+			step.call(game.paused, "PAUSE didn't pause")
+			var on := _find("RESUME")
+			if on != null:
+				await _finger(on.get_global_rect().get_center())
+				await _frames(5)
+			step.call(not game.paused, "RESUME didn't resume")
+			await _frames(15)
+			var at := Vector2i(int(hero.call().x), int(hero.call().y))
+			var to := at + (Rules.DIRS[int(hero.call().f)] as Vector2i)
+			var can: bool = Rules.view_reach(game.view).has(to)
+			await _finger(game.rv.screen_of_cell(to))
+			await _settle(game)
+			step.call(can and Vector2i(int(hero.call().x), int(hero.call().y)) == to, "a touch on the tile ahead didn't walk there")
+			await _finger(_mid("Map", game))
+			await _frames(20)
+			var reach: Dictionary = Rules.view_reach(game.view)
+			var far := Vector2i(-1, -1)
+			for c in reach:
+				if far.x < 0 or int(reach[c]) > int(reach[far]):
+					far = c
+			await _finger(game.rv.screen_of_cell(far))
+			await _settle(game)
+			step.call(far.x >= 0 and int(reach.get(far, 0)) >= 2 and Vector2i(int(hero.call().x), int(hero.call().y)) == far, "a touch on a far tile of the map didn't walk there")
+			await _finger(_mid("Map", game))
+			await _frames(5)
+			var round0: int = int(game.view.round)
+			await _finger(_mid("EndTurn", game))
+			await _until(func(): return int(game.view.round) > round0, 4.0)
+			step.call(int(game.view.round) == round0 + 1, "END TURN didn't end it")
+			touches += 14
+	for k in keep:
+		table.state[k] = keep[k]
+	table.refresh()
+	st.set_value("text_size", was[0])
+	st.set_value("left_handed", was[1])
+	get_window().size = was[2]
+	game.rv.visible = true
+	UI.cutout = -1.0
+	game._sig = ""
+	game._on_view()
+	await _frames(15)
+	_check(bad.is_empty() and touches == 84, "TOUCH TURN PASS (a whole turn by finger, 6 times: both hands on 3 phone shapes, normal and largest text, a far map tile too, %d touches and swipes, all landing%s)" % [touches, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 8)) + " (%d in all)" % bad.size()])
+
+
+func _mid(node_name: String, game: Node) -> Vector2:
+	var b := game.hud.find_child(node_name, true, false) as Control
+	return b.get_global_rect().get_center() if b != null and b.is_visible_in_tree() else Vector2(-50, -50)
+
+
+## One finger on the glass at canvas point `a`, lifted there or dragged to `b` first.
+func _finger(a: Vector2, b := Vector2.INF) -> void:
+	var t := get_viewport().get_final_transform()
+	var e := InputEventScreenTouch.new()
+	e.position = t * a
+	e.pressed = true
+	Input.parse_input_event(e)
+	await _frames(2)
+	if b != Vector2.INF:
+		var d := InputEventScreenDrag.new()
+		d.position = t * b
+		d.relative = d.position - e.position
+		Input.parse_input_event(d)
+		await _frames(2)
+	var u := InputEventScreenTouch.new()
+	u.position = t * (a if b == Vector2.INF else b)
+	u.pressed = false
+	Input.parse_input_event(u)
+	await _frames(2)
+
+
+func _wide_faults(from: Node, hole: float) -> PackedStringArray:
+	var out: PackedStringArray = []
+	var view := from.get_viewport().get_visible_rect()
+	var sheets := get_tree().get_nodes_in_group("sheet")
+	var top: Node = from if sheets.is_empty() else sheets[-1]          # what is under a sheet is dimmed and can't be touched
+	for sc in top.find_children("SheetScroll", "ScrollContainer", true, false):
+		var holds := sc.get_child(0) as Control
+		if holds.size.y > maxf(holds.get_combined_minimum_size().y, sc.size.y) + 2.0:
+			out.append("a scroll bar runs past the end of the sheet (%d for %d)" % [int(holds.size.y), int(holds.get_combined_minimum_size().y)])
+	for c in top.find_children("*", "Control", true, false):
+		if not (c is Button or c is Label) or not c.is_visible_in_tree() or str(c.text).strip_edges() == "" or c.is_queued_for_deletion():
+			continue
+		if c is Label and c.get_parent() == from.get("hud") and from.get("_tags").values().has(c):
+			continue                                                   # name tags follow the heroes
+		var r: Rect2 = c.get_global_rect()
+		var scrolls := false
+		var n: Node = c.get_parent()
+		while n != null and n != top:
+			scrolls = scrolls or n is ScrollContainer
+			n = n.get_parent()
+		var words := str(c.text).replace("\n", " ").left(22)
+		if c is Button and (r.position.x < hole or r.end.x > view.size.x - hole):
+			out.append("'%s' sits under the camera hole" % words)
+		if r.position.x < -1.0 or r.end.x > view.size.x + 1.0 or (not scrolls and (r.position.y < -1.0 or r.end.y > view.size.y + 1.0)):
+			out.append("'%s' runs off the screen" % words)
+		if c is Button:
+			if c.size.y < 63.0:
+				out.append("'%s' is only %d tall" % [words, int(c.size.y)])
+			var f: Font = c.get_theme_font("font")
+			var px: int = c.get_theme_font_size("font_size")
+			var pad: Vector2 = c.get_theme_stylebox("normal").get_minimum_size()
+			for word in str(c.text).replace("\n", " ").split(" ", false):
+				if c.autowrap_mode != TextServer.AUTOWRAP_OFF and f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > c.size.x - pad.x:
+					out.append("'%s' splits a word" % words)
+			if f.get_multiline_string_size(c.text, HORIZONTAL_ALIGNMENT_CENTER, c.size.x - pad.x, px).y > c.size.y + 2.0:
+				out.append("'%s' is taller than its button" % words)
+		elif c.autowrap_mode != TextServer.AUTOWRAP_OFF and not _words_fit(c):
+			out.append("'%s' splits a word" % words)
+	return out
+
+
+func _hero_tiles(game: Node) -> PackedStringArray:
+	var out: PackedStringArray = []
+	var pick: Node = game.find_child("HeroPick", true, false)
+	if pick == null or pick.get_child_count() != 5:
+		return PackedStringArray(["no hero pick"])
+	# Who has whom comes from the table itself, not from what the tiles were told, and as seats, not as words to compare.
+	var table: Dictionary = get_node("/root/Net").table.state.actors
+	var held := {}
+	var called: PackedStringArray = []
+	for id in table:
+		if str(table[id].get("kind", "")) == "pc":
+			held[str(table[id].cls)] = id
+			called.append(str(table[id].name))
+	for h in Rules.HEROES:
+		var b := pick.get_node_or_null("Hero_" + str(h.cls)) as Button
+		if b == null:
+			out.append("no tile for the %s" % h.cls)
+			continue
+		out.append_array(HeroTile.faults(b))
+		var id = held.get(str(h.cls))
+		out.append_array(HeroTile.disagrees(b, id != null, id != null and id == game.me(), "" if id == null else str(table[id].name)))
+	for word in ["YOU", "FREE"]:                                    # the two guests whose names read like the tile's own words
+		if not word in called:
+			out.append("nobody at the table is called %s" % word)
+	if held.size() != 4:
+		out.append("%d heroes are taken, not 4" % held.size())
+	return out
+
+
+## Scroll the lobby until every hero tile's words are on screen, for a picture. False when they can't all fit.
+func _show_tiles(game: Node) -> bool:
+	var pick: Control = game.find_child("HeroPick", true, false)
+	var n: Node = pick
+	while n != null and not n is ScrollContainer:
+		n = n.get_parent()
+	if n == null:
+		return false
+	var sc := n as ScrollContainer
+	sc.scroll_vertical += int(pick.get_global_rect().end.y - sc.get_global_rect().end.y) + 8
+	await _frames(4)
+	var seen := sc.get_global_rect().grow(1.0)
+	for b in pick.get_children():
+		for l in b.get_node("Col").get_children():
+			if l is Label and not seen.encloses((l as Label).get_global_rect()):
+				return false
+	return true
 
 
 ## Why the lobby doesn't fit the screen, or "" when it does: the join card stays below the top bar

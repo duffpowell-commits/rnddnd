@@ -14,6 +14,9 @@ const Rules = preload("res://scripts/rnd_rules.gd")
 const Narrator = preload("res://scripts/rnd_narrator.gd")
 
 const LOCAL_PEER := 0                           # the host phone's own screen; network peers start at 1
+## Beats always told from the built-in lines, never sent to the paid robot-DM server: the song came
+## after the AI spend was scoped (Codex review of PR #5), so it adds no new paid call.
+const LOCAL_BEATS := ["song"]
 
 signal outbox(peer: int, msg: Dictionary)
 signal sat                                      # a new seat was given out: save it before it hears about it
@@ -241,7 +244,8 @@ func _narrate() -> void:
 			state.ai_rest = int(state.ai_rest) - 1
 		var ctx: Dictionary = b.ctx.duplicate()
 		ctx["tone"] = str(state.get("tone", "spooky"))               # the AI follows the table's tone pick
-		_ask(prompts if human or rest else narrator, str(b.beat), ctx, "host" if human else str(state.persona),
+		var local := str(b.beat) in LOCAL_BEATS
+		_ask(prompts if human or rest or local else narrator, str(b.beat), ctx, "host" if human else str(state.persona),
 			"dm" if human else "all", "hint" if human else "say")
 		if solo and str(b.beat) in ["opening", "fight_start"]:        # solo keeps a private whisper slot
 			for id in seats:
@@ -307,6 +311,12 @@ func live_dm() -> bool:
 	return state.dm == "robot" and narrator.provider is Narrator.Remote and narrator.provider.transport.is_valid()
 
 
+## True while the robot DM speaks from its built-in lines: no server on this table, or the last beat got no answer (down, slow, capped).
+## A person in the DM's seat is never "offline".
+func dm_offline() -> bool:
+	return state.dm == "robot" and (not live_dm() or bool(narrator.provider.covered))
+
+
 func _broadcast() -> void:
 	for id in seats:
 		var p := int(seats[id].peer)
@@ -332,6 +342,7 @@ func view_of(seat: String) -> Dictionary:
 	v["solo"] = solo
 	v["join"] = public if state.phase == "lobby" else {}
 	v["live"] = live_dm()
+	v["dm_off"] = dm_offline()
 	v["ai"] = state.get("ai", {}).duplicate()
 	if not remote.is_empty() and str(seats[seat].role) in ["player", "dm"] and bool(seats[seat].get("app", false)):
 		v["heir"] = remote.duplicate()

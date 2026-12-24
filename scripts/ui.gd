@@ -209,8 +209,31 @@ static func label(text: String, size: int = 22, color: Color = Color(0, 0, 0, 0)
 	return l
 
 
+## Held sideways (or any wide window). rnddnd is played this way since Dec 22 2026 (Duff: "This should be widescreen");
+## the upright layouts stay for a browser window somebody made narrow.
+static func is_wide(n: Node) -> bool:
+	var s := n.get_viewport().get_visible_rect().size
+	return s.x > s.y
+
+
+## How far in from the left and right edges things must sit: the camera hole or the notch is at one end of a phone held
+## sideways, and which end depends on how it was turned, so both ends keep the bigger distance.
+static var cutout := -1.0                                           # tests set this; below zero = ask the phone
+static func edge(n: Node) -> float:
+	var hole := cutout
+	if hole < 0.0:
+		hole = 0.0
+		if OS.get_name() == "Android":
+			var win := DisplayServer.window_get_size()
+			var safe := DisplayServer.get_display_safe_area()
+			var k := n.get_viewport().get_visible_rect().size.x / maxf(win.x, 1.0)
+			hole = clampf(maxf(safe.position.x, win.x - safe.end.x) * k, 0.0, 90.0)
+	return maxf(20.0, hole + 6.0)
+
+
 ## A modal sheet: dims everything under it and swallows touches. Returns the VBox to fill.
 ## The sheet node itself is box.get_meta("sheet"); free it to close.
+## On a wide screen the sheet is wider, its buttons pair up side by side, and it scrolls if it is still too tall.
 static func sheet(parent: Node, width: int = 460) -> VBoxContainer:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -231,9 +254,94 @@ static func sheet(parent: Node, width: int = 460) -> VBoxContainer:
 	center.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", GAP)
-	panel.add_child(box)
 	box.set_meta("sheet", root)
+	if not is_wide(parent):
+		panel.add_child(box)
+		return box
+	var room := parent.get_viewport().get_visible_rect().size
+	panel.custom_minimum_size.x = minf(width * 1.75, room.x - 2.0 * edge(parent))
+	box.add_theme_constant_override("separation", 12)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var scroll := ScrollContainer.new()
+	scroll.name = "SheetScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	scroll.add_child(box)
+	var id := box.get_instance_id()                                  # by id: a sheet can be closed before these run
+	box.minimum_size_changed.connect(func(): _fit_sheet.call_deferred(id, room.y - 64.0))
+	_fill_sheet.call_deferred(id, room.y - 64.0)
 	return box
+
+
+static func _fill_sheet(id: int, most: float) -> void:
+	if is_instance_id_valid(id):
+		two_up(instance_from_id(id))
+		_fit_sheet(id, most)
+
+
+## As tall as what it holds, up to the screen; after that it scrolls.
+static func _fit_sheet(id: int, most: float) -> void:
+	if not is_instance_id_valid(id):
+		return
+	var box := instance_from_id(id) as VBoxContainer
+	var scroll := box.get_parent() as ScrollContainer
+	if scroll == null:
+		return
+	scroll.custom_minimum_size.y = minf(box.get_combined_minimum_size().y, most)
+	if scroll.is_inside_tree() and not scroll.get_tree().process_frame.is_connected(scroll.queue_sort):
+		scroll.get_tree().process_frame.connect(scroll.queue_sort, CONNECT_ONE_SHOT)      # the words settle a frame late
+
+
+## Pair up what a sheet lists: buttons, text boxes, and a slider with its name, two to a row. An odd one keeps the full width.
+static func two_up(box: Container) -> void:
+	var runs: Array = [[]]
+	var kids := box.get_children()
+	var i := 0
+	while i < kids.size():
+		var c := kids[i] as Control
+		if c is Label and i + 1 < kids.size() and kids[i + 1] is HSlider:
+			runs[-1].append([c, kids[i + 1]])
+			i += 1
+		elif c is Button or c is LineEdit:
+			runs[-1].append([c])
+		else:
+			runs.append([])
+		i += 1
+	for run: Array in runs:
+		for k in range(0, run.size() - 1, 2):
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 12)
+			box.add_child(row)
+			box.move_child(row, (run[k][0] as Node).get_index())
+			for cell: Array in [run[k], run[k + 1]]:
+				var into: Container = row
+				if cell.size() > 1:
+					into = VBoxContainer.new()
+					row.add_child(into)
+				for c: Control in cell:
+					c.reparent(into, false)
+					c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					if c is Button and not c is OptionButton:
+						c.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				into.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				if into != row:
+					into.size_flags_stretch_ratio = 1.0
+
+
+## Shrink a button's words until they fit a box (never a word split, never cut).
+static func fit_button(b: Button, base: int, w: float, h: float) -> void:
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var f: Font = head()                                            # the buttons' font and their 16-unit margins, by name: before a
+	var px := font_size(base)                                       # button is in the scene its theme is Godot's own, and SHEET split
+	w -= 34.0
+	while px > 12:
+		var ok := f.get_multiline_string_size(b.text, HORIZONTAL_ALIGNMENT_CENTER, w, px).y <= h - 14.0
+		for word in b.text.replace("\n", " ").split(" ", false):
+			ok = ok and f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= w
+		if ok:
+			break
+		px -= 1
+	b.add_theme_font_size_override("font_size", px)
 
 
 static func close_sheet(box: Node) -> void:

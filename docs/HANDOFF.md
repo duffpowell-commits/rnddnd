@@ -1,5 +1,61 @@
 # Handoff: rnddnd (newest first)
 
+**Dec 22 2026, widescreen (Duff: "This should be widescreen"; "unless specified our games will be made widescreen as a standard"),
+branch `claude/rnddnd-wide` on top of the faces:** the game is played sideways. Base canvas 960 x 540, controls in the two lower
+corners (`game.gd` `_thumbs`), sheets pair their buttons up and scroll only when they must (`UI.sheet`, `UI.two_up`), and
+everything keeps clear of the camera hole at either end (`UI.edge`). The table screen (TV) keeps its own finer canvas (`TV_CANVAS`).
+Android: Godot writes userLandscape, so `sideways.gd` asks for sensorLandscape at boot (turns end for end with auto-rotate off).
+Browser: `web/portrait_rotate.js` turns the game on an upright phone; it is inlined in `export_presets.cfg` and a test keeps the two
+equal. `tools/check_orientation.py` reads the finished APK and page (CI). `tools/town/wide_shots.tscn` pictures every screen.
+The upright layouts are still there for a narrow window. Never seen on a real phone or in Safari yet.
+Vig on `3faa55d`: the largest text covered much of the blade, and the checks couldn't fail for it. While you play, the story now has
+its own column right of the weapon (`_story_side`, `STORY_IN`), the roll sits between PAUSE and the weapon, and the corners narrow
+when what you hold needs the room (`_corner_w`). The bot's WIDE VIEW projects every weapon and left-hand item of all five heroes and
+fails for anything off the screen or under a panel (4 text sizes, both hands, 3 shapes, longest DM lines, a roll showing); TOUCH TURN
+plays whole turns by finger. `--autoplay --only-wide` runs just these in about 2 minutes. The browser page only turns if touches and
+clicks can be turned too, checks every one as it comes, and never lets a half-turned one reach the game
+(`web/portrait_rotate.test.mjs`, 16 tests); it says how it went in `data-rnddnd-turn` on the html element.
+From Vig's play of builds 60 and 61: your turn is announced once the blow before it has landed (`_blow_first`, "SKELETON STRIKES"
+meanwhile; the buttons work at once), the story card says OFFLINE DM while the built-in lines speak (`dm_off` in every view,
+`rnd_table.gd` `dm_offline`), captions stand in the left corner clear of the lantern (`Subs.dock`), and SETTINGS stays where it was
+when the text size changes.
+
+**Dec 22 2026, faces you can tell apart and hands that hold on (Vig's review: "Similar faces and awkward weapon grips"), branch
+`claude/rnddnd-faces-2` on top of the hands:** each hero has their own skull, jaw, nose, brow and expression; the bard is the same man,
+less cross. Every carrying hand closes round its piece in every move; the knight, mage and barbarian have new pick-screen grips.
+Vig on `de8b10f`: fingers still sank 10 to 17 mm into the axe and sword. Hands now close by touch (`tools/town/grip.gd`): no skin goes
+more than 3 mm in, none hides in a guard, no thumb folds through its palm, in both sets, every move and the whole breath. Before and
+after: `docs/renders/town_grips.jpg`.
+
+**Dec 22 2026, new hands (Duff, playing on his phone: "Hands are pretty bony looking"), branch `claude/rnddnd-hands`
+on top of the faces:** one real fist per hero (`tools/town/src/hands.py`) round separate weapons, blades seated in their
+guards, bottles and the alcove whole in the light set, no more flat brown patches (the dirt plane sat above the dips in the
+flagstones). His phone was drawing the light set: the start-up test took the mean, so one hitch made it LOW. It now takes
+the middle frame, and a phone the old test put on LOW is tried once more.
+
+**Dec 22 2026, grown-up faces and pick-screen poses, branch `claude/rnddnd-hero-faces` on top of the heroes:**
+all five heroes have new heads built on bone (`tools/town/src/people.py`) and their own standing pose (`Town.pose()`, clip
+`Pose`); the barbarian's empty stomach is filled in. The lobby's hero buttons show the hero (`Town.portrait()`,
+`game.gd` `_hero_pick`), three to a row with the last two in the middle. No rule or number changed.
+
+**Dec 22 2026, the town kit (Duff: "Lock in rnddnd's look"), branch `claude/rnddnd-art` on top of the bard:**
+the cellar, the first-person hands, both skeletons and the bard are now our own handmade art. Rules, map and
+numbers are untouched. Read `docs/TOWN_KIT.md`. Branch `claude/rnddnd-heroes` on top of it adds the knight, mage,
+rogue and barbarian, so no KayKit model is drawn any more. Never seen on a real phone yet; every picture is
+from a computer.
+
+**Dec 22 2026, the bard (Duff: "Add a fifth"), branch `claude/rnddnd-bard` on top of slice 2:**
+five heroes (`Rules.HEROES`, each with a one-line `line`), four seats, no two alike. Lobby pick
+(`game.gd` `_hero_pick`, rule action `pick`): a phone that never picks keeps the first free hero in
+order; first tap wins a hero; only a player's own phone, only in the lobby. The bard's job:
+`song` (SING button, context action in a fight) gives every other standing hero in his sight
++`song_hit_bonus` (2) on their next attack roll, once, as his action; he hits with a d`bard_dmg_sides`
+(6) instead of d8. `tools/bard_sim.gd` plays seeded tables with and without him (BARD SIM PASS).
+Robot DM: the prompt names the five heroes and the song's limits; the song itself is always told
+from the built-in lines (`rnd_table.gd` `LOCAL_BEATS`), and the server refuses a `song` beat, so the
+bard adds no paid call (server/bard.test.mjs). Model: stand-in rogue body (`STAND_IN` in
+`rnd_room_view.gd`) until the art thread's bard lands.
+
 **State, Dec 21 2026 (Claude, builder), slice 2:** remote play + host handoff, per Duff's locked
 scope contract (Google Doc "rnddnd — Slice 2 Scope Contract", locked 10:36 AM CT). Branch
 `claude/rnddnd-slice2`, stacked on PR #3. Not merged, not deployed.

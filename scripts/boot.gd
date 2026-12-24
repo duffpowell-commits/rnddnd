@@ -6,7 +6,8 @@ const Title = preload("res://scripts/title.gd")
 
 
 func _ready() -> void:
-	if int(get_node("/root/Settings").get_value("tier")) < 0:
+	preload("res://scripts/sideways.gd").ask(Engine.get_singleton("AndroidRuntime") if Engine.has_singleton("AndroidRuntime") else null)
+	if Quality.untested(get_node("/root/Settings")):
 		await Quality.pick(self)               # first launch: time the GPU, pick LOW / MEDIUM / HIGH
 	else:
 		Quality.restore(get_tree())

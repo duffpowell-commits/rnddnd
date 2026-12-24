@@ -58,6 +58,7 @@ class Remote extends RefCounted:
 	var asked := 0
 	var live := 0                              # beats the server answered
 	var fell_back := 0                         # beats the authored lines covered
+	var covered := false                       # the last beat was one of those: the server is offline as far as the table can tell
 	var now := func() -> int: return Time.get_ticks_msec()
 	var _rest_until := -1
 
@@ -142,6 +143,7 @@ class Remote extends RefCounted:
 	func request(beat: String, ctx: Dictionary, persona: String, done: Callable) -> void:
 		if not transport.is_valid() or resting():
 			fell_back += 1
+			covered = true
 			fallback.request(beat, ctx, persona, done)
 			return
 		asked += 1
@@ -163,9 +165,11 @@ class Remote extends RefCounted:
 			if lines.is_empty():
 				_rest_until = int(now.call()) + (rest_cap_ms if code == 402 else rest_error_ms)
 				fell_back += 1
+				covered = true
 				fallback.request(beat, ctx, persona, done)
 			else:
 				live += 1
+				covered = false
 				done.call(lines))
 
 
@@ -199,6 +203,7 @@ class Stub extends RefCounted:
 			"ending_slipped": ["You left them down there, clicking. They'll remember that.", "Up the stairs, problem unsolved. Classic."],
 			"ending_fallen": ["And that's everyone on the floor. Great effort. Again?", "The cellar keeps you. It has shelves for this."],
 			"side_note": ["Psst. Between us: the closet first.", "Private note: they hit harder than they look."],
+			"song": ["{who} plays something rousing. Swing on the beat, {target}!", "{who} strums. Everyone suddenly feels lucky."],
 		},
 		"torch": {
 			"opening": ["Damp stone. Old tallow.", "The torch leans away from the east wall.", "Past it, something shifts its weight."],
@@ -226,6 +231,7 @@ class Stub extends RefCounted:
 			"ending_slipped": ["You climb. Below, the clicking goes on.", "You leave them standing. They can wait."],
 			"ending_fallen": ["The torch burns down. No one lifts it.", "The cellar is quiet again."],
 			"side_note": ["Only you heard that.", "It is looking at you. Just you."],
+			"song": ["{who} plays. The notes steady {target}.", "A thin song, echoing off stone. Hands grip tighter."],
 		},
 		"host": {
 			"opening": ["Okay! Picture damp stone and old candle smoke.", "One torch on the wall, burning low.", "And past the east wall, something is moving."],
@@ -253,6 +259,7 @@ class Stub extends RefCounted:
 			"ending_slipped": ["You slip out and leave the skeletons behind. That counts.", "Out safe. They're still down there, though."],
 			"ending_fallen": ["Everyone's down. It happens. Want another go?", "That's a wipe. Next time, stick together."],
 			"side_note": ["Just for you: the closet is worth a look.", "Quiet tip: fight near a friend."],
+			"song": ["{who} plays a song: {target} gets +2 on the next attack.", "Music! Nice support, {who}."],
 		},
 	}
 	var _turn := 0

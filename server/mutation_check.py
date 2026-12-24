@@ -158,6 +158,9 @@ MUTS = [
  ("checkpoints are kept forever", RL, "    const saveGone = m.savedAt === 0 || t - m.savedAt > this.L.saveKeepMs;", "    const saveGone = m.savedAt === 0;"),
  ("tables a day are not capped", RL, "    if (d.n >= this.perDay) return false;", ""),
  ("an open code can be taken over by init", RL, "    if (this.meta && !this._expired()) return false;", ""),
+ # The bard (Dec 22)
+ ("the server narrates the song (a new paid call)", P, '"ending_fallen", "side_note",\n]);', '"ending_fallen", "side_note", "song",\n]);'),
+ ("the prompt doesn't say what the song does", P, '    "The bard\'s song only makes the others\' next attack more likely to hit: it never heals, harms, charms or summons.",', ""),
  ("the session's end closes a seat right behind its last view", RL, '          if (i.kind === "seat") this._answer(s, { t: "over" }, 4001);', "          if (false) {}"),
  ("nobody comes back for the seats that stay after the end", RL, "    if (!this.meta) return this._closeAnswered(t);", "    if (!this.meta) return null;"),
  ("a code with no table is an HTTP error no phone can read", S, '      if (!room) return ws.close(4004, "no such table");', "      if (!room) return socket.destroy();"),
@@ -187,7 +190,7 @@ MUTS = [
  ("a stranger's knock wakes a sleeping table", RL, 'for (const i of this.socks.values()) if (i.kind !== "knock") inside++;', "inside = this.socks.size;"),
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]
-TESTS = ['dm_server.test.mjs', 'ledger_restart.test.mjs', 'claude.test.mjs', 'openai.test.mjs', 'relay.test.mjs', 'cap_provider.test.mjs']
+TESTS = ['dm_server.test.mjs', 'ledger_restart.test.mjs', 'claude.test.mjs', 'openai.test.mjs', 'relay.test.mjs', 'bard.test.mjs', 'cap_provider.test.mjs']
 WORKERS = 3                 # each in its own copy; CI has 4 cores and stops this job after 10 minutes
 
 

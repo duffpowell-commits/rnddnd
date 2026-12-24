@@ -21,6 +21,7 @@ var _auto_done := false
 
 
 func _ready() -> void:
+	get_viewport().size_changed.connect(_build)
 	get_node("/root/Settings").changed.connect(_on_setting)
 	get_node("/root/Audio").music("music_loop")
 	get_node("/root/Net").seek_done.connect(_on_seek)
@@ -31,13 +32,14 @@ func _ready() -> void:
 
 
 func _on_setting(key: String) -> void:
-	if key in ["text_size", "high_contrast", "low_graphics"]:
+	if key in ["text_size", "high_contrast", "low_graphics", "left_handed"]:
 		_build()
 
 
 func _build() -> void:
 	for c in get_children():
 		if not c.is_in_group("sheet") and c.name != "Backdrop":
+			c.name = "Old%d" % c.get_index()                        # it goes at the end of the frame: the new one gets the plain name
 			c.queue_free()
 	theme = UI.theme()
 	# Behind the menu: the cellar itself, torches burning, seen from where the heroes will stand.
@@ -58,7 +60,11 @@ func _build() -> void:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 	move_child(bg, 1)
-	# The name up top, the menu along the bottom, the torch-lit room between them.
+	# Upright: the name up top, the menu along the bottom, the torch-lit room between them.
+	# Sideways: the menu in a column under one thumb, the name over the room beside it.
+	var wide := UI.is_wide(self)
+	var left: bool = get_node("/root/Settings").get_value("left_handed")
+	var in_from := UI.edge(self)
 	var head := VBoxContainer.new()
 	head.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	head.custom_minimum_size = Vector2(460, 0)
@@ -75,6 +81,24 @@ func _build() -> void:
 	col.offset_bottom = -110
 	col.add_theme_constant_override("separation", UI.GAP)
 	add_child(col)
+	if wide:
+		var side := 0.0 if left else 1.0
+		col.set_anchors_preset(Control.PRESET_CENTER_LEFT if left else Control.PRESET_CENTER_RIGHT)
+		col.custom_minimum_size.x = 420
+		col.grow_horizontal = Control.GROW_DIRECTION_END if left else Control.GROW_DIRECTION_BEGIN
+		col.grow_vertical = Control.GROW_DIRECTION_BOTH
+		col.offset_left = in_from + 12.0 if left else -in_from - 12.0
+		col.offset_right = col.offset_left
+		col.offset_top = 0.0
+		col.offset_bottom = 0.0
+		col.add_theme_constant_override("separation", 12)
+		head.set_anchors_preset(Control.PRESET_FULL_RECT)
+		head.alignment = BoxContainer.ALIGNMENT_CENTER
+		head.custom_minimum_size.x = 0
+		head.offset_left = in_from + (0.0 if side == 1.0 else 444.0)
+		head.offset_right = -in_from - (444.0 if side == 1.0 else 0.0)
+		head.offset_top = 0.0
+		head.offset_bottom = -40.0
 	var name_label := UI.label(Config.game_title().to_upper(), 54, UI.ACCENT)
 	name_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
 	name_label.add_theme_constant_override("outline_size", 10)
@@ -106,6 +130,9 @@ func _build() -> void:
 			if _ver_taps >= 5:
 				_ver_taps = 0
 				get_node("/root/DebugMenu").open())
+	if wide:                                                       # under the name, clear of the menu
+		ver.offset_left = head.offset_left
+		ver.offset_right = head.offset_right
 	add_child(ver)
 	for sh in get_tree().get_nodes_in_group("sheet"):
 		if sh.get_parent() == self:

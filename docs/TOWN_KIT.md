@@ -1,0 +1,72 @@
+# The town kit: rnddnd's own art
+Look locked by Duff, Dec 21 2026 ("Lock in rnddnd's look"): an old lamplit town going under a marsh, where the
+rich still hold masked balls. It is a picture, not a story change: same map, tiles, fight and numbers.
+Everything here is made in code by `tools/town/src`. No bought, downloaded or generated art.
+
+## What is in
+| Part | Files | State |
+|---|---|---|
+| The Cellar Door room | 30 pieces in `assets/models/town/`, each `rnddnd_town_<name>_v1` | in the game |
+| First-person hands | `fist_*`, one per hero (skin, glove, sleeve), closed round a `prop_*`: sword, rapier, staff, axe, knife, lantern, key | in the game |
+| Drowned guest (red scarf) and drowned footman | `body_guest`, `body_footman` | in the game |
+| Bard | `body_bard` + lute and rapier | in the game |
+| Knight, mage, rogue, barbarian | `body_*` + sword, staff, knife, axe (`tools/town/src/party.py`) | in the game |
+| A standing pose per hero for the pick screen | clip `Pose` in each `body_*`, `Town.pose()` | in the game as five pictures, `assets/ui/rnddnd_ui_hero_*` |
+
+## How it loads
+`scripts/rnd_town.gd` hands out pieces (`Town.piece`), bodies (`Town.body`) and glows. One material per piece.
+A browser, or LOW graphics, gets `assets/models/town_lo/`: the same pieces, lighter.
+- Built in metres; the game shows it at `Town.SCALE` 1.2 (tile 4 units = 3.334 m).
+- `shaders/town.gdshader` paints pieces, `town_body.gdshader` paints anything on a skeleton. Scene ambient is off in
+  both: `Town.set_fill()` sets how much light a surface gives itself (low in the cellar, high on the table map).
+- Normals on pieces are painted in the piece's own space. Turn and mirror a piece freely; don't bend it.
+- Bodies use the house skeleton (UAL bones), so any clip in `ual1/2_standard.glb` works. Add its name to `KEEP`
+  in `tools/town/pack_bodies.gd`.
+
+- First person draws two pieces per hand at the same spot: the hero's `fist_*` and the `prop_*` it holds. The left hand is
+  the same fist, mirrored. A new item only needs a `prop_*` with its grip at the origin, about 27 mm thick.
+- `EARTH_Y` (the dirt under the flagstones) must stay below the lowest point of every floor piece, or it shows as flat patches.
+- LOW graphics and browsers get the light set, so judge art in both. The start-up test (`quality.gd`) decides which.
+
+- Paint only carries an alpha channel on pieces that glow (it costs double on the phone). The browser build ships
+  phone compression only; a desktop browser that can't read it is meant to
+  have Godot unpack it. Seen working in headless Chromium only; desktop Safari has not been tried.
+- Browser size, Dec 22 2026: 28 MB of game files plus the 32 MB engine, 29 MB if the host squeezes them (it doesn't
+  yet). With KayKit the game files were 16 MB.
+- Everything you hold draws on `HANDS_LAYER`, with one soft light of its own; only the lamp's bloom stays with the room. A rule
+  test looks at the real layers. `tools/town/review_views.gd` takes the pictures reviewers ask for (`docs/renders/town_review.jpg`).
+
+## Faces and poses (Dec 22 2026)
+- `tools/town/src/people.py` builds a head on bone: brow ridge, cheek arch, jaw corner, a wedge nose, lids round a real
+  eyeball. All five heroes use it. The older face (`mk.Face`) is only on the bard's unused rags version.
+  Shape first, paint later: `python3 clay.py knight` draws it in grey in about 20 seconds.
+- `Town.pose("knight")` hands back a hero standing their own way and breathing, with sword, staff, axe or lute where the
+  pose wants it. Turn them to the camera; nothing else to set.
+- A pose is a few lines in `tools/town/poses.gd` (where hips, feet and hands go; the limbs are solved to reach). Look with
+  `pose_shots.gd -- out.png live knight`, then `add_poses.gd` writes it into both sets.
+
+- **Hero buttons** (lobby, `game.gd` `_hero_pick`): one 264 x 300 picture per hero, the same for phones and browsers. Still pictures,
+  not live 3D, so the lobby costs an old phone nothing. After changing a body or a pose, run
+  `pick_pictures.gd -- /tmp`, shrink each `pick_<hero>.png` to 264 x 300 and save it as `assets/ui/rnddnd_ui_hero_<hero>_v1.webp`.
+
+- A face is one row of numbers in `tools/town/src/people.py` (jaw, chin, cheek, nose, brow, mouth) plus `fit` (wider, longer). Look at
+  all five side by side before changing one: `tools/town/heads.gd` (`LOW=1` for the light set).
+- A hand closes on what it holds by touch: `tools/town/grip.gd` bends each finger, joint by joint, until its own skin meets the piece, and
+  sends the thumb round the near side. `poses.gd` bakes the result into every clip and the pick-screen pose, once per set, because skin and
+  handles differ a little between the two. After changing a body or a piece run `tools/town/add_poses.gd` (a minute or two; name heroes to do
+  only those). Where a piece sits in a hand is `Town.grip_at()`. A pose says "shaft" and a height, or "knob"; the hand sets itself down there.
+  `tools/town/grip_shots.gd` shows every hand up close (`LOW=1` for the light set, `FOV=5` for closer).
+
+## Rebuild a piece
+pip: numpy scipy scikit-image numba trimesh embreex fast-simplification xatlas pillow. `export TOWN_OUT=/some/folder/`
+1. `cd tools/town/src && python3 cellar.py wall0 1024` (also `held.py`, `hands.py`, `drown.py`, `bard.py`; bodies then need `skin.py`).
+2. `python3 tools/town/pack_paint.py $TOWN_OUT assets/models/town c_ 1024 wall0` (prefix `c_` room, `h_` hands, `bd_` bodies)
+3. `godot --headless --path . --script tools/town/pack_meshes.gd -- $TOWN_OUT res://assets/models/town c_ wall0`,
+   or `pack_bodies.gd` for a body.
+4. Look at it: `tools/town/room_shots.gd` (first person from any tile, or the map), `lineup.gd` (the five heroes; add `pose`), or
+   `heads.gd` (faces up close).
+The light set: `tools/town/src/lowtown.sh`.
+
+## Limits the tests hold
+A piece at most 8,000 triangles (light 2,600), a body at most 50,000 (light 16,000), every piece has its mesh and three paint files, and every
+body has every clip the room asks it to play (`test_town_*`).

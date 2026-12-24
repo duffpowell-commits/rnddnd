@@ -1143,6 +1143,34 @@ func test_rnd_live_dm_is_sent_the_beat_and_nothing_private() -> void:
 		check(str(b.table) == str(rig.table.session), "the table's public code names the table")
 
 
+## Vig, playing build 60: "offline narration runs but no explicit offline indicator". Every seat is told whose words these are.
+func test_rnd_seats_are_told_when_the_dm_is_offline() -> void:
+	var plain := Rig.new(99, true)
+	var alone: RefCounted = plain.join("player", "Solo")
+	alone.act({"t": "start"})
+	check(bool(alone.view.get("dm_off", false)), "no server: the robot DM is offline, and the seat is told")
+	var fake := FakeDM.new()
+	var rig := _live_rig(99, fake)
+	var clock := {"ms": 0}
+	rig.table.narrator.provider.now = func() -> int: return clock.ms
+	var seat: RefCounted = rig.join("player", "Solo")
+	check(not bool(seat.view.get("dm_off", true)), "a server that hasn't been asked yet isn't called offline")
+	seat.act({"t": "start"})
+	check(not bool(seat.view.get("dm_off", true)), "the server speaks: not offline")
+	fake.mode = "down"
+	seat.act({"t": "hand", "item": "torch"})
+	check(bool(seat.view.get("dm_off", false)), "the server is gone and the built-in lines cover: offline")
+	fake.mode = "live"
+	clock.ms += 31000                                              # past the pause it takes after an error
+	seat.act({"t": "listen"})
+	check(not bool(seat.view.get("dm_off", true)), "it answers again: not offline")
+	var human := Rig.new(11)
+	var dm: RefCounted = human.join("dm", "Dee")
+	human.join("player", "Ann")
+	dm.act({"t": "start"})
+	check(not bool(dm.view.get("dm_off", true)), "a person at the DM's seat is never offline")
+
+
 func test_rnd_human_dm_table_never_calls_the_live_dm() -> void:
 	var fake := FakeDM.new()
 	var rig := Rig.new(11)
@@ -1691,6 +1719,1152 @@ func test_rnd_a_phone_gone_before_choosing_hands_gets_empty_hands() -> void:
 		"a phone gone in the opening doesn't hold the table: its hero goes down with empty hands")
 
 
+# ---------------------------------------------------------------- the bard and the hero pick (Duff, Dec 21: "Add a fifth")
+
+func test_rnd_five_heroes_four_seats_and_no_two_alike() -> void:
+	var rig := Rig.new(2301)
+	var ps: Array = []
+	for n in ["A", "B", "C", "D"]:
+		ps.append(rig.join("player", n))
+	var clss: Array = []
+	for p in ps:
+		clss.append(str(rig.table.state.actors[str(p.view.you)].cls))
+	check(clss == ["knight", "mage", "rogue", "barbarian"], "a phone that never picks keeps the first free hero, in order")
+	check(Rules.HEROES.size() == 5 and str(Rules.HEROES[4].cls) == "bard", "the bard is the fifth hero")
+	check(rig.join("player", "E").seat == "", "five heroes, still four seats")
+	ps[1].act({"t": "pick", "cls": "bard"})
+	check(str(rig.table.state.actors[str(ps[1].view.you)].cls) == "bard", "a player picks the free bard in the lobby")
+	ps[2].act({"t": "pick", "cls": "bard"})
+	check(str(rig.table.state.actors[str(ps[2].view.you)].cls) == "rogue", "two players can't both be the bard: the first pick holds")
+	ps[2].act({"t": "pick", "cls": "mage"})
+	check(str(rig.table.state.actors[str(ps[2].view.you)].cls) == "mage", "the hero someone left is free again")
+	ps[0].act({"t": "start"})
+	ps[0].act({"t": "pick", "cls": "rogue"})
+	check(str(rig.table.state.actors[str(ps[0].view.you)].cls) == "knight", "no picking after START")
+	var back: RefCounted = rig.join("player", "B", ps[1].token)
+	check(str(rig.table.state.actors[str(back.view.you)].cls) == "bard", "a phone that rejoins mid-game is still its hero")
+
+
+func test_rnd_the_table_screen_and_dm_cant_pick_a_hero() -> void:
+	var rig := Rig.new(2302)
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var tv: RefCounted = rig.join("tv", "")
+	var a: RefCounted = rig.join("player", "A")
+	dm.act({"t": "pick", "cls": "bard"})
+	tv.act({"t": "pick", "cls": "bard"})
+	check(Rules.heroes(rig.table.state).size() == 1 and str(rig.table.state.actors[str(a.view.you)].cls) == "knight",
+		"only a player's own phone picks its hero")
+	a.act({"t": "pick", "cls": "dragon"})
+	check(str(rig.table.state.actors[str(a.view.you)].cls) == "knight", "only the five heroes can be picked")
+
+
+## A started table with a bard and a knight, at the knight standing next to a skeleton in a fight.
+func _bard_table(sd: int) -> Dictionary:
+	var rig := Rig.new(sd)
+	var k: RefCounted = rig.join("player", "K")
+	var b: RefCounted = rig.join("player", "B")
+	b.act({"t": "pick", "cls": "bard"})
+	k.act({"t": "start"})
+	k.act({"t": "hand", "item": "blade"})
+	b.act({"t": "hand", "item": "torch"})
+	return {"rig": rig, "k": k, "b": b}
+
+
+func test_rnd_the_bards_song_gives_the_others_their_next_hit() -> void:
+	var t := _bard_table(2303)
+	var rig: RefCounted = t.rig
+	var s: Dictionary = rig.table.state
+	var kh: String = str(t.k.view.you)
+	var bh: String = str(t.b.view.you)
+	check(int(s.actors[bh].dn) == int(s.cfg.bard_dmg_sides) and int(s.actors[kh].dn) == int(s.cfg.pc_dmg_sides),
+		"the bard hits with a lighter die than the others")
+	t.k.act({"t": "listen"})
+	t.k.act({"t": "end"})
+	check(Rules.active(s) == bh, "setup: the bard's turn")
+	s.flags.fight = true                                          # songs are for fights (Codex review of PR #5)
+	t.b.act({"t": "song"})
+	check(int(s.actors[kh].get("inspired", 0)) == int(s.cfg.song_hit_bonus) and int(s.actors[bh].get("inspired", 0)) == 0,
+		"the song gives every other hero in sight +%d on their next attack, not the bard" % int(s.cfg.song_hit_bonus))
+	check(bool(s.acted), "singing is the bard's action for the turn")
+	t.b.act({"t": "song"})
+	var sang := 0
+	for e in s.log:
+		if str(e.text).contains("plays a rousing song"):
+			sang += 1
+	check(sang == 1, "only one song a turn")
+	# The knight's next attack carries the bonus once, then it's gone.
+	var m: Dictionary = s.actors["mob_minion"]
+	var ka: Dictionary = s.actors[kh]
+	ka.x = int(m.x) - 1
+	ka.y = int(m.y)
+	s.flags.fight = true
+	s.phase = "fight"
+	s.order = [kh, bh, "mob_minion", "mob_warrior"]
+	s.turn = 0
+	s.acted = false
+	t.k.act({"t": "attack", "target": "mob_minion"})
+	var mod := -99
+	for e in s.log:
+		if e.get("roll", {}) is Dictionary and not e.roll.is_empty() and str(e.get("who", "")) == kh and str(e.roll.get("label", "")) != "LISTEN":
+			mod = int(e.roll.mod)
+	check(mod == int(ka.hit) + int(s.cfg.song_hit_bonus), "the inspired attack rolls with the song's bonus (+%d)" % int(s.cfg.song_hit_bonus))
+	check(int(ka.get("inspired", 0)) == 0, "the bonus is used up by that one attack")
+
+
+func test_rnd_only_the_bard_sings_and_only_to_someone() -> void:
+	var t := _bard_table(2304)
+	var s: Dictionary = t.rig.table.state
+	t.k.act({"t": "listen"})
+	s.flags.fight = true                                          # in a fight, where a song could go
+	t.k.act({"t": "song"})
+	check(not bool(s.acted) and int(s.actors[str(t.b.view.you)].get("inspired", 0)) == 0, "a knight can't sing")
+	t.k.act({"t": "end"})
+	s.actors[str(t.k.view.you)].alive = false
+	t.b.act({"t": "song"})
+	check(not bool(s.acted), "with nobody else standing, there's nobody to sing to")
+
+
+# ---------------------------------------------------------------- the town kit (Duff's locked look)
+
+const Town = preload("res://scripts/rnd_town.gd")
+const RoomView = preload("res://scripts/rnd_room_view.gd")
+
+
+func _town_names() -> Array[String]:
+	var out: Array[String] = []
+	var src := FileAccess.get_file_as_string("res://scripts/rnd_room_view.gd")
+	var re := RegEx.create_from_string("(?:_town|Town\\.piece)\\(\"([a-z0-9_]+)\"")
+	for m in re.search_all(src):
+		out.append(m.get_string(1))
+	out.append_array(["floor1", "wall1", "wall2", "pillar0"])      # picked by a condition, not a literal
+	for d in [RoomView.FIST, RoomView.WEAPON, RoomView.LEFT, Town.HOLDS, Town.BACK]:
+		for k in d:
+			if str(d[k]) != "":
+				out.append(str(d[k]))
+	return out
+
+
+func test_town_every_piece_has_its_mesh_and_paint() -> void:
+	_town_pieces(false, 8000)
+
+
+func test_town_the_light_set_is_whole_and_light() -> void:
+	_town_pieces(true, 2600)
+
+
+func _town_pieces(light: bool, limit: int) -> void:
+	Town.light = light
+	var names := _town_names()
+	check(names.size() > 35, "the room asks for the whole kit (%d names)" % names.size())
+	for p in names:
+		if not Town.has(p):
+			check(false, "no mesh for " + p)
+			continue
+		var tris := 0
+		var m: Mesh = load(Town.file(p, "res"))
+		for i in m.get_surface_count():
+			tris += m.surface_get_array_index_len(i) / 3
+		check(tris > 0 and tris <= limit, "%s is %d triangles (limit %d)" % [p, tris, limit])
+		for k in ["col", "orm", "nrm"]:
+			check(ResourceLoader.exists(Town.file("%s_%s" % [p, k], "webp")), "no %s paint for %s" % [k, p])
+	Town.light = false
+
+
+func test_town_bodies_can_play_every_move_the_room_asks_for() -> void:
+	_town_bodies(false, 50000)
+	_town_bodies(true, 16000)
+	Town.light = false
+
+
+func _town_bodies(light: bool, limit: int) -> void:
+	Town.light = light
+	for cls in RoomView.BODY:
+		var name: String = RoomView.BODY[cls]
+		check(Town.has_body(name), "no body for " + name)
+		if not Town.has_body(name):
+			continue
+		var b := Town.body(name)
+		var ap: AnimationPlayer = b.find_child("AnimationPlayer", true, false)
+		for what in ["idle", "walk", "hit", "hurt", "die", "dead"]:
+			var clip := str(RoomView.CLIPS[cls].get(what, ""))
+			check(ap.has_animation(clip), "%s has no clip %s for %s" % [name, clip, what])
+		check(ap.get_animation(str(RoomView.CLIPS[cls].idle)).loop_mode == Animation.LOOP_LINEAR, name + "'s idle loops")
+		var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+		check(sk != null and sk.find_bone("hand_r") >= 0, name + " has the house skeleton")
+		var tris: int = (b.find_child("Mesh", true, false) as MeshInstance3D).mesh.surface_get_array_index_len(0) / 3
+		check(tris <= limit, "%s is %d triangles (limit %d)" % [name, tris, limit])
+		b.free()
+
+
+## Where a clip puts every bone at time t, in the body's own space (no scene tree needed).
+func _town_posed(b: Node3D, clip: String, t: float) -> Dictionary:
+	var a: Animation = (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).get_animation(clip)
+	var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+	var g: Array[Transform3D] = []
+	var out := {}
+	for i in sk.get_bone_count():
+		var l := sk.get_bone_rest(i)
+		var path := NodePath("Skeleton3D:" + sk.get_bone_name(i))
+		var r := a.find_track(path, Animation.TYPE_ROTATION_3D)
+		var o := a.find_track(path, Animation.TYPE_POSITION_3D)
+		l = Transform3D(Basis(a.rotation_track_interpolate(r, t)) if r >= 0 else l.basis, a.position_track_interpolate(o, t) if o >= 0 else l.origin)
+		g.append(l if sk.get_bone_parent(i) < 0 else g[sk.get_bone_parent(i)] * l)
+		out[sk.get_bone_name(i)] = g[i]
+	return out
+
+
+## How wide a piece is across, at one height (cuts the triangles, so a missing row of points can't hide a gap).
+func _town_width(v: PackedVector3Array, y: float) -> float:
+	var lo := 9.0
+	var hi := -9.0
+	for t in range(0, v.size(), 3):
+		for e in 3:
+			var p := v[t + e]
+			var q := v[t + (e + 1) % 3]
+			if (p.y - y) * (q.y - y) < 0.0:
+				var x := lerpf(p.x, q.x, (y - p.y) / (q.y - p.y)) + y * 0.10      # the kit's handles lean this much
+				lo = minf(lo, x)
+				hi = maxf(hi, x)
+	return maxf(0.0, hi - lo)
+
+
+func _town_faces(piece_name: String) -> PackedVector3Array:
+	return (load(Town.file(piece_name, "res")) as Mesh).get_faces()
+
+
+## Do two surfaces cut into each other (an edge of one goes through the other)? `near` keeps to the part of a hand that grips.
+## Worked out in millimetres: the engine calls a hit on a triangle this small "zero" in metres.
+func _town_cut(a: PackedVector3Array, b: PackedVector3Array, near := 9.0) -> bool:
+	var mm := Transform3D(Basis.from_scale(Vector3.ONE * 1000.0), Vector3.ZERO)
+	a = mm * a
+	b = mm * b
+	for pair in [[a, b], [b, a]]:
+		var skin := TriangleMesh.new()
+		skin.create_from_faces(pair[1])
+		var v: PackedVector3Array = pair[0]
+		for t in range(0, v.size(), 3):
+			for e in 3:
+				var hit := skin.intersect_segment(v[t + e], v[t + (e + 1) % 3])
+				if not hit.is_empty() and absf((hit.position as Vector3).y) < near * 1000.0:
+					return true
+	return false
+
+
+## A piece's loose parts as faces, by part.
+func _town_loose(v: PackedVector3Array) -> Array[PackedVector3Array]:
+	var parts := _town_parts(v)
+	var by := {}
+	for t in parts.of.size():
+		if not by.has(parts.of[t]):
+			by[parts.of[t]] = PackedVector3Array()
+		by[parts.of[t]].append_array([v[t * 3], v[t * 3 + 1], v[t * 3 + 2]])
+	var out: Array[PackedVector3Array] = []
+	out.assign(by.values())
+	return out
+
+
+func _town_box(v: PackedVector3Array) -> AABB:
+	var b := AABB(v[0], Vector3.ZERO)
+	for p in v:
+		b = b.expand(p)
+	return b
+
+
+## Which loose part is the handle (the thickest that crosses the middle of the grip) and which the blade (it reaches highest).
+func _town_handle(loose: Array[PackedVector3Array]) -> int:
+	var best := -1
+	for i in loose.size():
+		var b := _town_box(loose[i])
+		if b.position.y < -0.02 and b.end.y > 0.0 and b.position.x < -0.005 and b.end.x > 0.005 and (best < 0 or b.size.z > _town_box(loose[best]).size.z):
+			best = i
+	return best
+
+
+func _town_blade(loose: Array[PackedVector3Array]) -> int:
+	var best := 0
+	for i in loose.size():
+		if _town_box(loose[i]).end.y > _town_box(loose[best]).end.y:
+			best = i
+	return best
+
+
+## A blade sits in its guard: as good as full width where it leaves it, and really joined to the handle, part cutting into part, in
+## all three directions (Codex on 930bfc9 and 150685e: a width alone can't see a blade standing in front of its guard).
+func _town_blade_fault(v: PackedVector3Array, up: float) -> String:
+	var base := _town_width(v, 0.075)
+	var mid := _town_width(v, up)
+	if base <= mid * 0.7:
+		return "%.3f wide at the guard, %.3f further up" % [base, mid]
+	var loose := _town_loose(v)
+	var joined := {_town_handle(loose): true}
+	var grew := true
+	while grew:
+		grew = false
+		for i in loose.size():
+			if joined.has(i):
+				continue
+			for j in joined.keys():
+				if _town_box(loose[i]).grow(0.001).intersects(_town_box(loose[j])) and _town_cut(loose[i], loose[j]):
+					joined[i] = true
+					grew = true
+					break
+	return "" if joined.has(_town_blade(loose)) else "the blade isn't joined to the handle"
+
+
+func _town_shift(v: PackedVector3Array, part: int, by: Vector3) -> PackedVector3Array:
+	var out: PackedVector3Array = []
+	var loose := _town_loose(v)
+	for i in loose.size():
+		for p in loose[i]:
+			out.append(p + (by if i == part else Vector3.ZERO))
+	return out
+
+
+## Duff, Dec 22 2026, on his phone: blades that came to a point at the handle.
+func test_town_blades_are_wide_where_they_meet_the_guard() -> void:
+	for light in [false, true]:
+		Town.light = light
+		for w in [["prop_sword", 0.45], ["prop_rapier", 0.45], ["prop_knife", 0.20], ["prop_blade", 0.18]]:
+			var v := _town_faces(w[0])
+			check(_town_blade_fault(v, w[1]) == "", "%s: %s (light %s)" % [w[0], _town_blade_fault(v, w[1]), light])
+			# The check must say no: the same piece with its blade moved off the guard (up, sideways, toward you), or with a point for a base.
+			var blade := _town_blade(_town_loose(v))
+			for by in [Vector3(0, 0.06, 0), Vector3(0.15, 0, 0), Vector3(0, 0, 0.06), Vector3(0, 0, -0.06)]:
+				check(_town_blade_fault(_town_shift(v, blade, by), w[1]) != "", "%s with its blade %s off the guard is caught (light %s)" % [w[0], by, light])
+			var thin := v.duplicate()
+			for i in v.size():
+				if v[i].y > 0.03 and v[i].y < 0.12:
+					thin[i].x = -v[i].y * 0.10 + (v[i].x + v[i].y * 0.10) * 0.1
+			check(_town_blade_fault(thin, w[1]) != "", "%s with a point for a base is caught (light %s)" % [w[0], light])
+	Town.light = false
+
+
+## What's wrong with the dirt under a built room's floor, "" when it is there, wide enough, and under every dip.
+func _town_dirt_fault(rv: Node3D, low: float) -> String:
+	var earth := rv.get_node_or_null("Earth") as MeshInstance3D
+	if earth == null or earth.mesh == null or not earth.visible:
+		return "no dirt under the floor"
+	if earth.position.y >= low:
+		return "the floor dips to %.3f, the dirt is at %.3f" % [low, earth.position.y]
+	if earth.position.y < low - 0.12:
+		return "the dirt is at %.3f, a hole under %.3f" % [earth.position.y, low]
+	var under := earth.transform * earth.mesh.get_aabb()
+	for y in Rules.room_size().y:
+		for x in Rules.room_size().x:
+			var c := Rules.cell_center(x, y)
+			if Rules.tile(x, y) != "#" and not Rect2(under.position.x, under.position.z, under.size.x, under.size.z).encloses(Rect2(c.x, c.z, 0, 0).grow(Rules.CELL * 0.5 - 0.01)):
+				return "no dirt under tile %d,%d" % [x, y]
+	return ""
+
+
+## Same note: flat brown patches on the floor were the dirt under the flagstones, poking up through the dips.
+func test_town_the_dirt_stays_under_the_flagstones() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:
+		st.values["low_graphics"] = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		check(Town.light == light, "the room took the set it was told to")
+		var low := 9.0
+		for f in ["floor0", "floor1"]:
+			for v in _town_faces(f):
+				low = minf(low, v.y * Town.SCALE)
+		check(_town_dirt_fault(rv, low) == "", "%s (light %s)" % [_town_dirt_fault(rv, low), light])
+		var earth := rv.get_node("Earth") as MeshInstance3D          # and it must say no: too high, too far down, too small, gone
+		var at := earth.position
+		for y in [low + 0.005, low - 0.5]:
+			earth.position.y = y
+			check(_town_dirt_fault(rv, low) != "", "dirt at %.3f is caught" % y)
+		earth.position = at
+		var ground := earth.mesh
+		earth.mesh = PlaneMesh.new()
+		check(_town_dirt_fault(rv, low) != "", "a scrap of dirt in the middle is caught")
+		earth.mesh = ground
+		earth.free()
+		check(_town_dirt_fault(rv, low) != "", "no dirt is caught")
+		rv.free()
+	st.values["low_graphics"] = was
+	Town.light = false
+
+
+## A mesh's loose parts: the box round each, and which part every triangle belongs to.
+func _town_parts(v: PackedVector3Array) -> Dictionary:
+	var ids := {}
+	var up: Array[int] = []
+	var at: Array[int] = []
+	var top := func(i: int) -> int:
+		while up[i] != i:
+			i = up[i]
+		return i
+	for p in v:
+		var k := Vector3i((p * 5000.0).round())
+		if not ids.has(k):
+			ids[k] = up.size()
+			up.append(up.size())
+		at.append(ids[k])
+	for t in range(0, at.size(), 3):
+		up[top.call(at[t + 1])] = top.call(at[t])
+		up[top.call(at[t + 2])] = top.call(at[t])
+	var boxes := {}
+	var of: Array[int] = []
+	for t in range(0, v.size(), 3):
+		var r: int = top.call(at[t])
+		of.append(r)
+		for e in 3:
+			boxes[r] = (boxes[r] as AABB).expand(v[t + e]) if boxes.has(r) else AABB(v[t + e], Vector3.ZERO)
+	return {"boxes": boxes, "of": of}
+
+
+## What's wrong with the bottle alcove: eleven bottles as wide as bottles, and stone behind every one of them.
+func _town_alcove_fault(v: PackedVector3Array) -> String:
+	var parts := _town_parts(v)
+	var bottles: Array = []
+	var stone := -1
+	for r in parts.boxes:
+		var s: Vector3 = (parts.boxes[r] as AABB).size
+		if s.y > 0.2 and s.y < 0.4 and minf(s.x, s.z) > 0.05 and maxf(s.x, s.z) < 0.15:
+			bottles.append(r)
+		if stone < 0 or s.x * s.y > (parts.boxes[stone] as AABB).size.x * (parts.boxes[stone] as AABB).size.y:
+			stone = r
+	if bottles.size() != 11:
+		return "%d bottles, not 11" % bottles.size()
+	var wall: PackedVector3Array = []
+	for t in parts.of.size():
+		if parts.of[t] == stone:
+			wall.append_array([v[t * 3], v[t * 3 + 1], v[t * 3 + 2]])
+	var solid := TriangleMesh.new()
+	solid.create_from_faces(wall)
+	var deep := 0
+	for i in 29:
+		for j in 45:                                                  # a hand past the alcove on every side, up over the top of its arch
+			var x := lerpf(-0.60, 0.80, i / 28.0)
+			var y := lerpf(0.85, 2.65, j / 44.0)
+			var hit := solid.intersect_segment(Vector3(x, y, 2.0), Vector3(x, y, -2.0))
+			if hit.is_empty():
+				return "a hole in the alcove at %.2f, %.2f" % [x, y]
+			if y > 2.1 and (hit.position as Vector3).z < -0.2:
+				deep += 1
+	return "" if deep > 40 else "the arch over the bottles is filled in"
+
+
+## Duff's phone, Dec 22 2026: in the light set the alcove had no back and its bottles were splinters.
+func test_town_the_built_room_has_its_alcoves() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:
+		st.values["low_graphics"] = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		var want := "res://assets/models/%s/rnddnd_town_wall2_v1.res" % ("town_lo" if light else "town")
+		var walls := rv.find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.mesh != null and m.mesh.resource_path.contains("_wall2_"))
+		check(walls.size() == RoomView.NICHES.size(), "%d alcoves stand in the room, want %d (light %s)" % [walls.size(), RoomView.NICHES.size(), light])
+		for key: Vector3i in RoomView.NICHES:
+			var tile := Rules.cell_center(key.x, key.y)
+			var out := Rules.DIRS[key.z]
+			var at := tile + Vector3(out.x, 0, out.y) * (Rules.CELL * 0.5)
+			var here := walls.filter(func(m): return Vector2(m.global_position.x - at.x, m.global_position.z - at.z).length() < 0.05)
+			if here.size() != 1:
+				check(false, "%d alcoves at %s (light %s)" % [here.size(), key, light])
+				continue
+			var m: MeshInstance3D = here[0]
+			check(m.mesh.resource_path == want and m.is_visible_in_tree() and (m.material_override != null or m.get_active_material(0) != null), "the right wall, painted, at %s: %s" % [key, m.mesh.resource_path])
+			check((tile - m.global_position).normalized().dot(m.global_basis.z.normalized()) > 0.99 and absf(m.global_basis.get_scale().y - Town.SCALE) < 0.01, "it faces the room, full size, at %s" % key)
+			check(_town_alcove_fault(m.mesh.get_faces()) == "", "%s at %s (light %s)" % [_town_alcove_fault(m.mesh.get_faces()), key, light])
+		rv.free()
+	st.values["low_graphics"] = was
+	Town.light = false
+
+
+func test_town_the_alcove_has_a_back_and_eleven_bottles() -> void:
+	for light in [false, true]:
+		Town.light = light
+		var v := _town_faces("wall2")
+		check(_town_alcove_fault(v) == "", "%s (light %s)" % [_town_alcove_fault(v), light])
+		var open_back: PackedVector3Array = []                       # and it must say no: the back gone, a bottle squashed flat, a bottle gone
+		for t in range(0, v.size(), 3):
+			if maxf(v[t].z, maxf(v[t + 1].z, v[t + 2].z)) > -0.20:
+				open_back.append_array([v[t], v[t + 1], v[t + 2]])
+		check(_town_alcove_fault(open_back).contains("hole"), "an alcove with no back is caught: %s (light %s)" % [_town_alcove_fault(open_back), light])
+		var open_arch: PackedVector3Array = []                       # only the top of the arch open
+		var filled := v.duplicate()
+		for t in range(0, v.size(), 3):
+			if maxf(v[t].z, maxf(v[t + 1].z, v[t + 2].z)) > -0.20 or minf(v[t].y, minf(v[t + 1].y, v[t + 2].y)) < 2.05:
+				open_arch.append_array([v[t], v[t + 1], v[t + 2]])
+			for e in 3:
+				if v[t + e].y > 2.05:
+					filled[t + e].z = maxf(v[t + e].z, -0.05)
+		check(_town_alcove_fault(open_arch).contains("hole"), "an open arch is caught: %s (light %s)" % [_town_alcove_fault(open_arch), light])
+		check(_town_alcove_fault(filled).contains("filled"), "a filled arch is caught: %s (light %s)" % [_town_alcove_fault(filled), light])
+		var parts := _town_parts(v)
+		var one := -1
+		for r in parts.boxes:
+			var b: AABB = parts.boxes[r]
+			if one < 0 and b.size.y > 0.2 and b.size.y < 0.4 and b.size.x < 0.15:
+				one = r
+		var flat := v.duplicate()
+		var gone: PackedVector3Array = []
+		for t in parts.of.size():
+			for e in 3:
+				if parts.of[t] == one:
+					flat[t * 3 + e].x = (parts.boxes[one] as AABB).get_center().x + (v[t * 3 + e].x - (parts.boxes[one] as AABB).get_center().x) * 0.2
+				else:
+					gone.append(v[t * 3 + e])
+		check(_town_alcove_fault(flat).contains("10 bottles") and _town_alcove_fault(gone).contains("10 bottles"), "a splinter for a bottle, or none, is caught (light %s)" % light)
+	Town.light = false
+
+
+func _no_frames() -> Array[float]:
+	return []
+
+
+## His phone holds 120 frames a second and was still being shown the simple art: one slow frame at start-up decided it.
+func test_quality_one_hitch_does_not_make_a_fast_phone_slow() -> void:
+	var Q = preload("res://scripts/quality.gd")
+	var ms: Array[float] = [8.3, 8.4, 160.0, 8.3, 8.2, 8.3, 40.0, 8.4]
+	check(is_equal_approx(Q.middle(ms), 8.4) or Q.middle(ms) < 8.5, "the middle frame, not the mean (%.1f)" % Q.middle(ms))
+	check(Q.judge(Q.middle(ms), 120.0, 8) == 2, "a 120 Hz phone at 120 is HIGH")
+	check(Q.judge(11.1, 90.0, 8) == 2, "a 90 Hz phone at 90 is HIGH")
+	check(Q.judge(11.3, 90.0, 8) == 2 and Q.judge(11.6, 90.0, 8) == 1, "a 90 Hz screen's beat is 11.1 ms: 2 percent over still keeps it, 11.6 doesn't")
+	check(Q.judge(12.7, 90.0, 8) == 1, "a 90 Hz phone that misses its beat is not")
+	check(Q.judge(16.7, 60.0, 8) == 1, "a 60 Hz phone at 60 is MEDIUM: the screen hides how much is left")
+	check(Q.judge(30.0, 60.0, 8) == 0 and Q.judge(8.3, 120.0, 4) == 1, "a slow phone is LOW, four cores stop at MEDIUM")
+	var st: Node = preload("res://scripts/settings.gd").new()
+	check(Q.untested(st), "a new phone takes the test")
+	st.values["tier"] = 0
+	check(Q.untested(st), "a phone the old test put on LOW takes it once more")
+	st.values["tier_test"] = Q.TEST
+	check(not Q.untested(st), "LOW after the new test stays LOW")
+	st.values["tier"] = 1
+	st.values["tier_test"] = 0
+	check(not Q.untested(st), "MEDIUM and HIGH are left alone")
+	st.values["tier"] = 0
+	st.values["tier_by_hand"] = true
+	check(not Q.untested(st), "LOW picked by the player is never tested away")
+	st.free()
+	# Start-up ate the whole budget: nothing to judge, so LOW for now, and only so many launches try again.
+	st = preload("res://scripts/settings.gd").new()
+	var one: Array[float] = [30.0]
+	for none: Array[float] in [_no_frames(), one]:
+		st.values["tier"] = -1
+		st.values["tier_test"] = 0
+		st.values["tier_tries"] = 0
+		for i in Q.TRIES:
+			check(Q.untested(st), "launch %d still tries" % (i + 1))
+			st.values["tier"] = Q.settle(st, none, 120.0, 8)
+			check(int(st.values["tier"]) == 0, "LOW while nothing is known")
+		check(not Q.untested(st), "after %d launches LOW is final" % Q.TRIES)
+	st.values["tier"] = 0
+	st.values["tier_test"] = 0
+	st.values["tier_tries"] = 1
+	check(Q.settle(st, ms, 120.0, 8) == 2 and int(st.values["tier_test"]) == Q.TEST, "a later launch with frames to judge lifts it, once")
+	st.values["tier"] = 2
+	check(Q.settle(st, _no_frames(), 60.0, 8) == 2, "and a test that can't judge never lowers a phone")
+	st.free()
+
+
+## The pick screen (Duff's pick: five heroes): each stands their own way, on the floor, holding what they carry.
+func test_town_every_hero_stands_their_own_way() -> void:
+	for light in [false, true]:
+		Town.light = light
+		var stands := {}
+		for h in Rules.HEROES:
+			var b := Town.body(h.cls)
+			if not (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).has_animation("Pose"):
+				check(false, "%s has no pose (light %s)" % [h.cls, light])
+				b.free()
+				continue
+			var now := _town_posed(b, "Pose", 0.0)
+			var later := _town_posed(b, "Pose", 1.8)
+			for f in ["foot_r", "foot_l"]:
+				check(absf(now[f].origin.y - 0.082) < 0.015, "%s's %s is on the floor (%.3f)" % [h.cls, f, now[f].origin.y])
+				check(now[f].origin.distance_to(later[f].origin) < 0.004, "%s's %s stays put" % [h.cls, f])
+			check(now.Head.origin.distance_to(later.Head.origin) > 0.0005, "%s breathes" % h.cls)
+			var prop := Town.pose_prop(h.cls)
+			if not prop.is_empty():
+				check(Town.has(str(prop[0])), "%s's %s exists" % [h.cls, prop[0]])
+				var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+				for s in ["r", "l"]:
+					if h.cls == "mage" and s == "l":
+						continue                                     # her other hand is open
+					# Through the whole breath, and on the piece itself: its axis goes on for ever, the wood doesn't.
+					var box := (load(Town.file(str(prop[0]), "res")) as Mesh).get_aabb()
+					var long: float = (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).get_animation("Pose").length
+					var held: Grip.Held = null if h.cls == "bard" else (Grip.pommel(prop[0]) if h.cls == "knight" and s == "l" else Grip.shaft(prop[0]))
+					for k in 9:
+						var hand: Transform3D = _town_posed(b, "Pose", long * k / 8.0)["hand_" + s]
+						var palm := hand * (sk.get_bone_global_rest(sk.find_bone("hand_" + s)).basis.inverse() * Vector3(-0.078 if s == "r" else 0.078, -0.030, 0))
+						var off := 9.0
+						for q in [palm, hand.origin]:                # held in the palm, or hung over at the wrist
+							var at: Vector3 = (prop[1] as Transform3D).affine_inverse() * q
+							at.y -= clampf(at.y, box.position.y, box.end.y)      # 0 along the piece, else how far past its end
+							off = minf(off, at.length())
+						if held != null:                               # a shaft or a knob: from its own middle, and the palm alone
+							var there: Vector3 = (prop[1] as Transform3D).affine_inverse() * palm
+							off = there.distance_to(held.middle(there * Grip.MM) / Grip.MM) * (prop[1] as Transform3D).basis.get_scale().x
+						check(off < (0.075 if h.cls == "bard" else 0.025), "%s's %s hand is on the %s at %.1f s (%.3f off)" % [h.cls, s, prop[0], long * k / 8.0, off])
+			stands[h.cls] = [now.hand_r.origin, now.hand_l.origin, now.Head.origin, now.pelvis.origin, now.foot_r.origin, now.foot_l.origin]
+			b.free()
+		var names := stands.keys()
+		for i in names.size():
+			for j in range(i + 1, names.size()):
+				var far := 0.0
+				for k in 6:
+					far += (stands[names[i]][k] as Vector3).distance_to(stands[names[j]][k])
+				check(far > 0.45, "%s and %s stand differently (%.2f)" % [names[i], names[j], far])
+	Town.light = false
+
+
+func test_town_pose_puts_the_carried_thing_where_the_pose_wants_it() -> void:
+	for h in Rules.HEROES:
+		var b := Town.pose(h.cls)
+		var own := not Town.pose_prop(h.cls).is_empty()
+		check((b.find_child("PoseProp", true, false) != null) == own, "%s's own prop" % h.cls)
+		var shown := 0
+		for at in ["At_hand_r", "At_spine_03"]:
+			for c in b.find_child(at, true, false).get_children():
+				shown += 1 if c.visible else 0
+		check(shown == (0 if own else 1), "%s doesn't carry it twice (%d)" % [h.cls, shown])
+		b.free()
+
+
+## The lobby's hero buttons show who you are picking.
+func test_town_every_hero_has_a_picture_for_the_pick_screen() -> void:
+	var seen := {}
+	for h in Rules.HEROES:
+		var f: String = Town.portrait(h.cls)
+		check(ResourceLoader.exists(f), "no picture of the " + str(h.cls))
+		if ResourceLoader.exists(f):
+			var t: Texture2D = load(f)
+			check(t.get_size() == Vector2(264, 300), "%s's picture is %s" % [h.cls, t.get_size()])
+			check(not seen.has(t.get_image().get_data().hex_encode().md5_text()), "%s has their own picture" % h.cls)
+			seen[t.get_image().get_data().hex_encode().md5_text()] = true
+
+
+## Codex on b635acf: the things in your hands stayed on the room's render layer, so they missed their own soft light
+## and the lamp beside them whited them out. Looks at the real meshes, every hero, every item, both sets.
+func test_town_what_you_hold_draws_on_the_hands_layer() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:
+		st.values["low_graphics"] = light                        # the room picks its set from Settings as it is built
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		check(Town.light == light, "LOW graphics picks the light set, everything else the full one (%s)" % light)
+		rv.mode = "fp"
+		rv.watch = "me"
+		for cls in RoomView.WEAPON:
+			for item in RoomView.LEFT:
+				rv.view = {"actors": {"me": {"kind": "pc", "cls": cls, "x": 2, "y": 5, "f": 2, "alive": true, "hand": item}}}
+				rv._build_hands(cls, item)
+				var held := 0
+				var blooms := 0
+				for n in rv._vm.find_children("*", "MeshInstance3D", true, false):
+					var mi := n as MeshInstance3D
+					var bloom := Town.is_glow(mi)
+					held += 0 if bloom else 1
+					blooms += 1 if bloom else 0
+					if not bloom:
+						check(mi.mesh.resource_path.begins_with("res://assets/models/town_lo/" if light else "res://assets/models/town/"), "%s comes from the right set (light %s)" % [mi.mesh.resource_path, light])
+					check(mi.layers == (1 if bloom else RoomView.HANDS_LAYER), "%s with %s: %s draws on layer %d (light %s)" % [cls, item, "the lamp's bloom" if bloom else mi.mesh.resource_path.get_file(), mi.layers, light])
+				check(held >= 2, "%s holds something in both hands (%s)" % [cls, item])
+				check(blooms == (1 if item == "torch" else 0), "only the lamp has a bloom (%s)" % item)
+				var fills: Array = rv._vm.find_children("*", "OmniLight3D", true, false)
+				check(fills.size() == 1 and (fills[0] as OmniLight3D).light_cull_mask == RoomView.HANDS_LAYER, "one soft light, for the hands only")
+		check(rv._hand_light.light_cull_mask == 1, "your own lamp lights the room, and not the hand beside it (mask %d)" % rv._hand_light.light_cull_mask)
+		rv.free()
+	st.values["low_graphics"] = was
+	Town.light = false
+
+
+func test_town_no_kaykit_left_in_the_room() -> void:
+	var src := FileAccess.get_file_as_string("res://scripts/rnd_room_view.gd")
+	check(not src.contains("kaykit/") and not src.contains("\"dungeon_") and not src.contains("monster_skeleton"), "the room, its heroes and its monsters are all ours")
+	for h in Rules.HEROES:
+		check(RoomView.BODY.has(h.cls) and RoomView.WEAPON.has(h.cls), "%s has a body and a weapon" % h.cls)
+
+
+
+## Vig, Dec 22 2026: "awkward weapon grips", then on de8b10f: fingers 10 to 17 mm inside the axe and the sword, and a left hand that
+## hung beside the pommel. So the hand's own skin is measured, bent as the game bends it, against the piece's own surface.
+const Grip = preload("res://tools/town/grip.gd")
+const SINKS := 3.0                                     # mm a finger may press in
+const NEAR := 2.5                                      # mm it may stay off
+
+
+## What's wrong with a hand on a piece. A shaft wants the palm and all five round it; a knob wants the palm on top, the thumb and the
+## two middle fingers against it. at: the piece in the body's space; g: the bones.
+func _town_hold_fault(b: Node3D, skin: Array, held: Grip.Held, at: Transform3D, g: Array[Transform3D]) -> String:
+	var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+	var now := Grip.bent(skin, sk, g, at.affine_inverse())
+	var mm := at.basis.get_scale().x                                  # a piece drawn bigger: its millimetres are bigger too
+	var r := Grip.read(skin, now, held)
+	var knob := held.knob != Vector3.INF
+	for f: String in Grip.FINGERS + ["hand"]:
+		if r[f] * mm < -SINKS:
+			return "%s is %.1f mm inside it" % [f, -r[f] * mm]
+		if r[f] * mm > NEAR and not (knob and f in ["index", "pinky"]):
+			return "%s is %.1f mm off it" % [f, r[f] * mm]
+	var folded := Grip.thumb_in_palm(b, "r" if str(skin[0][3]).ends_with("_r") else "l", g)
+	if folded > 0:
+		return "the thumb is folded into the palm (%d points)" % folded
+	if r.round < (90 if knob else 150):
+		return "the hand is only %d degrees round it" % r.round
+	return ""
+
+
+func test_town_every_hand_closes_on_what_it_holds() -> void:
+	for light in [false, true]:
+		Town.light = light
+		var shafts := {}
+		for cls in RoomView.BODY:
+			var name: String = RoomView.BODY[cls]
+			var piece := str(Town.HOLDS.get(name, ""))
+			if piece == "":
+				continue
+			var b := Town.body(name)
+			var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+			var right := Grip.skin_of(b, "r")
+			var held := Grip.shaft(piece)
+			shafts[piece] = held
+			var on: Transform3D = (b.find_child("At_hand_r", true, false).get_child(0) as MeshInstance3D).transform
+			var ap: AnimationPlayer = b.find_child("AnimationPlayer", true, false)
+			for what in ["idle", "walk", "hit", "hurt"]:                # in play, every move
+				var clip := str(RoomView.CLIPS[cls][what])
+				for k in 2:
+					var g := Grip.bones(b, clip, ap.get_animation(clip).length * (0.1 + 0.4 * k))
+					var bad := _town_hold_fault(b, right, held, g[sk.find_bone("hand_r")] * on, g)
+					check(bad == "", "%s, %s, %s: %s (light %s)" % [name, piece, what, bad, light])
+			var g0 := Grip.bones(b, str(RoomView.CLIPS[cls].idle), 0.0)
+			var hand: Transform3D = g0[sk.find_bone("hand_r")]
+			var rest := sk.get_bone_global_rest(sk.find_bone("hand_r"))
+			var old := rest.affine_inverse() * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), rest.origin + Vector3(-0.066, -0.021, 0.0))
+			if name != "footman":                                      # his palm is bare bone: the old offset only grazed it
+				check(_town_hold_fault(b, right, held, hand * old, g0) != "", "%s: the old offset, piece in the palm, is caught (light %s)" % [name, light])
+			var through: Array[Transform3D] = g0.duplicate()           # the thumb swung across, through its own palm
+			var root := sk.find_bone("thumb_01_r")
+			var across := rest.basis.inverse() * Basis(Vector3.UP, deg_to_rad(-60.0)) * rest.basis
+			for q in 3:
+				var i := sk.find_bone("thumb_0%d_r" % (q + 1))
+				through[i] = (hand * Transform3D(across, Vector3.ZERO) * sk.get_bone_rest(root)) if q == 0 else through[sk.find_bone("thumb_0%d_r" % q)] * sk.get_bone_rest(i)
+			check(Grip.thumb_in_palm(b, "r", through) > 0, "%s: a thumb through the palm is caught (light %s)" % [name, light])
+			for by in [Vector3(0, 0.010, 0), Vector3(0, -0.010, 0), Vector3(0.012, 0, 0), Vector3(-0.012, 0, 0)]:
+				var moved := rest.affine_inverse() * Transform3D(Basis(), by) * rest * on
+				check(_town_hold_fault(b, right, held, hand * moved, g0) != "", "%s with the piece moved %s in the hand is caught (light %s)" % [name, by, light])
+			b.free()
+		for h in Rules.HEROES:                                         # and on the pick screen, through a whole breath
+			var prop := Town.pose_prop(h.cls)
+			if h.cls == "bard":
+				continue                                             # a lute isn't gripped
+			var b := Town.pose(h.cls)
+			var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+			var long: float = (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).get_animation("Pose").length
+			for side in {"knight": ["r", "l"], "barbarian": ["r", "l"]}.get(h.cls, ["r"]):
+				var skin := Grip.skin_of(b, side)
+				var held: Grip.Held = Grip.pommel(prop[0]) if h.cls == "knight" and side == "l" else shafts[str(Town.HOLDS[h.cls])]
+				for k in 5:
+					var g := Grip.bones(b, "Pose", long * k / 5.0)
+					var at: Transform3D = prop[1] if not prop.is_empty() else g[sk.find_bone("hand_r")] * (b.find_child("At_hand_r", true, false).get_child(0) as MeshInstance3D).transform
+					var bad := _town_hold_fault(b, skin, held, at, g)
+					check(bad == "", "%s's %s hand at %.1f s of the pose: %s (light %s)" % [h.cls, side, long * k / 5.0, bad, light])
+					if k == 2 and not prop.is_empty():                 # it must say no: the piece a finger's width off, either way
+						for by in [Vector3(0, 0.012, 0), Vector3(0, -0.012, 0)] if held.knob != Vector3.INF else [Vector3(0, 0, 0.012), Vector3(0, 0, -0.012)]:
+							check(_town_hold_fault(b, skin, held, at.translated(by), g) != "", "%s's %s hand with the piece %s away is caught (light %s)" % [h.cls, side, by, light])
+						var flat: Array[Transform3D] = g.duplicate()       # and an open hand, laid along it
+						for f in Grip.FINGERS:
+							var up := sk.find_bone("hand_" + side)
+							for q in 3:
+								var i := sk.find_bone("%s_0%d_%s" % [f, q + 1, side])
+								flat[i] = flat[up] * sk.get_bone_rest(i)
+								up = i
+						check(_town_hold_fault(b, skin, held, at, flat) != "", "%s's %s hand left open is caught (light %s)" % [h.cls, side, light])
+			b.free()
+	Town.light = false
+
+
+## Codex on 12d1e0d: a taken hero's name was 3.4:1, high contrast didn't show which hero was yours, and big text ran out of
+## the button. Every text size, both contrasts, three phone widths, with the longest name the table allows.
+func test_hero_tiles_say_who_has_whom() -> void:
+	var HeroTile = preload("res://scripts/hero_tile.gd")
+	var st: Node = root.get_node("Settings")
+	var was: Dictionary = st.values.duplicate()
+	var long := "Bartholomew-Jo"
+	check(long.length() == 14, "14 letters is what the table keeps")
+	for hc in [false, true]:
+		for ts in st.TEXT_SCALES.size():
+			for w in [104.0, 146.0, 200.0]:
+				st.values["high_contrast"] = hc
+				st.values["text_size"] = ts
+				var row := HFlowContainer.new()
+				row.theme = UI.theme()
+				row.size = Vector2(w * 5.0 + 60.0, 900.0)
+				root.add_child(row)
+				for h in Rules.HEROES:
+					var b: Button = HeroTile.make(h, {"mage": long, "rogue": "WWWWWWWWWWWWWW", "knight": "YOU", "barbarian": "FREE"}.get(h.cls, "") if hc or ts != 1 else {"mage": long, "rogue": "WWWWWWWWWWWWWW"}.get(h.cls, ""), h.cls == "bard", func(): pass)
+					b.custom_minimum_size.x = w
+					HeroTile.fit(b, w)
+					row.add_child(b)
+				await process_frame
+				await process_frame
+				for b: Button in row.get_children():
+					for f in HeroTile.faults(b):
+						check(false, "%s (text size %d, high contrast %s, %d wide)" % [f, ts, hc, w])
+					if str(b.get_meta("holder")) == long and w >= 146.0:
+						check((b.get_node("Col/Holder") as Label).get_line_count() == 1, "a 14-letter name isn't split on a phone's tile (text size %d, %d wide)" % [ts, w])
+				check(row.get_child_count() == 5 and row.get_children().filter(func(b): return b.get_node("Col/Who").text == "YOU").size() == 1, "five heroes, one of them yours")
+				if row.get_node("Hero_knight").disabled:              # two players who named themselves YOU and FREE
+					check(row.get_node("Hero_knight/Col/Who").text == "TAKEN" and row.get_node("Hero_knight/Col/Holder").text == "YOU"
+						and row.get_node("Hero_barbarian/Col/Who").text == "TAKEN" and row.get_node("Hero_barbarian/Col/Holder").text == "FREE", "a player's name never passes for the tile's own word")
+				row.free()
+	# Codex on 3ebf0a9: the check itself must say no. A guest called FREE (or YOU) whose tile was drawn as a free tile (or as yours).
+	var h: Dictionary = Rules.HEROES[0]
+	var none := func(): pass
+	var cases := [["a guest called FREE, drawn right", HeroTile.make(h, "FREE", false, none), true, false, "FREE", true],
+		["a guest called FREE, drawn as a free tile", HeroTile.make(h, "", false, none), true, false, "FREE", false],
+		["a guest called YOU, drawn as your own", HeroTile.make(h, "", true, none), true, false, "YOU", false],
+		["yours, drawn right", HeroTile.make(h, "", true, none), true, true, "Duff", true],
+		["yours, drawn as somebody called YOU", HeroTile.make(h, "YOU", false, none), true, true, "Duff", false],
+		["free, drawn right", HeroTile.make(h, "", false, none), false, false, "", true],
+		["free, drawn as held by somebody called FREE", HeroTile.make(h, "FREE", false, none), false, false, "", false],
+		["the wrong name", HeroTile.make(h, "Cy", false, none), true, false, "Cyd", false]]
+	for c in cases:
+		var said: PackedStringArray = HeroTile.disagrees(c[1], c[2], c[3], c[4])
+		check(said.is_empty() == c[5], "%s: %s" % [c[0], ", ".join(said) if not said.is_empty() else "nothing said"])
+		c[1].free()
+	var open_tile: Button = HeroTile.make(h, "FREE", false, none)
+	open_tile.disabled = false
+	check(not HeroTile.disagrees(open_tile, true, false, "FREE").is_empty(), "a taken tile that can still be pressed")
+	open_tile.free()
+	st.values = was
+
+
+## Codex on 930bfc9 and 150685e: the lockpick's thin stem floated inside every fist. The part of a piece that runs through the grip must
+## cut into the hand's own skin there. A thick part somewhere else doesn't count. Fist and piece ride on one node, so what touches at
+## rest touches in a swing.
+func _town_touches(held: PackedVector3Array, fist: PackedVector3Array) -> bool:
+	var loose := _town_loose(held)
+	var grip := _town_handle(loose)
+	return grip >= 0 and _town_cut(loose[grip], fist, 0.05)
+
+
+func test_town_every_fist_touches_what_it_holds() -> void:
+	for light in [false, true]:
+		Town.light = light
+		for cls in RoomView.FIST:
+			var fist: Mesh = load(Town.file(RoomView.FIST[cls], "res"))
+			for what in [RoomView.WEAPON[cls]] + RoomView.LEFT.values():
+				check(_town_touches(_town_faces(what), fist.get_faces()), "%s touches the %s's hand (light %s)" % [what, cls, light])
+			var stem := CylinderMesh.new()                       # the old key's stem: it must not pass
+			stem.top_radius = 0.006
+			stem.bottom_radius = 0.006
+			stem.height = 0.16
+			check(not _town_touches(stem.get_faces(), fist.get_faces()), "a 12 mm stem rattles in the %s's fist, and the test says so" % cls)
+			var key := _town_faces("prop_key")                      # the real key, its handle moved out of the hand, the rest left in it
+			for by in [Vector3(0, 0, 0.12), Vector3(0.14, 0, 0)]:
+				check(not _town_touches(_town_shift(key, _town_handle(_town_loose(key)), by), fist.get_faces()), "a key whose handle is %s off isn't held by the %s" % [by, cls])
+	Town.light = false
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:                                      # and in the room: the right fist and piece, each hand, one node
+		st.values["low_graphics"] = light
+		var dir := "res://assets/models/town_lo/" if light else "res://assets/models/town/"
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		for cls in RoomView.FIST:
+			for item in RoomView.LEFT:
+				rv._build_hands(cls, item)
+				for side in [[rv._vm_right, RoomView.WEAPON[cls]], [rv._vm_left, RoomView.LEFT[item]]]:
+					var held := (side[0] as Node).get_child(0) as MeshInstance3D
+					var fist := (side[0] as Node).get_child(1) as MeshInstance3D
+					check(held.mesh.resource_path == dir + "rnddnd_town_%s_v1.res" % side[1] and fist.mesh.resource_path == dir + "rnddnd_town_%s_v1.res" % RoomView.FIST[cls]
+						and held.transform == fist.transform, "%s with %s: %s in %s (light %s)" % [cls, item, held.mesh.resource_path.get_file(), fist.mesh.resource_path.get_file(), light])
+		rv.free()
+	st.values["low_graphics"] = was
+
+
+## Codex on bba71ad: a hero could carry one weapon on the body and another in first person. hand_axe and prop_axe are the same axe.
+func test_town_every_hero_carries_one_weapon_everywhere() -> void:
+	var want := {"knight": "sword", "barbarian": "axe", "rogue": "knife", "mage": "staff", "bard": "rapier"}
+	check(want.size() == Rules.HEROES.size(), "every hero in the rules is on this list")
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:                                      # first person: the piece really built, from the right set
+		st.values["low_graphics"] = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		for h in Rules.HEROES:
+			rv._build_hands(h.cls, "torch")
+			var got: PackedStringArray = []
+			for n in rv._vm_right.find_children("*", "MeshInstance3D", true, false):
+				got.append((n as MeshInstance3D).mesh.resource_path)
+			var dir := "res://assets/models/town_lo/" if light else "res://assets/models/town/"
+			check(got.size() == 2 and got[0].begins_with(dir) and got[1].begins_with(dir) and got[0].contains("_prop_%s_" % want[h.cls]) and got[1].contains("_fist_%s_" % h.cls),
+				"%s sees %s in the right hand (light %s)" % [h.cls, got, light])
+		rv.free()
+	st.values["low_graphics"] = was
+	for h in Rules.HEROES:
+		var held := str(Town.HOLDS.get(RoomView.BODY.get(h.cls, ""), "")).get_slice("_", 1)
+		var seen := str(RoomView.WEAPON.get(h.cls, "")).get_slice("_", 1)
+		check(held == want.get(h.cls) and seen == want.get(h.cls), "%s: %s on the body, %s in first person, want %s" % [h.cls, held, seen, want.get(h.cls)])
+		for light in [false, true]:
+			Town.light = light
+			var b := Town.body(RoomView.BODY[h.cls])
+			var at := b.find_child("At_hand_r", true, false)
+			var got := "" if at == null or at.get_child_count() == 0 else (at.get_child(0) as MeshInstance3D).mesh.resource_path
+			var piece := "res://assets/models/%s/rnddnd_town_prop_%s_v1.res" % ["town_lo" if light else "town", want[h.cls]]
+			check(got == piece, "%s's right hand really holds %s, want %s" % [h.cls, got, piece])
+			b.free()
+	Town.light = false
+
+
+# ---------------------------------------------------------------- Codex review of PR #5 (82e4ffc)
+
+func test_rnd_the_song_never_costs_a_live_dm_call() -> void:
+	var fake := FakeDM.new()
+	var t := _bard_table(2401)
+	var remote := Narrator.Remote.new()
+	remote.transport = fake.ask
+	t.rig.table.narrator.use(remote)
+	var s: Dictionary = t.rig.table.state
+	t.k.act({"t": "listen"})
+	t.k.act({"t": "end"})
+	s.flags.fight = true
+	s.phase = "fight"
+	var before := fake.bodies.size()
+	var logs: int = s.log.size()
+	t.b.act({"t": "song"})
+	var beats: Array = []
+	for body in fake.bodies.slice(before):
+		beats.append(str(body.get("beat", "")))
+	check(bool(s.acted) and not "song" in beats, "the song is told from the built-in lines: no call to the paid server (%s)" % [beats])
+	var told := false
+	for e in s.log.slice(logs):
+		if str(e.kind) == "say" and not str(e.text).begins_with("(live)"):
+			told = true
+	check(told, "the table still hears a built-in line for the song")
+
+
+func test_rnd_the_song_is_for_fights_and_for_someone_who_needs_it() -> void:
+	var t := _bard_table(2402)
+	var s: Dictionary = t.rig.table.state
+	t.k.act({"t": "listen"})
+	t.k.act({"t": "end"})
+	var logs: int = s.log.size()
+	t.b.act({"t": "song"})                                       # exploring, no fight
+	check(not bool(s.acted) and s.log.size() == logs and s.beats.is_empty() and int(s.actors[str(t.k.view.you)].get("inspired", 0)) == 0,
+		"out of a fight the host refuses the song: no action spent, no log, no narration")
+	s.flags.fight = true
+	s.phase = "fight"
+	s.actors[str(t.k.view.you)].inspired = int(s.cfg.song_hit_bonus)
+	logs = s.log.size()
+	t.b.act({"t": "song"})
+	check(not bool(s.acted) and s.log.size() == logs, "a song for someone already inspired is refused, nothing spent")
+	s.actors[str(t.k.view.you)].inspired = 0
+	t.b.act({"t": "song"})
+	check(bool(s.acted), "in a fight, with someone who needs it, the song goes")
+	check(Rules.context_action(t.b.view) != "song", "and the SING button goes dark with it (host and phone agree)")
+
+
+func test_rnd_a_typed_name_that_matches_a_class_is_kept() -> void:
+	var rig := Rig.new(2403)
+	var a: RefCounted = rig.join("player", "Knight")            # a player who typed "Knight" as their name
+	var b: RefCounted = rig.join("player", "")
+	a.act({"t": "pick", "cls": "bard"})
+	b.act({"t": "pick", "cls": "rogue"})
+	check(str(rig.table.state.actors[str(a.view.you)].name) == "Knight", "a name the player typed stays, even if it is a hero's name")
+	check(str(rig.table.state.actors[str(b.view.you)].name) == "Rogue", "a name the game filled in follows the hero")
+
+
+func test_rnd_two_phones_tap_the_bard_at_once() -> void:
+	var rig := Rig.new(2404)
+	var a: RefCounted = rig.join("player", "A")
+	var b: RefCounted = rig.join("player", "B")
+	var acks: Array = []
+	rig.table.outbox.connect(func(p: int, m: Dictionary):
+		if str(m.get("t", "")) == "ack":
+			acks.append([p, bool(m.ok)]))
+	# Both taps reach the host before either phone hears back: nothing is delivered to the phones
+	# until both have been handled (the acks are only collected here).
+	rig.online[0] = false
+	rig.online[1] = false
+	rig.table.handle(1, {"t": "act", "a": {"t": "pick", "cls": "bard", "id": "b-1"}})
+	rig.table.handle(0, {"t": "act", "a": {"t": "pick", "cls": "bard", "id": "a-1"}})
+	rig.online[0] = true
+	rig.online[1] = true
+	var bards := 0
+	for id in Rules.heroes(rig.table.state):
+		bards += 1 if str(rig.table.state.actors[id].cls) == "bard" else 0
+	check(bards == 1 and str(rig.table.state.actors[str(b.view.you)].cls) == "bard", "the first tap to reach the host wins; there is one bard")
+	var wins := 0
+	var nos := 0
+	for k in acks:
+		wins += 1 if bool(k[1]) else 0
+		nos += 0 if bool(k[1]) else 1
+	check(acks.size() == 2 and wins == 1 and nos == 1 and acks[0] == [1, true] and acks[1] == [0, false],
+		"one winner, one refusal, in the order the taps arrived (%s)" % [acks])
+
+
+func test_rnd_a_missed_swing_still_uses_up_the_song() -> void:
+	var t := _bard_table(2405)
+	var s: Dictionary = t.rig.table.state
+	var kh: String = str(t.k.view.you)
+	var m: Dictionary = s.actors["mob_minion"]
+	m.ac = 999                                                    # only a natural 20 could hit
+	var ka: Dictionary = s.actors[kh]
+	ka.x = int(m.x) - 1
+	ka.y = int(m.y)
+	ka.inspired = int(s.cfg.song_hit_bonus)
+	s.flags.first_roll = true
+	s.flags.fight = true
+	s.phase = "fight"
+	s.order = [kh, str(t.b.view.you), "mob_minion", "mob_warrior"]
+	s.turn = 0
+	s.acted = false
+	t.k.act({"t": "attack", "target": "mob_minion"})
+	var swings: Array = []
+	for e in s.log:
+		if e.get("roll", {}) is Dictionary and str(e.get("who", "")) == kh and str(e.roll.get("label", "")) != "LISTEN":
+			swings.append(e.roll)
+	check(swings.size() == 1 and str(swings[0].label) == "MISS" and int(swings[0].mod) == int(ka.hit) + int(s.cfg.song_hit_bonus),
+		"the inspired swing misses with the song's bonus in its roll (%s)" % [swings])
+	check(int(ka.get("inspired", -1)) == 0, "the song's bonus is spent by the miss")
+	s.acted = false                                               # the next swing (a later turn) has no bonus
+	t.k.act({"t": "attack", "target": "mob_minion"})
+	var later: Array = []
+	for e in s.log:
+		if e.get("roll", {}) is Dictionary and str(e.get("who", "")) == kh and str(e.roll.get("label", "")) != "LISTEN":
+			later.append(e.roll)
+	check(later.size() == 2 and int(later[1].mod) == int(ka.hit), "the next attack rolls without it (%s)" % [later])
+
+
+func test_rnd_a_hero_who_changes_class_changes_body() -> void:
+	var RoomView = load("res://scripts/rnd_room_view.gd")
+	var rv: Node3D = RoomView.new()
+	root.add_child(rv)
+	await process_frame
+	var rig := Rig.new(2406)
+	var a: RefCounted = rig.join("player", "A")
+	rv.sync(a.view)
+	var me := str(a.view.you)
+	var first: Node = rv._actors[me].node
+	a.act({"t": "pick", "cls": "bard"})
+	rv.sync(a.view)
+	check(str(rv._actors[me].cls) == "bard" and rv._actors[me].node != first, "a pick in the lobby swaps the body on every screen")
+	var second: Node = rv._actors[me].node
+	a.act({"t": "pick", "cls": "knight"})
+	rv.sync(a.view)
+	check(str(rv._actors[me].cls) == "knight" and rv._actors[me].node != second, "and back again (knight, bard, knight)")
+	rv.queue_free()
+	await process_frame
+
+
+# ---------------------------------------------------------------- widescreen (Duff, Dec 22 2026: "This should be widescreen")
+
+func test_wide_the_game_is_told_to_stay_sideways() -> void:
+	check(int(ProjectSettings.get_setting("display/window/handheld/orientation")) == DisplayServer.SCREEN_SENSOR_LANDSCAPE,
+		"sideways either way up, by the phone's own sensor, whatever auto-rotate says")
+	var w := int(ProjectSettings.get_setting("display/window/size/viewport_width"))
+	var h := int(ProjectSettings.get_setting("display/window/size/viewport_height"))
+	check(w == 960 and h == 540, "the base canvas is wide (%dx%d)" % [w, h])
+
+
+class FakeActivity:
+	var asked: Array = []
+	func setRequestedOrientation(how: int) -> void:
+		asked.append(how)
+
+
+class FakeRuntime:
+	var app: FakeActivity = null
+	func getActivity() -> FakeActivity:
+		return app
+
+
+## With auto-rotate off, Godot's own landscape won't turn end for end; the game asks Android for the one that does, first thing.
+func test_wide_the_phone_is_asked_for_both_ways_up() -> void:
+	var Sideways = preload("res://scripts/sideways.gd")
+	var phone := FakeRuntime.new()
+	check(not Sideways.ask(null) and not Sideways.ask(phone), "nothing to ask off a phone, or before there is an app")
+	phone.app = FakeActivity.new()
+	check(Sideways.ask(phone) and phone.app.asked == [6], "sensorLandscape: %s" % str(phone.app.asked))
+	check(FileAccess.get_file_as_string("res://scripts/boot.gd").contains("sideways.gd\").ask(Engine.get_singleton(\"AndroidRuntime\")"), "the boot screen asks")
+
+
+## An iPhone's browser can't be told to turn, so the page turns the game. The preset must carry the script unchanged.
+func test_wide_an_upright_browser_gets_the_game_turned() -> void:
+	var cfg := ConfigFile.new()
+	check(cfg.load("res://export_presets.cfg") == OK, "export presets load")
+	var js := FileAccess.get_file_as_string("res://web/portrait_rotate.js")
+	check(js.length() > 2000, "the script is there")
+	for sec in cfg.get_sections():
+		if str(cfg.get_value(sec, "platform", "")) == "Web":
+			check(str(cfg.get_value(sec + ".options", "html/head_include", "")).contains(js), "the page carries web/portrait_rotate.js, unchanged")
+			check(int(cfg.get_value(sec + ".options", "html/canvas_resize_policy", -1)) == 2, "the canvas follows the window, whose sides the script swaps")
+
+
+## Pairs of buttons side by side, a slider kept with its name, nothing lost and nothing out of order.
+func test_wide_sheets_pair_up_their_buttons() -> void:
+	var box := VBoxContainer.new()
+	root.add_child(box)
+	box.add_child(UI.label("TITLE"))
+	var made: Array = []
+	for t in ["A", "B", "C"]:
+		made.append(UI.button(t))
+		box.add_child(made[-1])
+	box.add_child(UI.label("LOUDNESS"))
+	var s := HSlider.new()
+	box.add_child(s)
+	UI.two_up(box)
+	check(made[0].get_parent() == made[1].get_parent() and made[0].get_parent() != box, "A and B share a row")
+	check(made[2].get_parent() != box and s.get_parent().get_parent() == made[2].get_parent() and (s.get_parent().get_child(0) as Label).text == "LOUDNESS", "C sits beside the slider, and the slider keeps its name")
+	check(box.get_child_count() == 3 and box.get_child(1) == made[0].get_parent(), "the title, then two rows, in order (%d)" % box.get_child_count())
+	box.free()
+
+
+## The bot's look at the room (autoplay.gd WIDE VIEW) must catch what it is there for. The bad ones are real: the story card of
+## 3faa55d at the largest text, and a sword pushed off the end of the screen.
+func test_wide_the_view_check_catches_a_covered_or_missing_sword() -> void:
+	var Bot = preload("res://scripts/autoplay.gd")
+	var screen := Rect2(0, 0, 1170, 540)
+	var sword: PackedVector2Array = [Vector2(705, 58), Vector2(714, 120), Vector2(733, 200), Vector2(750, 280), Vector2(768, 350)]
+	var lamp: PackedVector2Array = [Vector2(340, 260), Vector2(460, 220), Vector2(400, 400)]
+	var held := {"the weapon": sword, "the other hand": lamp}
+	var tile: PackedVector2Array = [Vector2(585, 445), Vector2(460, 445), Vector2(712, 445), Vector2(585, 392), Vector2(585, 504)]
+	var fine := {"the story card": Rect2(783, 94, 336, 180), "the button END TURN": Rect2(835, 354, 284, 64), "the roll": Rect2(213, 14, 422, 110)}
+	check(Bot.view_faults(held, tile, fine, screen).is_empty(), "today's layout is clear: %s" % str(Bot.view_faults(held, tile, fine, screen)))
+	var old := Bot.view_faults(held, tile, {"the story card": Rect2(255, 92, 660, 146)}, screen)
+	check(old.size() == 2 and "the weapon is 40% under the story card" in old, "the old card over the blade and the lantern's hook: %s" % str(old))
+	check("the tile ahead is 80% under the roll" in Bot.view_faults(held, tile, {"the roll": Rect2(359, 420, 452, 106)}, screen), "a roll over the tile ahead")
+	var pushed: PackedVector2Array = []
+	for p in sword:
+		pushed.append(p + Vector2(420, 0))
+	check("the weapon is 40% off the screen" in Bot.view_faults({"the weapon": pushed, "the other hand": lamp}, tile, {}, screen), "a sword off the end")
+	check("the tile ahead is 100% off the screen" in Bot.view_faults(held, [Vector2(585, 560), Vector2(500, 545)], {}, screen), "a tile below the bottom edge")
+	check("the tile ahead is 20% under a corner" in Bot.view_faults(held, tile, {"a corner": Rect2(705, 420, 200, 100)}, screen), "a panel on the ring's rim alone")
+	check("the tile ahead is 20% off the screen" in Bot.view_faults(held, tile, {}, Rect2(0, 0, 1170, 500)), "the ring's near edge off the bottom")
+	var blade: PackedVector2Array = [Vector2(700, 60), Vector2(724, 60), Vector2(768, 350)]      # one long triangle: a corner at each end, nothing between
+	var strip := {"a strip across the middle": Rect2(600, 200, 300, 8)}
+	check(Bot.view_faults({"the weapon": blade, "the other hand": lamp}, tile, strip, screen).is_empty(), "its corners alone miss a strip across the middle")
+	check(Bot.view_faults({"the weapon": Bot.filled(blade, 400.0, Bot.GRID), "the other hand": lamp}, tile, strip, screen).size() == 1, "filled in, it is caught")
+	check("the other hand isn't there" in Bot.view_faults({"the weapon": sword, "the other hand": PackedVector2Array()}, tile, {}, screen), "an empty hand that should hold something")
+
+
+## A button's words are fitted before the button is in the scene, when its theme is still Godot's own: SHEET split at the largest text.
+func test_wide_fitted_buttons_never_split_a_word() -> void:
+	var b := UI.button("SHEET")
+	UI.fit_button(b, 34, 96.0, 64.0)
+	check(UI.head().get_string_size("SHEET", HORIZONTAL_ALIGNMENT_LEFT, -1, b.get_theme_font_size("font_size")).x <= 96.0 - 32.0, "SHEET fits a 96-wide button in the buttons' own font and margins")
+	b.free()
+
+
+func test_wide_the_camera_hole_moves_both_ends_in() -> void:
+	UI.cutout = 57.0
+	check(UI.edge(root) == 63.0, "controls clear the hole at either end, however the phone was turned")
+	UI.cutout = 0.0
+	check(UI.edge(root) == 20.0, "and a screen without one keeps a thumb's margin")
+	UI.cutout = -1.0
+
+
 # ---------------------------------------------------------------- the browser's save (Vig's play test, Dec 23)
 
 ## Stands in for the browser's own store (save_game.gd BOX_JS): keeps what it is given, or loses it
@@ -1875,3 +3049,85 @@ func test_rnd_the_apps_clear_still_removes_the_file() -> void:
 	save.clear()
 	check(not FileAccess.file_exists(save.path) and not save.exists(), "and gone")
 	save.free()
+
+
+## Found by playing 805d354 (Dec 23 2026): beside the open door the button still said OPEN, and a tap shut it. Then Vig's
+## review of c1c060f: with a friend standing in the doorway it offered SHUT THE DOOR, and the host refused. So from every
+## tile, with a friend in the doorway or not, what the phone offers is what the host does.
+func test_wide_the_door_button_offers_what_the_host_will_do() -> void:
+	var s := Rules.new_state(7)
+	var me := Rules.add_hero(s, "s1", "A")
+	var pal := Rules.add_hero(s, "s2", "B")
+	for id in Rules.mobs(s):
+		s.actors[id].alive = false
+	s.phase = "explore"
+	s.order = [me, pal]
+	s.turn = 0
+	s.flags.first_roll = true
+	var seen := {}
+	var wrong: Array = []
+	for y in 8:
+		for x in 14:
+			if not Rules.tile(x, y) in [".", "D", "x"]:
+				continue
+			for bits in 16:
+				var there := bool(bits & 8)
+				if there and Rules.tile(x, y) == "D":
+					continue
+				s.actors[me].x = x
+				s.actors[me].y = y
+				s.actors[pal].x = 7 if there else 1                       # the doorway, or far away
+				s.actors[pal].y = 2 if there else 6
+				s.flags.door = there or bool(bits & 1)                     # nobody stands in a shut door
+				s.flags.chest = bool(bits & 2)
+				s.acted = bool(bits & 4)
+				var v := Rules.view_for(s, "player", "s1")
+				var offers: bool = Rules.context_action(v) == "open"
+				var shuts: bool = offers and Rules.would_shut(v)
+				var t: Dictionary = s.duplicate(true)
+				var did: bool = Rules._interact(t, me) == ""
+				var shut: bool = did and bool(s.flags.door) and not bool(t.flags.door)
+				if offers != did or shuts != shut:
+					wrong.append([x, y, bits, offers, did, shuts, shut])
+				seen["%s %s" % ["offered" if offers else "not offered", "shut" if shut else ("friend in the doorway" if there else "")]] = true
+	check(wrong.is_empty(), "the button and the host agree everywhere: %s" % str(wrong.slice(0, 4)))
+	check(seen.has("offered shut") and seen.has("not offered friend in the doorway") and seen.has("offered friend in the doorway"), "all kinds were met: %s" % str(seen.keys()))
+	# The two by the door, by hand.
+	s.actors[me].x = 6
+	s.actors[me].y = 2
+	s.actors[pal].x = 7
+	s.actors[pal].y = 2
+	s.flags.door = true
+	s.flags.chest = false
+	s.acted = false
+	check(Rules.context_action(Rules.view_for(s, "player", "s1")) == "" and Rules._interact(s, me) != "" and bool(s.flags.door), "a friend in the doorway: nothing in reach, and the door stays")
+	s.actors[me].x = 8
+	var v8 := Rules.view_for(s, "player", "s1")
+	check(Rules.context_action(v8) == "open" and not Rules.would_shut(v8), "from inside, the button is about the chest")
+
+
+## Vig's review of c1c060f: a whisper stayed on the story card under every later public line.
+func test_wide_a_whisper_leaves_the_card_with_the_next_public_line() -> void:
+	var rig := Rig.new(11)
+	var ann: RefCounted = rig.join("player", "Ann")
+	var bo: RefCounted = rig.join("player", "Bo")
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var tv: RefCounted = rig.join("tv", "TV")
+	var mine := func(c: RefCounted) -> String: return str(Rules.card_lines(c.view.log).mine)
+	var said := func(c: RefCounted) -> String: return str(Rules.card_lines(c.view.log).said)
+	dm.act({"t": "start"})
+	ann.act({"t": "hand", "item": "torch"})
+	bo.act({"t": "hand", "item": "blade"})
+	dm.act({"t": "say", "text": "The stairs creak."})
+	dm.act({"t": "whisper", "to": ann.seat, "text": "The red scarf is yours."})
+	check(mine.call(ann) == "Whisper: The red scarf is yours." and said.call(ann) == "The stairs creak.", "Ann reads it under the line it came after")
+	check(mine.call(bo) == "" and mine.call(tv) == "", "Bo's card and the TV's show no whisper")
+	dm.act({"t": "say", "text": "Something drips."})
+	check(mine.call(ann) == "" and said.call(ann) == "Something drips.", "the next public line takes its place")
+	check("The red scarf is yours." in JSON.stringify(ann.view.log), "Ann's log still has it")
+	for c in [bo, tv]:
+		check(said.call(c) == "Something drips." and mine.call(c) == "" and not "red scarf is yours" in JSON.stringify(c.view.log), "and the others never had it")
+	dm.act({"t": "whisper", "to": bo.seat, "text": "Not you."})
+	check(mine.call(bo) == "Whisper: Not you." and mine.call(ann) == "" and mine.call(tv) == "", "a new whisper is Bo's alone, and Ann's old one doesn't come back")
+	var card: Dictionary = Rules.card_lines([{"kind": "hint", "vis": "dm", "text": "Say this"}, {"kind": "say", "vis": "all", "text": "Said"}])
+	check(str(card.mine) == "Prompt: Say this", "a human DM's prompt card is not a whisper and stays")

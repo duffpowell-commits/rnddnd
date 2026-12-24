@@ -8,6 +8,26 @@ it rewrites each file and restores it from memory."""
 import subprocess, sys, os, tempfile
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MUTS = [
+ # The door button and the story card (Dec 23 2026)
+ ("the button by an open door says OPEN", "scripts/rnd_rules.gd", '== "door" and bool(view.door)', '== "door" and false'),
+ ("the door is offered with a friend standing in it", "scripts/rnd_rules.gd", '	var what := in_reach(view.actors, me, bool(view.chest))', '	var what := in_reach({me: view.actors[me]}, me, bool(view.chest))'),
+ ("a door shuts on whoever stands in it", "scripts/rnd_rules.gd", 'if t == "D" and occupant({"actors": actors}, x, y) == "":', 'if t == "D":'),
+ ("the chest is offered twice in a turn", "scripts/rnd_rules.gd", '(what == "chest" and not bool(view.acted))', '(what == "chest")'),
+ ("a whisper stays under every later line", "scripts/rnd_rules.gd", '			said = str(e.text)\n			whisper = ""', '			said = str(e.text)'),
+ # The bard and the hero pick (Dec 22 2026)
+ ("two phones can be the same hero", "scripts/rnd_rules.gd", '	if hero_taken(state, cls):\n		return "someone else', '	if false:\n		return "someone else'),
+ ("heroes can be swapped after START", "scripts/rnd_rules.gd", '	if state.phase != "lobby":\n		return "heroes are picked before START"', '	if false:\n		return "heroes are picked before START"'),
+ ("anyone can sing", "scripts/rnd_rules.gd", '	if str(a.cls) != "bard":\n		return "only the bard sings"', '	if false:\n		return "only the bard sings"'),
+ ("the song is free", "scripts/rnd_rules.gd", "		names.append(str(state.actors[id].name))\n	state.acted = true", "		names.append(str(state.actors[id].name))"),
+ ("the song's bonus never reaches the roll", "scripts/rnd_rules.gd", '	var mod := int(a.hit) + int(a.get("inspired", 0))', '	var mod := int(a.hit)'),
+ ("the song's bonus is never used up", "scripts/rnd_rules.gd", "	a.inspired = 0\n	var total := r + mod", "	var total := r + mod"),
+ ("the bard hits as hard as the others", "scripts/rnd_rules.gd", '	a.dn = int(state.cfg.bard_dmg_sides) if str(a.cls) == "bard" else int(state.cfg.pc_dmg_sides)', '	a.dn = int(state.cfg.pc_dmg_sides)'),
+ ("the bard sings to himself", "scripts/rnd_rules.gd", '		if id != me and str(o.kind) == "pc"', '		if str(o.kind) == "pc"'),
+ ("the song goes to the paid DM", "scripts/rnd_table.gd", "		var local := str(b.beat) in LOCAL_BEATS", "		var local := false"),
+ ("the song works outside a fight", "scripts/rnd_rules.gd", '	if not bool(state.flags.fight):\n		return "the song is for a fight"', '	if false:\n		return "the song is for a fight"'),
+ ("the song re-inspires someone already inspired", "scripts/rnd_rules.gd", '		if id != me and str(o.kind) == "pc" and bool(o.alive) and int(o.get("inspired", 0)) == 0', '		if id != me and str(o.kind) == "pc" and bool(o.alive)'),
+ ("a typed name is renamed on pick", "scripts/rnd_rules.gd", '	if bool(a.get("auto_name", false)):', '	if true:'),
+ ("a picked hero keeps the old body", "scripts/rnd_room_view.gd", "		if _actors.has(id) and str(_actors[id].cls) != str(a.cls):", "		if false:"),
  # Slice 2 fix: a phone gone on its own turn (Dec 22 2026)
  ("a gone phone's turn never passes", "scripts/rnd_table.gd", "	if _away_wait < away_pass:\n		return", "	if true:\n		return"),
  ("the turn passes the moment a phone drops", "scripts/rnd_table.gd", "	if _away_wait < away_pass:\n		return", "	if false:\n		return"),
@@ -109,7 +129,7 @@ MUTS = [
  ("a transport that answers twice is heard twice", "scripts/rnd_narrator.gd", '			if once.done:\n				return', '			if false:\n				return'),
  ("late lines are never sent on to the seats", "scripts/rnd_table.gd", '		if not _narrating:\n			_broadcast()', '		if false:\n			_broadcast()'),
  ("late lines are spoken in the order they arrive", "scripts/rnd_table.gd", '		var slot: Dictionary = _slots.pop_front()', '		var slot: Dictionary = _slots.pop_back()'),
- ("a human DM's prompt cards call the paid server", "scripts/rnd_table.gd", '		_ask(prompts if human or rest else narrator, str(b.beat)', '		_ask(prompts if rest else narrator, str(b.beat)'),
+ ("a human DM's prompt cards call the paid server", "scripts/rnd_table.gd", '		_ask(prompts if human or rest or local else narrator, str(b.beat)', '		_ask(prompts if rest or local else narrator, str(b.beat)'),
  ("the lobby says LIVE when it is not", "scripts/rnd_table.gd", '	v["live"] = live_dm()', '	v["live"] = true'),
  ("ending never reached (leave ignored)", "scripts/rnd_rules.gd", '			state.ending = "cleared" if mobs(state).is_empty() else "slipped"', '			pass'),
 ]
