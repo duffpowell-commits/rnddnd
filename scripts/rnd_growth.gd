@@ -133,16 +133,18 @@ static func settle(a: Dictionary, leader: int, fallen: bool) -> Dictionary:
 	for s in SKILLS:
 		var n := int(a.get("learn", {}).get(s, 0)) + (1 if str(a.get("dm_mark", "")) == s else 0)
 		earned[s] = int(ceil(n / 2.0)) if fallen else n
+	for s in SKILLS:                                                # a full skill takes no more, and uses up nothing
+		earned[s] = mini(int(earned[s]), TOP - int(before[s]))
 	var room := maxi(0, leader - total(before) - total(earned))      # how far the doubling may still go
 	var after := before.duplicate()
 	var got := {}
 	var doubled := false
 	for s in SKILLS:
 		var n := int(earned[s])
-		var extra := mini(n, room)
+		var extra := mini(mini(n, room), TOP - int(before[s]) - n)
 		room -= extra
 		doubled = doubled or extra > 0
-		n = mini(n + extra, TOP - int(before[s]))
+		n += extra
 		if n > 0:
 			got[s] = n
 			after[s] = int(before[s]) + n

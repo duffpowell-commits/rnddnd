@@ -553,6 +553,7 @@ static func _start_turn(state: Dictionary) -> void:
 	state.actors[id]["step_up"] = 0
 	state.acted = false
 	state["again"] = false
+	state["swing"] = false
 
 
 static func _next_turn(state: Dictionary) -> void:
@@ -714,9 +715,17 @@ static func _guard_of(state: Dictionary, who: String) -> String:
 	return ""
 
 
+## A phone's view in the shape the rules read: it keeps the door and the fight at the top, the host keeps them in `flags`.
+static func as_state(s: Dictionary) -> Dictionary:
+	if s.has("flags"):
+		return s
+	return {"flags": {"door": bool(s.get("door", false)), "fight": bool(s.get("fight", false))}, "actors": s.actors, "cfg": s.get("cfg", {})}
+
+
 ## Can this hero hit that skeleton from here: "near" (next to it), "far" (the mage's spark), or ""?
-## One question for the host and for the phone's button. Works on the state or on a phone's view.
+## One question for the host and for the phone's button and its map taps. Works on the state or on a phone's view.
 static func hit_from(s: Dictionary, me: String, target: String) -> String:
+	s = as_state(s)
 	if not s.actors.has(me) or not s.actors.has(target):
 		return ""
 	var a: Dictionary = s.actors[me]
@@ -729,7 +738,7 @@ static func hit_from(s: Dictionary, me: String, target: String) -> String:
 
 
 static func _attack(state: Dictionary, me: String, target: String) -> String:
-	if bool(state.acted):
+	if bool(state.acted) and not bool(state.get("swing", false)):
 		return "you already acted this turn"
 	if not state.actors.has(target) or state.actors[target].kind != "mob" or not bool(state.actors[target].alive):
 		return "nothing there to hit"
@@ -742,12 +751,13 @@ static func _attack(state: Dictionary, me: String, target: String) -> String:
 			return ""
 	_strike(state, me, target, how == "far")
 	state.acted = true
+	state["swing"] = false
 	var a: Dictionary = state.actors[me]
 	var big: bool = str(state.log.filter(func(e): return str(e.kind) == "roll")[-1].roll.label) == "CRIT"
 	if Growth.has_move(a, "barbarian") and not bool(state.get("again", false)) and not mobs(state).is_empty() \
 			and (not bool(state.actors[target].alive) or (big and Growth.look_of(a) >= 3)):
 		state["again"] = true                                      # once a turn
-		state.acted = false
+		state["swing"] = true                                      # a blow and nothing else: the action itself stays spent
 		say(state, "all", "sys", me, "%s follows through: one more swing." % a.name)
 	if mobs(state).is_empty():
 		state.flags.fight = false
@@ -1118,7 +1128,7 @@ static func view_for(state: Dictionary, role: String, seat: String) -> Dictionar
 			order.append(id)
 	return {
 		"rev": int(state.rev), "phase": state.phase, "round": int(state.round), "active": active(state),
-		"order": order, "moves": int(state.moves), "acted": bool(state.acted),
+		"order": order, "moves": int(state.moves), "acted": bool(state.acted), "swing": bool(state.get("swing", false)),
 		"door": bool(state.flags.door), "chest": bool(state.flags.chest), "fight": bool(state.flags.fight),
 		"first_roll": bool(state.flags.first_roll), "ending": state.ending, "dm": state.dm,
 		"persona": state.persona, "tone": str(state.get("tone", "spooky")), "you": me, "role": role, "actors": actors, "log": lines.slice(-30),
@@ -1166,15 +1176,16 @@ static func context_action(view: Dictionary) -> String:
 	var a: Dictionary = view.actors[me]
 	var fwd: Vector2i = DIRS[int(a.f)]
 	var best := ""
+	var can_hit := not bool(view.acted) or bool(view.get("swing", false))
 	for id in view.actors:
 		var m: Dictionary = view.actors[id]
-		if m.kind == "mob" and bool(m.alive) and adjacent(a, m) and not bool(view.acted):
+		if m.kind == "mob" and bool(m.alive) and adjacent(a, m) and can_hit:
 			if best == "" or Vector2i(int(m.x) - int(a.x), int(m.y) - int(a.y)) == fwd:
 				best = id
 	if best != "":
 		return "attack:" + best
-	var here := {"flags": {"door": bool(view.get("door", false))}, "actors": view.actors, "cfg": view.get("cfg", {})}
-	if not bool(view.acted):
+	var here := as_state(view)
+	if can_hit:
 		for id in view.actors:                                     # the mage's spark, at the nearest one it reaches
 			var m: Dictionary = view.actors[id]
 			if m.kind == "mob" and bool(m.alive) and hit_from(here, me, id) == "far" and (best == ""
@@ -1204,7 +1215,6 @@ static func view_reach(view: Dictionary) -> Dictionary:
 	var me := str(view.get("you", ""))
 	if me == "" or str(view.get("active", "")) != me or not bool(view.first_roll):
 		return {}
-	var s := {"flags": {"door": bool(view.door), "fight": bool(view.fight)}, "actors": view.actors}
-	var r := reach(s, me, int(view.moves))
+	var r := reach(as_state(view), me, int(view.moves))
 	r.erase("_came")
 	return r

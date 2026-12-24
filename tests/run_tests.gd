@@ -3362,6 +3362,17 @@ func test_grow_guard() -> void:
 		check(int(s.actors.pc_1.hp) == 4 and int(s.actors.pc_2.hp) == 12, "from across the room she can't")
 
 
+## Codex on PR #15: a full skill used up the doubling and then threw it away.
+func test_grow_catching_up_past_a_full_skill() -> void:
+	var a := {"cls": "knight", "hand": "blade", "rec": {"blade": 15}, "learn": {"blade": 1, "torch": 1}}
+	var n := Growth.settle(a, 18, false)
+	check(int(n.after.blade) == 15 and int(n.after.torch) == 2 and n.got == {"torch": 2} and bool(n.doubled), "the full skill doesn't eat the torch's double: %s" % [n.got])
+	n = Growth.settle({"cls": "knight", "hand": "blade", "rec": {"blade": 15}, "learn": {"blade": 3}}, 40, false)
+	check(n.got.is_empty() and not bool(n.doubled) and n.after == n.before, "nothing gained, so nothing was doubled")
+	n = Growth.settle({"cls": "knight", "hand": "blade", "rec": {"blade": 14}, "learn": {"blade": 2, "torch": 1}}, 17, false)
+	check(int(n.after.blade) == 15 and int(n.after.torch) == 2, "nearly full: one mark fits, and the double goes to the torch: %s" % [n.got])
+
+
 func test_grow_spark() -> void:
 	var s := _grown_fight([["mage", "torch", 8, 0]], [[10, 4]])
 	s.actors.mob_minion.x = 10
@@ -3385,6 +3396,23 @@ func test_grow_spark() -> void:
 	_load_d20(s, 18)
 	_do(s, "s1", {"t": "attack", "target": "mob_minion"})
 	check(int(_last_roll(s).dmg) >= 3, "grand: as hard as a blow (d8 + 2)")
+
+
+## Codex on PR #15: the phone asked this with its own view, which keeps the door in another place than the host does.
+func test_grow_spark_through_the_door() -> void:
+	var door: Vector2i = Rules.find_tiles("D")[0]
+	for open in [true, false]:
+		var s := _grown_fight([["mage", "torch", 8, 0]], [[door.x - 1, door.y]])
+		s.actors.mob_minion.x = door.x + 1
+		s.actors.mob_minion.y = door.y
+		s.actors.mob_minion.seen = true
+		s.flags.door = open
+		var v := Rules.view_for(s, "player", "s1")
+		if not v.actors.has("mob_minion"):                            # remembered from before the door shut
+			v.actors["mob_minion"] = s.actors.mob_minion.duplicate(true)
+		var says := Rules.hit_from(v, "pc_1", "mob_minion")
+		check(says == ("far" if open else "") and says == Rules.hit_from(s, "pc_1", "mob_minion"),
+			"door %s: the phone and the host agree: '%s'" % ["open" if open else "shut", says])
 
 
 func test_grow_backstab() -> void:
@@ -3414,7 +3442,7 @@ func test_grow_follow_through() -> void:
 	s.actors.mob_minion.hp = 1
 	_load_d20(s, 18)
 	_do(s, "s1", {"t": "attack", "target": "mob_minion"})
-	check(not bool(s.actors.mob_minion.alive) and not bool(s.acted), "a kill gives one more swing")
+	check(not bool(s.actors.mob_minion.alive) and Rules.context_action(Rules.view_for(s, "player", "s1")) == "attack:mob_two", "a kill gives one more swing, and the button says so")
 	var third: Dictionary = other.duplicate(true)
 	third.id = "mob_three"
 	third.x = 8
@@ -3423,12 +3451,64 @@ func test_grow_follow_through() -> void:
 	other.hp = 1
 	_load_d20(s, 18)
 	_do(s, "s1", {"t": "attack", "target": "mob_two"})
-	check(not bool(other.alive) and bool(s.acted), "once a turn")
+	check(not bool(other.alive) and not _do(s, "s1", {"t": "attack", "target": "mob_three"}).ok and bool(third.alive), "once a turn")
 	for look in [2, 3]:
 		s = _grown_fight([["barbarian", "torch", [8, 15][look - 2], 8 if look == 3 else 0]], [[9, 5]])
 		_load_d20(s, 20)
 		_do(s, "s1", {"t": "attack", "target": "mob_minion"})
-		check(bool(s.acted) == (look == 2), "a big hit gives it too, but only when grand (look %d)" % look)
+		check(_do(s, "s1", {"t": "attack", "target": "mob_minion"}).ok == (look == 3), "a big hit gives it too, but only when grand (look %d)" % look)
+
+
+## Codex on PR #15: the extra swing gave the whole action back, so a kill also bought a drink or another try at the chest.
+func test_grow_follow_through_is_only_a_swing() -> void:
+	for what in ["drink", "chest", "swing", "after a walk"]:
+		var s := _grown_fight([["barbarian", "torch", 8, 0]], [[9, 5]])
+		var far: Dictionary = s.actors.mob_minion.duplicate(true)
+		far.id = "mob_two"
+		far.x = 12
+		far.y = 5
+		s.actors["mob_two"] = far
+		s.actors.mob_minion.hp = 1
+		s.actors.pc_1.hp = 3
+		s.actors.pc_1.inv.append("Healing draught")
+		_load_d20(s, 18)
+		_do(s, "s1", {"t": "attack", "target": "mob_minion"})
+		check(not bool(s.actors.mob_minion.alive), what + ": the kill")
+		var v := Rules.view_for(s, "player", "s1")
+		match what:
+			"drink":
+				check(Rules.context_action(v) != "use", "the button doesn't offer a drink")
+				check(not _do(s, "s1", {"t": "use"}).ok and int(s.actors.pc_1.hp) == 3 and s.actors.pc_1.inv.has("Healing draught"), "no drink with the extra swing")
+			"chest":
+				var chest: Vector2i = Rules.find_tiles("c")[0]
+				for d in Rules.DIRS:
+					if Rules.walkable(s, chest.x + d.x, chest.y + d.y):
+						s.actors.pc_1.x = chest.x + d.x
+						s.actors.pc_1.y = chest.y + d.y
+				check(Rules.context_action(Rules.view_for(s, "player", "s1")) != "open", "the button doesn't offer the chest")
+				check(not _do(s, "s1", {"t": "open"}).ok and not bool(s.flags.chest), "nor the chest")
+			_:
+				if what == "after a walk":
+					s = JSON.parse_string(JSON.stringify(s))               # a table put to sleep between the two swings
+				s.actors.mob_two.x = 10
+				_load_d20(s, 18)
+				check(_do(s, "s1", {"t": "attack", "target": "mob_two"}).ok, "a second blow is still his")
+				check(not _do(s, "s1", {"t": "attack", "target": "mob_two"}).ok, "and it's used up")
+	var t := _grown_fight([["barbarian", "torch", 8, 0], ["knight", "blade", 0, 0]], [[9, 5], [8, 6]])
+	var left: Dictionary = t.actors.mob_minion.duplicate(true)
+	left.id = "mob_two"
+	left.x = 12
+	t.actors["mob_two"] = left
+	t.actors.mob_minion.hp = 1
+	_load_d20(t, 18)
+	_do(t, "s1", {"t": "attack", "target": "mob_minion"})
+	_do(t, "s1", {"t": "end"})
+	t.actors.mob_two.x = 9
+	t.actors.mob_two.y = 6
+	t.actors.pc_2.hp = 3
+	t.actors.pc_2.inv.append("Healing draught")
+	check(_do(t, "s2", {"t": "use"}).ok, "the next hero drinks")
+	check(not _do(t, "s2", {"t": "attack", "target": "mob_two"}).ok, "a swing he didn't take isn't handed to the next hero")
 
 
 func test_grow_second_verse() -> void:

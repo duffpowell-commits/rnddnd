@@ -995,6 +995,32 @@ func _growth_checks(game: Control) -> void:
 	_check(spark != null and game.rv.sparks == before + 1 and bool(st.acted) and flew.size() >= 3 and Array(flew).all(func(p): return view_box.has_point(p)),
 		"SPARK PASS (the button says SPARK, one tap throws it, and it crosses the screen from the staff to the skeleton: seen in %d places)" % flew.size())
 	await _until(func(): return not game.rv.blow_showing() and game._dice_left <= 0.0, 8.0)
+	# The same spark by a tap on the skeleton itself, through a doorway: Codex found the phone tripping over its own view here.
+	var gate: Vector2i = Rules.find_tiles("D")[0]
+	var home := Vector2i(int(me.x), int(me.y))
+	var tapped := {}
+	for open in [false, true]:
+		me.merge({"x": gate.x - 1, "y": gate.y, "f": Rules.DIRS.find(Vector2i(1, 0))}, true)
+		m.merge({"x": gate.x + 1, "y": gate.y, "hp": 30, "seen": true, "alive": true}, true)
+		st.flags.door = open
+		st.acted = false
+		net.table.refresh()
+		game.map_open = true
+		game._on_view()
+		await _settle(game)
+		await _frames(20)
+		var thrown: int = game.rv.sparks
+		game.tap(game.rv.screen_of_cell(Vector2i(int(m.x), int(m.y))))
+		await _frames(12)
+		tapped[open] = game.rv.sparks - thrown
+		await _until(func(): return not game.rv.blow_showing() and game._dice_left <= 0.0, 8.0)
+	_check(tapped == {false: 0, true: 1}, "SPARK TAP PASS (a tap on the skeleton past the door throws a spark when it's open, and nothing when it's shut: %s)" % tapped)
+	me.merge({"x": home.x, "y": home.y}, true)
+	game.map_open = false
+	st.flags.door = false
+	net.table.refresh()
+	game._on_view()
+	await _frames(10)
 	game._sheet()
 	await _frames(10)
 	var rows := game.find_child("Skills", true, false) as Control
