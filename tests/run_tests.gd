@@ -2630,6 +2630,46 @@ func test_town_paint_is_small_and_unchanged() -> void:
 	check(str(ProjectSettings.get_setting("editor_plugins/enabled", [])).contains("small_paint"), "the squeezer is on for exports")
 
 
+## Vig, Dec 24 2026, took the empty marks (tall thin frames) for letters the font didn't have. A mark still to earn is a small dot now,
+## and the three kinds differ in shape, not only in colour.
+func test_grow_empty_marks_do_not_look_like_missing_letters() -> void:
+	const Marks = preload("res://scripts/hero_growth.gd").Marks
+	for big in [Vector2(150, 22), Vector2(92, 22), Vector2(320, 22)]:
+		var last := 0.0
+		for i in Growth.TOP:
+			var todo := Marks.cell(i, "todo", big)
+			var old := Marks.cell(i, "old", big)
+			var fresh := Marks.cell(i, "new", big)
+			check(is_equal_approx(todo.size.x, todo.size.y) and todo.size.y <= big.y * 0.25, "mark %d is a dot: %s" % [i, todo])
+			check(old.size.y > todo.size.y * 2.0 and fresh.size.y > old.size.y * 1.4, "and an old one is short, tonight's tall")
+			check(fresh.position.x >= last - 0.01 and fresh.end.x <= big.x + 0.01 and fresh.position.y >= 0.0 and fresh.end.y < big.y - 3.0, "each in its own place, above the line: %s in %s" % [fresh, big])
+			if i in Growth.RANK_AT:
+				check(fresh.position.x - last > 9.0, "a wider step where rank %d begins" % (Growth.RANK_AT.find(i) + 2))
+			last = fresh.end.x
+	var m := Marks.new(3, 5)
+	m.shown = 4.0
+	check([m.what(2), m.what(3), m.what(4), m.what(5)] == ["old", "new", "todo", "todo"], "old, tonight's as they count up, and the rest")
+	m.free()
+
+
+## The saves for a play tester (tools/play_saves.gd): earned looks, and a fight one tap from a blow.
+func test_play_saves_still_open() -> void:
+	for one in [["seasoned", 2, "mage"], ["grand", 3, "knight"]]:
+		var dir := "res://docs/play_saves/%s/" % one[0]
+		var profile: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(dir + "profile.json"))
+		var all := Growth.clean(profile.heroes, Growth.MOVES.keys())
+		for h in Rules.HEROES:
+			check(Growth.look(all.get(h.cls, {})) == one[1], "the %s %s has look %d (else run tools/play_saves.gd again)" % [one[0], h.cls, one[1]])
+		var net := Net.new()
+		root.add_child(net)
+		check(net.resume(JSON.parse_string(FileAccess.get_file_as_string(dir + "run.json"))), "%s run opens" % one[0])
+		var me: Dictionary = net.table.state.actors.pc_1
+		check(str(me.cls) == one[2] and Growth.look_of(me) == one[1] and str(net.table.state.phase) == "fight", "%s: the %s in a fight" % [one[0], one[2]])
+		check(str(Bot.next_action(net.client.view, str(me.hand)).get("t", "")) == "attack", "with a skeleton in reach")
+		net.stop()
+		net.free()
+
+
 ## Dec 24 2026: thinned for browsers, a boot came apart and its sole stood alone on the floor. From the sole to the shin there must be a
 ## leg at every height, both feet: how wide it is there, in metres, smallest first.
 func _town_thinnest_leg(b: Node3D, side: String) -> float:

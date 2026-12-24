@@ -5,6 +5,8 @@ each hero has three outfits on the same body: worn (a new hero), seasoned (what 
 and grand (five ranks, about night 8). `Town.dressed(name, look)` picks the model, `Growth.look_of(actor)` says which; the room, your own
 hands in first person, the lobby's buttons and the night's card all go through it. **So a new hero now starts in worn clothes.** Nothing in
 the rules changed. Every hero also got a new neck (their heads sat forward on a thin post) and the barbarian's chest and arms are one skin.
+**To see a grown hero without playing eight nights:** `docs/play_saves/` (made by the bot playing real nights, `tools/play_saves.gd`; that file says
+where the saves go in the app and in a browser). Empty skill marks are dots on a line now: as thin frames Vig read them as missing letters.
 How to make or change one: `docs/TOWN_KIT.md`, "Rebuild a piece". Pictures of all of them: `tools/town/lineup.gd -- out.png 1600 1100 pose knight`.
 
 **Dec 24 2026, heroes that grow, step 1 (Duff: "Build growing heroes", "Use your picks"), branch `claude/rnddnd-grow`:** what a hero

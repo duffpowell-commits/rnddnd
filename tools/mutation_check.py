@@ -28,6 +28,10 @@ MUTS = [
  ("the song re-inspires someone already inspired", "scripts/rnd_rules.gd", '		if id != me and str(o.kind) == "pc" and bool(o.alive) and int(o.get("inspired", 0)) == 0', '		if id != me and str(o.kind) == "pc" and bool(o.alive)'),
  ("a typed name is renamed on pick", "scripts/rnd_rules.gd", '	if bool(a.get("auto_name", false)):', '	if true:'),
  ("a picked hero keeps the old body", "scripts/rnd_room_view.gd", "(str(_actors[id].cls) != str(a.cls) or int(_actors[id].look) != Growth.look_of(a)):", "false:"),
+ # Marks a player can read, and a tester's saves (Dec 24 2026)
+ ("a mark still to earn is a tall box again", "scripts/hero_growth.gd", 'if what == "todo":', 'if false:'),
+ ("tonight's marks look like the old ones", "scripts/hero_growth.gd", 'if what == "new" else (floor_y - 2.0) * 0.62', 'if false else (floor_y - 2.0) * 0.62'),
+ ("a seasoned look needs one rank more", "scripts/rnd_growth.gd", 'n >= LOOK_AT[0]', 'n > LOOK_AT[0]'),
  # Squeezed paint in a finished build (Dec 24 2026)
  ("a squeezed file is never opened", "scripts/small_paint.gd", 'if not FileAccess.file_exists(path + EXT):', 'if true:'),
  ("the paint is stored raw after all", "scripts/small_paint.gd", 'raw.compress(FileAccess.COMPRESSION_ZSTD)', 'raw'),
