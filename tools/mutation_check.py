@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Proves the rnddnd rule tests bite: breaks one rule at a time (in the working tree), runs
+tests/run_tests.gd headless, expects at least one test to go red, then puts the file back.
+"A new test only counts once you've seen it fail" (standards/12-testing.md), done by machine.
+Usage: python3 tools/mutation_check.py   (needs godot on PATH; about 1 minute)
+Last line: MUTATIONS ALL CAUGHT (N)  or  MUTATIONS NOT CAUGHT: k. Never run it with unsaved edits:
+it rewrites each file and restores it from memory."""
+import subprocess, sys, os, tempfile
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MUTS = [
+ ("whisper leaks to everyone", "scripts/rnd_rules.gd", 'if vis == "all" or role == "dm" or (role == "player" and vis == "seat:" + seat):', 'if true:'),
+ ("unseen skeletons sent to phones/TV", "scripts/rnd_rules.gd", 'if role != "dm" and a.kind == "mob" and not bool(a.seen):', 'if false:'),
+ ("secret + bag sent to every seat", "scripts/rnd_rules.gd", '		if role == "dm" or id == me:\n			c["inv"]', '		if true:\n			c["inv"]'),
+ ("action ids not remembered (resend applies twice)", "scripts/rnd_rules.gd", '	if aid != "" and state.done.has(aid):', '	if false:'),
+ ("TV may start / change the DM", "scripts/rnd_rules.gd", '	if role == "tv":\n		err = "the table screen only watches"\n	elif t in', '	if t in', '	if not role in ["dm", "player"]:\n		return "not allowed"', '	if false:\n		return "not allowed"'),
+ ("a guest phone may start the table", "scripts/rnd_rules.gd", '	if not from_host and role != "dm":\n		return "only the host or the dungeon master can start"', '	if false:\n		return "only the host or the dungeon master can start"'),
+ ("a private seat's key works for another role (TV rejoin leak)", "scripts/rnd_table.gd", ' and str(seats[id].token) == token and str(seats[id].role) == role:', ' and str(seats[id].token) == token:'),
+ ("a screen adopts and draws a seat of another role", "scripts/rnd_client.gd", '			if str(msg.get("role", role)) != role:', '			if false:', '			if v is Dictionary and not wrong_seat and str(v.get("role", role)) == role:', '			if v is Dictionary:'),
+ ("anyone may act on any turn", "scripts/rnd_rules.gd", '	if active(state) != me:\n		return "not your turn"', '	if false:\n		return "not your turn"'),
+ ("move allowance ignored", "scripts/rnd_rules.gd", "	var r := reach(state, me, int(state.moves))\n	if not r.has(goal)", "	var r := reach(state, me, 99)\n	if not r.has(goal)"),
+ ("personality changes a die", "scripts/rnd_table.gd", '		var human: bool = state.dm == "human"', '		var human: bool = state.dm == "human"\n		if str(state.persona) == "enabler":\n			Rules.roll(state, 20)'),
+ ("seat key ignored on rejoin", "scripts/rnd_table.gd", '		if token != "" and str(seats[id].token) == token and str(seats[id].role) == role:', '		if false:'),
+ ("seat keys from the dice seed", "scripts/rnd_table.gd", '	t._rng.randomize()                              # seat keys', '	t._rng.seed = game_seed                              # seat keys'),
+ ("dice state lost on restore", "scripts/rnd_table.gd", '	t.state = d.get("state", {})\n', '	t.state = d.get("state", {})\n	t.state.rng = 1\n'),
+ ("second DM allowed", "scripts/rnd_table.gd", '				if seats[id].role == "dm":\n					outbox.emit(peer, {"t": "refused", "why": "This table already', '				if false:\n					outbox.emit(peer, {"t": "refused", "why": "This table already'),
+ ("TV can win the host election", "scripts/rnd_election.gd", '	if not bool(c.get("can_host", false)):\n		return -1', '	if false:\n		return -1'),
+ ("QR format bits wrong", "scripts/rnd_qr.gd", "^ 0x5412", "^ 0x5413"),
+ ("a skeleton stands in sight of the start", "scripts/rnd_rules.gd", '	"#3.P...#..m.x#",', '	"#3.P.m.#....x#",'),
+ ("robot line too long", "scripts/rnd_narrator.gd", '"listen_fail": ["Water. Your own breath. Nothing else, yet."', '"listen_fail": ["Water. Your own breath. Nothing else, yet. ' + "And then a very long sentence that keeps going past what a phone can show at a glance." + '"'),
+ ("solo meets two skeletons", "scripts/rnd_rules.gd", '		state.actors.erase("mob_warrior")', '		pass'),
+ ("live DM lines skip the phone's cleaning", "scripts/rnd_narrator.gd", '				lines = clean(answer.get("lines", []), ctx, 3 if beat == "opening" else MAX_LINES)', '				lines = answer.get("lines", [])'),
+ ("a made-up number from the live DM is shown", "scripts/rnd_narrator.gd", '			if made_up_number(line, ctx):', '			if false:'),
+ ("an answer waiting its turn is not saved", "scripts/rnd_table.gd", '		if not _closed and not _narrating and not _slots.is_empty():', '		if false:'),
+ ("only plain digits count as numbers on the phone", "scripts/rnd_narrator.gd", 'digits.compile("\\\\p{N}+")', 'digits.compile("[0-9]+")'),
+ ("the damage may be said twice on the phone", "scripts/rnd_narrator.gd", 'if runs.size() > 1 or dmg == 0', 'if dmg == 0'),
+ ("anything may stand before the damage on the phone", "scripts/rnd_narrator.gd", 'return not _finds(BEFORE, before) or ', 'return '),
+ ("a sign before the damage is ignored on the phone", "scripts/rnd_narrator.gd", ' or _finds(SIGNED, before)', ''),
+ ("anything may stand after the damage on the phone", "scripts/rnd_narrator.gd", ' or not _finds(AFTER, after)', ''),
+ ("a scale after the damage is ignored on the phone", "scripts/rnd_narrator.gd", ' or _finds(SCALED, after)', ''),
+ ("numbers in words are kept on the phone", "scripts/rnd_narrator.gd", '_finds(WORDS, line) or ', ''),
+ ("Roman numbers are kept on the phone", "scripts/rnd_narrator.gd", '_finds(ROMAN, line) or ', ''),
+ ("small number words are kept on the phone", "scripts/rnd_narrator.gd", ' or _finds(SMALL_AS_AMOUNT, line)', ''),
+ ("the line is cut before it is checked", "scripts/rnd_narrator.gd", 'line = " ".join(line.split(" ", false))', 'line = " ".join(line.split(" ", false)).left(MAX_CHARS)'),
+ ("lines on their way are lost on a restart", "scripts/rnd_table.gd", 'for p in d.get("pending", []):', 'for p in []:'),
+ ("a line that had arrived loses its words on a restart", "scripts/rnd_table.gd", '		if bool(p.ready):', '		if false:'),
+ ("a late line reaches the next session", "scripts/rnd_net.gd", '		table.close() ', '		pass '),
+ ("live DM lines are not cut to two", "scripts/rnd_narrator.gd", '			if out.size() >= most:\n				break', '			if false:\n				break'),
+ ("the phone keeps asking a server that said no", "scripts/rnd_narrator.gd", '				_rest_until = int(now.call()) + (rest_cap_ms if code == 402 else rest_error_ms)', '				pass'),
+ ("over the cap rests no longer than a dead line", "scripts/rnd_narrator.gd", '(rest_cap_ms if code == 402 else rest_error_ms)', '(rest_error_ms)'),
+ ("no authored line when the server fails", "scripts/rnd_narrator.gd", '				fell_back += 1\n				fallback.request(beat, ctx, persona, done)\n			else:', '				fell_back += 1\n			else:'),
+ ("everything in a beat is sent to the server", "scripts/rnd_narrator.gd", '		for k in SEND:\n			if ctx.has(k):', '		for k in ctx:\n			if ctx.has(k):'),
+ ("a transport that answers twice is heard twice", "scripts/rnd_narrator.gd", '			if once.done:\n				return', '			if false:\n				return'),
+ ("late lines are never sent on to the seats", "scripts/rnd_table.gd", '		if not _narrating:\n			_broadcast()', '		if false:\n			_broadcast()'),
+ ("late lines are spoken in the order they arrive", "scripts/rnd_table.gd", '		var slot: Dictionary = _slots.pop_front()', '		var slot: Dictionary = _slots.pop_back()'),
+ ("a human DM's prompt cards call the paid server", "scripts/rnd_table.gd", '		_ask(prompts if human else narrator, str(b.beat)', '		_ask(narrator, str(b.beat)'),
+ ("the lobby says LIVE when it is not", "scripts/rnd_table.gd", '	v["live"] = live_dm()', '	v["live"] = true'),
+ ("ending never reached (leave ignored)", "scripts/rnd_rules.gd", '			state.ending = "cleared" if mobs(state).is_empty() else "slipped"', '			pass'),
+]
+def run():
+    env = dict(os.environ, XDG_DATA_HOME=tempfile.mkdtemp())
+    try:
+        out = subprocess.run(["godot", "--headless", "--path", R, "--script", "tests/run_tests.gd"], capture_output=True, text=True, timeout=120, env=env).stdout
+    except subprocess.TimeoutExpired:
+        return ["(test run hung: counts as red)"]
+    fails = [l.split()[1] for l in out.splitlines() if l.startswith("FAIL ")]
+    if "SCRIPT ERROR" in out and not fails: fails = ["(script error)"]
+    if not any(l.startswith("ALL PASS") or l.startswith("FAILED") for l in out.splitlines()) and not fails: fails = ["(no result line)"]
+    return fails
+base = run()
+print("baseline:", "GREEN" if not base else base)
+bad = 0
+for m in MUTS:
+    name, f, old, new = m[:4]
+    p = os.path.join(R, f); src = open(p).read()
+    if src.count(old) != 1 or (len(m) > 4 and src.count(m[4]) != 1):
+        print("SKIP (pattern count %d): %s" % (src.count(old), name)); bad += 1; continue
+    cut = src.replace(old, new)
+    if len(m) > 4: cut = cut.replace(m[4], m[5])
+    open(p, "w").write(cut)
+    try:
+        fails = run()
+    finally:
+        open(p, "w").write(src)
+    print(("RED  " if fails else "STILL GREEN  ") + name + " -> " + ", ".join(fails))
+    if not fails: bad += 1
+print("after restore:", "GREEN" if not run() else "NOT GREEN")
+print("MUTATIONS", "ALL CAUGHT (%d)" % len(MUTS) if not bad else "NOT CAUGHT: %d" % bad)
+sys.exit(1 if bad else 0)

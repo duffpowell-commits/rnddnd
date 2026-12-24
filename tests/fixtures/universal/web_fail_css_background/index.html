@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<!-- web_smoke FAIL fixture: the canvas element itself has a CSS gradient background and is never
+     drawn into. Composited, it looks painted; its own pixels are empty. -->
+<html><body style="margin:0;background:#000">
+<canvas id="canvas" width="540" height="960" style="display:block;width:540px;height:960px;
+  background:linear-gradient(135deg,#1b1f3b,#e0702a 50%,#2ae07a)"></canvas>
+</body></html>

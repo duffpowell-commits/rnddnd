@@ -1,0 +1,27 @@
+On-screen mutations, Dec 21 2026 (builder: Claude). Seven behaviours were broken at once in the working tree,
+tools/autoplay.sh was run once, and these bot lines went red. The code was then restored (git checkout).
+
+Broken on purpose:
+ 1. rnd_room_view.gd ray_through(): use the engine's own ray (no off-axis shift)   -> TAP AIM, TAP MOVE
+ 2. rnd_narrator.gd Remote: never rest after a refused/failed call                 -> LIVE DM CAP
+ 3. game.gd lobby: never show the LIVE NARRATION tag                                -> LIVE DM LOBBY
+ 4. rnd_room_view.gd _strike_fx: your own attack never swings the weapon           -> FIGHT FEEL
+ 5. game.gd _land_die: the die face shows '?' instead of the roll                   -> DICE
+ 6. rnd_room_view.gd _strike_fx: a blow on you sets no red edge                     -> HURT FEEL
+ 7. title.gd: never build the room behind the menu                                  -> TITLE ROOM
+
+Bot output (FAIL and result lines only):
+22:FAIL: TITLE ROOM PASS (the cellar is behind the menu: 0 flames burning, the view drifting, the menu in the lower half)
+32:FAIL: DICE PASS (the die face tumbled and landed on the 8 the host rolled; the strip says what it meant)
+35:FAIL: TAP AIM PASS (a tap on the tile ahead reads back as that tile: (3, 2))
+36:FAIL: TAP MOVE PASS (tapped the tile ahead in first person: hero walked 1 step, 4 left)
+48:FAIL: HURT FEEL PASS (a blow on you in first person: the view jolts, a red edge closes in, your hands flinch; look only, driven directly by the bot)
+51:FAIL: FIGHT FEEL PASS (your weapon swung 0 times, skeletons stepped in 2 times, 2 damage/MISS words rose, 3 hit flashes, 1 blows jolted your view)
+55:FAIL: LIVE DM LOBBY PASS (the join screen says the narration is live)
+57:FAIL: LIVE DM CAP PASS (the server refused call 3 at its cap; the built-in line "Nice roll. You hear two sets of bones, to the east." covered the beat and the phone stopped asking)
+(no AUTOPLAY PASS line: the run ended 'autoplay failed', exit 1)
+
+Also seen red for real while building, before the fix existed:
+ - TAP MOVE PASS failed with the off-axis view and the engine's own ray (what mutation 1 puts back).
+ - HURT FEEL PASS failed three times: the check read a shader value one frame after a screenshot,
+   before any _process had run. Cause found with a direct probe; the check now waits two frames.

@@ -1,0 +1,1156 @@
+extends SceneTree
+## Rule tests, headless: godot --headless --path . --script tests/run_tests.gd
+## Last line is "ALL PASS (N)" or "FAILED k of N". Add a test_* function for every rule.
+## A new test only counts once you've seen it fail (break the code, watch it go red, restore).
+
+const Config = preload("res://scripts/config.gd")
+const UI = preload("res://scripts/ui.gd")
+const Updater = preload("res://scripts/updater.gd")
+const BugReport = preload("res://scripts/bug_report.gd")
+const Rules = preload("res://scripts/rnd_rules.gd")
+const Table = preload("res://scripts/rnd_table.gd")
+const Client = preload("res://scripts/rnd_client.gd")
+const Bot = preload("res://scripts/rnd_bot.gd")
+const Narrator = preload("res://scripts/rnd_narrator.gd")
+const Election = preload("res://scripts/rnd_election.gd")
+const QR = preload("res://scripts/rnd_qr.gd")
+
+var n := 0
+var bad := 0
+
+
+func _initialize() -> void:
+	await process_frame   # autoloads are ready after the first frame
+	for m in get_method_list():
+		if m.name.begins_with("test_"):
+			n += 1
+			var before := bad
+			await call(m.name)
+			print(("ok   " if bad == before else "FAIL ") + m.name)
+	print("ALL PASS (%d)" % n if bad == 0 else "FAILED %d of %d" % [bad, n])
+	quit(1 if bad > 0 else 0)
+
+
+func check(ok: bool, what: String) -> void:
+	if not ok:
+		bad += 1
+		print("  failed: " + what)
+
+
+func test_save_roundtrip() -> void:
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_run.json"
+	save.clear()
+	check(not save.exists(), "no save at start")
+	check(save.write({"level": 3, "score": 27, "lives": 1}), "write ok")
+	var d: Dictionary = save.read()
+	check(int(d.get("level")) == 3 and int(d.get("score")) == 27, "same values back")
+	check(int(d.get("_version")) == save.VERSION, "version stamped")
+	save.clear()
+	check(not save.exists(), "cleared")
+	save.path = "user://run.json"
+
+
+func test_corrupt_save_is_ignored() -> void:
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_bad.json"
+	var f := FileAccess.open(save.path, FileAccess.WRITE)
+	f.store_string("{not json")
+	f.close()
+	check(save.read().is_empty(), "garbage save reads as empty, no crash")
+	save.clear()
+	save.path = "user://run.json"
+
+
+func test_settings_defaults_and_persist() -> void:
+	var s: Node = root.get_node("Settings")
+	s.reset_for_tests()
+	for k in ["music", "sfx", "vibration", "gamma", "text_size", "invert_y", "sensitivity",
+			"low_graphics", "left_handed", "subtitles", "high_contrast", "colorblind"]:
+		check(s.DEFAULTS.has(k), "setting exists: " + k)
+	s.set_value("music", 0.25)
+	s.values["music"] = 0.9
+	s.load_settings()
+	check(absf(float(s.get_value("music")) - 0.25) < 0.001, "music volume saved to disk")
+	var bus := AudioServer.get_bus_index("Music")
+	check(bus > 0, "Music bus exists at boot")
+	check(AudioServer.get_bus_index("SFX") > 0, "SFX bus exists at boot")
+	check(absf(AudioServer.get_bus_volume_db(bus) - linear_to_db(0.25)) < 0.1, "music slider moves the bus")
+	s.reset_for_tests()
+	s.save_settings()
+
+
+func test_text_scale_steps() -> void:
+	var s: Node = root.get_node("Settings")
+	s.values["text_size"] = 3
+	check(UI.font_size(20) > 20, "large text is larger")
+	s.values["text_size"] = 1
+	check(UI.font_size(20) == 20, "normal is unchanged")
+
+
+func test_colorblind_swaps_key_colors() -> void:
+	var s: Node = root.get_node("Settings")
+	s.values["colorblind"] = false
+	var a := UI.key("good")
+	s.values["colorblind"] = true
+	check(UI.key("good") != a, "colorblind palette differs")
+	s.values["colorblind"] = false
+
+
+func test_touch_targets() -> void:
+	check(UI.MIN_TOUCH >= 62, "min touch >= 48dp (~62 base units)")
+	var b := UI.button("X")
+	check(b.custom_minimum_size.y >= UI.MIN_TOUCH, "buttons use the minimum")
+	b.free()
+
+
+func test_updater_compare() -> void:
+	check(Updater.is_newer(5, 4), "newer build offered")
+	check(not Updater.is_newer(4, 4), "same build not offered")
+	check(not Updater.is_newer(9, 0), "editor build (0) never offered")
+	check(Updater.should_offer(6, 4, 5), "build newer than the one put off is offered")
+	check(not Updater.should_offer(5, 4, 5), "LATER holds for that build")
+	check(Updater.should_offer(5, 4, 0), "nothing put off: newer build offered")
+
+
+func test_config_paths() -> void:
+	check(Config.apk_name().ends_with(".apk"), "apk name")
+	check(Config.release_url().begins_with("https://github.com/") and Config.release_url().ends_with("/releases/download/dev/"), "release url")
+
+
+func test_bug_report_text() -> void:
+	var t := BugReport.report_text("it broke", self)
+	check(t.begins_with("it broke"), "note first")
+	check("build:" in t and "device:" in t, "build + device added")
+	check(BugReport.issue_url(t).contains("/issues/new?"), "issue link")
+
+
+# ---------------------------------------------------------------- house standards (GROK_STANDARDS.md)
+
+## 11. Every game action works on keyboard AND gamepad, and remaps survive a restart.
+func test_controls_keyboard_and_pad() -> void:
+	var c: Node = root.get_node("Controls")
+	for a in c.ACTIONS:
+		var has_key := false
+		var has_pad := false
+		for e in InputMap.action_get_events(a):
+			has_key = has_key or e is InputEventKey
+			has_pad = has_pad or c.is_pad(e)
+		check(has_key and has_pad, a + " has a key and a pad input")
+	var k := InputEventKey.new()
+	k.physical_keycode = KEY_G
+	c.rebind("attack", k)
+	var fresh: Node = load("res://scripts/controls.gd").new()
+	fresh._load()
+	check(fresh._custom.has("attack") and (fresh._custom.attack.key as InputEventKey).physical_keycode == KEY_G, "remap saved and loaded")
+	fresh.free()
+	c.reset()
+	check(not InputMap.action_has_event("attack", k), "reset restores defaults")
+
+
+## 9 + 12. Stats stay on the phone unless the player opts in AND an endpoint is set; a run that
+## didn't close cleanly is spotted next launch.
+func test_telemetry_offline_and_crash_flag() -> void:
+	var t: Node = root.get_node("Telemetry")
+	check(not t.allowed(), "nothing is sent by default")
+	var before: int = t.events().size()
+	t.event("unit_test", {"x": 1})
+	check(t.events().size() == before + 1, "event kept locally")
+	var f := FileAccess.open(t.RUN_FLAG, FileAccess.WRITE)
+	f.store_string("Game v0.1.0")
+	f = null
+	var fresh: Node = load("res://scripts/telemetry.gd").new()
+	root.add_child(fresh)
+	check(fresh.crashed_last_run, "unclean exit detected")
+	fresh.clean_exit()
+	check(not FileAccess.file_exists(t.RUN_FLAG), "clean exit clears the flag")
+	fresh.queue_free()
+	var http := 0
+	for n in root.find_children("*", "HTTPRequest", true, false):
+		if t.is_ancestor_of(n):
+			http += 1
+	check(http == 0, "no network request without consent")
+
+
+## 8. Portable assets: every model is glTF on the standard humanoid skeleton and listed in SOURCES.
+func test_models_portable() -> void:
+	var sources := FileAccess.get_file_as_string("res://assets/models/SOURCES.md")
+	var d := DirAccess.open("res://assets/models")
+	var count := 0
+	for f in d.get_files():
+		if f.ends_with(".import") or f.ends_with(".md"):
+			continue
+		count += 1
+		check(f.ends_with(".glb") or f.ends_with(".gltf"), f + " is glTF")
+		check(f in sources, f + " listed in SOURCES.md")
+		var scene: Node = (load("res://assets/models/" + f) as PackedScene).instantiate()
+		var sk := scene.find_children("*", "Skeleton3D", true, false)
+		check(sk.size() == 1, f + " has one skeleton")
+		if sk.size() == 1:
+			for b in ["pelvis", "spine_01", "Head", "thigh_l", "calf_l", "foot_l", "upperarm_r", "hand_r"]:
+				check((sk[0] as Skeleton3D).find_bone(b) >= 0, f + " has bone " + b)
+			_check_model_scale(f, scene as Node3D, sk[0] as Skeleton3D)
+		scene.free()
+	check(count > 0, "models found")
+
+
+## Normalised import: 1 unit = 1 m, root scale 1, feet on y = 0, same facing as the mannequin
+## (glTF +Z forward; Character3D turns it). Catches 100x centimetre roots and floating feet.
+func _check_model_scale(f: String, root: Node3D, sk: Skeleton3D) -> void:
+	check(root.scale.is_equal_approx(Vector3.ONE), f + " root scale is 1")
+	var xf := Transform3D.IDENTITY
+	var n: Node = sk
+	while n != null:
+		if n is Node3D:
+			xf = (n as Node3D).transform * xf
+		n = n.get_parent()
+	var head := (xf * sk.get_bone_global_rest(sk.find_bone("Head"))).origin
+	var foot := (xf * sk.get_bone_global_rest(sk.find_bone("foot_l"))).origin
+	var toe_i := sk.find_bone("ball_l")
+	var toe := (xf * sk.get_bone_global_rest(toe_i)).origin if toe_i >= 0 else foot
+	check(head.y > 1.2 and head.y < 2.2, f + " is human height in metres (head at %.2f)" % head.y)
+	check(minf(toe.y, foot.y) > -0.05 and minf(toe.y, foot.y) < 0.12, f + " feet on y = 0 (%.2f)" % minf(toe.y, foot.y))
+	check(toe_i < 0 or toe.z > foot.z, f + " faces +Z like the mannequin")
+
+
+## Texture imports are explicit: colour maps are sRGB and never normal maps; only *_n / *_normal
+## files may be normal maps. (Godot's "detect" setting can flip a colour map to a normal map.)
+func test_texture_imports_explicit() -> void:
+	for path: String in _files("res://assets", [".png.import", ".jpg.import", ".jpeg.import", ".webp.import"]):
+		var cfg := ConfigFile.new()
+		if cfg.load(path) != OK:
+			continue
+		var base: String = path.get_file().get_basename().get_basename()
+		var is_normal: bool = base.ends_with("_n") or base.ends_with("_normal")
+		var nm: int = cfg.get_value("params", "compress/normal_map", 0)
+		check(nm == (1 if is_normal else 2), "%s normal_map is %s (set it, don't detect)" % [path, "on" if is_normal else "off"])
+
+
+func _files(dir: String, ends: Array) -> Array:
+	var out := []
+	var d := DirAccess.open(dir)
+	if d == null:
+		return out
+	for f in d.get_files():
+		for e in ends:
+			if f.ends_with(e):
+				out.append(dir + "/" + f)
+	for sub in d.get_directories():
+		out.append_array(_files(dir + "/" + sub, ends))
+	return out
+
+
+## Phone textures: 3D textures import as ETC2/ASTC (the VRAM formats Android phones read directly).
+func test_mobile_texture_compression() -> void:
+	check(ProjectSettings.get_setting("rendering/textures/vram_compression/import_etc2_astc", false),
+		"ETC2/ASTC texture compression is on for phones")
+
+
+## Atlases: a sheet + json made by tools/pack_atlas.py hands back the right piece.
+func test_atlas_regions() -> void:
+	var Atlas = preload("res://scripts/atlas.gd")
+	var t: AtlasTexture = Atlas.tex("res://tests/fixtures/atlas_demo", "coin")
+	check(t != null and t.region == Rect2(26, 0, 16, 16), "coin region read from the json")
+	if t != null:
+		var c := t.atlas.get_image().get_pixel(26 + 8, 8)
+		check(c.r > 0.85 and c.g > 0.7 and c.b < 0.3, "coin pixel is gold (%s)" % c)
+	check(Atlas.names("res://tests/fixtures/atlas_demo").size() == 3, "three images in the sheet")
+	check(Atlas.tex("res://tests/fixtures/atlas_demo", "coin") == t, "atlas pieces are cached")
+
+
+## Quality tiers: LOW sets low graphics + a smaller 3D render, HIGH undoes it, the pick is saved.
+func test_quality_tiers() -> void:
+	var Q = preload("res://scripts/quality.gd")
+	var st: Node = root.get_node_or_null("Settings")
+	check(st != null, "Settings autoload present")
+	if st == null:
+		return
+	Q.apply(self, 0)
+	check(st.get_value("low_graphics") == true and st.get_value("tier") == 0 and is_equal_approx(root.scaling_3d_scale, 0.7), "LOW applies")
+	Q.apply(self, 2)
+	check(st.get_value("low_graphics") == false and st.get_value("tier") == 2 and is_equal_approx(root.scaling_3d_scale, 1.0), "HIGH applies")
+	check(Q.NAMES.size() == 3 and Q.SCALE.size() == 3, "three tiers")
+
+
+## The rulebook stays split: every standards/ file is listed in the GROK_STANDARDS.md index,
+## every link in the index exists, and no topic file grows past 60 lines (load only what you need).
+func test_standards_index() -> void:
+	var index := FileAccess.get_file_as_string("res://GROK_STANDARDS.md")
+	check(index.length() > 0, "GROK_STANDARDS.md index exists")
+	var d := DirAccess.open("res://standards")
+	check(d != null, "standards/ folder exists")
+	if d == null:
+		return
+	var count := 0
+	for f in d.get_files():
+		if not f.ends_with(".md"):
+			continue
+		count += 1
+		check(("standards/" + f) in index, f + " is listed in the index")
+		var lines := FileAccess.get_file_as_string("res://standards/" + f).split("\n").size()
+		check(lines <= 60, "%s is short (%d lines)" % [f, lines])
+	check(count >= 10, "topic files present")
+	for m in RegEx.create_from_string("\\((standards/[^)]+)\\)").search_all(index):
+		check(FileAccess.file_exists("res://" + m.get_string(1)), m.get_string(1) + " exists")
+
+
+## Your own music: GAME MUSIC off mutes only the Music bus; sound effects keep playing. On iPhone
+## the game mixes with other apps' audio. (Android: Godot never grabs audio focus, so Spotify etc.
+## keep playing; never add a plugin that does.)
+func test_play_your_own_music() -> void:
+	var s: Node = root.get_node("Settings")
+	var music := AudioServer.get_bus_index("Music")
+	var sfx := AudioServer.get_bus_index("SFX")
+	s.set_value("game_music", false)
+	check(AudioServer.is_bus_mute(music) and not AudioServer.is_bus_mute(sfx), "GAME MUSIC off mutes music only")
+	s.set_value("game_music", true)
+	check(not AudioServer.is_bus_mute(music), "GAME MUSIC on brings it back")
+	check(ProjectSettings.get_setting("audio/general/ios/mix_with_others", false), "iPhone mixes with other apps' music")
+
+
+## Battery saver: paused/menu/idle = 30 fps, background = 5 fps + low-processor, play = full speed.
+func test_battery_saver_states() -> void:
+	var b: Node = root.get_node("Battery")
+	b.set_state("saver")
+	check(Engine.max_fps == 30, "saver caps at 30 fps")
+	b.set_state("background")
+	check(Engine.max_fps == 5 and OS.low_processor_usage_mode, "background drops to 5 fps, low-processor mode")
+	b.set_state("play")
+	check(Engine.max_fps == 60 and not OS.low_processor_usage_mode, "play is full speed")
+
+
+## 7. Coach hints are short (no text walls).
+func test_coach_hints_short() -> void:
+	var re := RegEx.create_from_string('Coach\\.teach\\([^,]+,\\s*"[^"]+",\\s*"([^"]+)"')
+	for f in ["res://scripts/character_test.gd", "res://scripts/game.gd"]:
+		if not FileAccess.file_exists(f):
+			continue
+		for m in re.search_all(FileAccess.get_file_as_string(f)):
+			check(m.get_string(1).split(" ", false).size() <= 4, "hint '%s' is 4 words or fewer" % m.get_string(1))
+
+
+func test_tune_saves_applies_and_reports() -> void:
+	var Tune = preload("res://scripts/tune_panel.gd")
+	var feel: Node = root.get_node("Feel")
+	var dm: Node = root.get_node("DebugMenu")
+	Tune.clear()
+	check(feel.is_in_group("tunable") and "feel" in Tune.kinds(self), "Feel is tunable")
+	check(dm.tune_defaults.get("feel.shake_scale") == 1.0, "code value remembered")
+	Tune.save_value("feel", "shake_scale", 2.0)
+	feel.shake_scale = 1.0
+	Tune.apply(feel)
+	check(is_equal_approx(feel.shake_scale, 2.0), "saved value applied")
+	var lines: PackedStringArray = Tune.changed_lines(self, dm.tune_defaults)
+	check("feel.shake_scale = 2.0 (code 1.0)" in lines, "changed value reported: %s" % [lines])
+	check("labels=tuning" in Tune.share_url("x"), "share link files a tuning issue")
+	Tune.clear()
+	feel.shake_scale = 1.0
+	check(Tune.saved("feel", "shake_scale") == null, "reset clears saved values")
+
+
+## Real audio: a converted clip (.ogg/.mp3 from tools/audio_intake.py) beats the placeholder .wav of
+## the same name, a missing name is silent, and music_* clips loop without touching their .import.
+func test_audio_prefers_real_clips() -> void:
+	var a: Node = root.get_node("Audio")
+	var dir := "res://tests/fixtures/audio/"
+	check(a.find_clip("pick", dir) == dir + "pick.ogg", "ogg beats the placeholder wav")
+	check(a.find_clip("only", dir) == dir + "only.wav", "wav still plays when it's all there is")
+	check(a.find_clip("nope", dir) == "", "a missing sound resolves to nothing")
+	var m: AudioStream = a.load_clip("music_pick", dir)
+	check(m is AudioStreamOggVorbis and m.loop, "music_* ogg loops")
+	var s: AudioStream = a.load_clip("pick", dir)
+	check(s is AudioStreamOggVorbis and not s.loop, "sound effects don't loop")
+	a.sfx("no_such_sound")
+	check(a.missing.has("no_such_sound"), "a sound with no clip is remembered as missing (autoplay AUDIO PASS)")
+	a.step("lava")
+	check(not a.missing.has("step_lava"), "an unknown footstep surface falls back to stone, not missing")
+	a.missing.clear()
+
+
+# ================================================================ rnddnd slice 1
+
+## A table plus seats wired through JSON text, the way the network carries them (numbers arrive as
+## floats, nothing is shared by reference). `online[peer] = false` cuts a seat's cable.
+class Rig:
+	var table: RefCounted
+	var clients: Array = []
+	var online: Dictionary = {}
+	var persist_next := false                         # the next join keeps its seat key on "this device"
+
+	func _init(game_seed: int, solo := false) -> void:
+		table = Table.open(game_seed, {}, solo)
+		table.outbox.connect(_deliver)
+
+	func _deliver(peer: int, msg: Dictionary) -> void:
+		if peer < clients.size() and online.get(peer, false):
+			clients[peer].on_msg(JSON.parse_string(JSON.stringify(msg)))
+
+	func join(role: String, who: String, token := "") -> RefCounted:
+		var c: RefCounted = Client.new()
+		c.persist = persist_next                          # only the seat under test writes its key to disk
+		persist_next = false
+		var peer := clients.size()
+		c.role = role
+		c.player_name = who
+		c.token = token
+		clients.append(c)
+		online[peer] = true
+		c.send.connect(func(m: Dictionary):
+			if online.get(peer, false):
+				table.handle(peer, JSON.parse_string(JSON.stringify(m))))
+		c.hello()
+		return c
+
+	func cut(c: RefCounted) -> void:
+		var peer := clients.find(c)
+		online[peer] = false
+		table.drop(peer)
+
+	## Let every seat's bot act until the session ends (or `turns` actions were taken).
+	func play(turns := 400, hands: Array = ["blade", "torch", "lockpick", "empty"]) -> int:
+		var n := 0
+		while table.state.phase != "ended" and n < turns:
+			n += 1
+			if Rules.mob_turn_due(table.state):
+				table.tick(table.mob_delay + 0.1)
+				continue
+			var moved := false
+			for i in clients.size():
+				var a: Dictionary = Bot.next_action(clients[i].view, hands[i % hands.size()])
+				if not a.is_empty():
+					clients[i].act(a)
+					moved = true
+					break
+			if not moved:
+				break
+		return n
+
+
+func _strip(state: Dictionary) -> String:
+	var d := state.duplicate(true)
+	d.erase("log")
+	d.erase("persona")
+	d.erase("next_log")
+	d.erase("done")                                             # action ids carry a per-phone random tag
+	return JSON.stringify(d)
+
+
+func test_rnd_room_is_sound() -> void:
+	var s := Rules.new_state(7)
+	for n in 4:
+		check(Rules.find_tiles(str(n + 1)).size() == 1, "one start for hero %d" % (n + 1))
+		Rules.add_hero(s, "s%d" % n, "")
+	check(Rules.heroes(s).size() == 4 and Rules.add_hero(s, "s9", "") == "", "four heroes, a fifth is turned away")
+	check(Rules.mobs(s).size() == 2, "two skeletons in the room")
+	var lone := Rig.new(1, true)
+	var only: RefCounted = lone.join("player", "Solo")
+	only.act({"t": "start"})
+	check(Rules.mobs(lone.table.state).size() == 1, "a lone hero meets one skeleton, not two (solo is not punished)")
+	var hidden := true
+	for h in Rules.heroes(s):
+		for m in Rules.mobs(s):
+			if Rules.can_see(s, s.actors[h], int(s.actors[m].x), int(s.actors[m].y)):
+				hidden = false
+	check(hidden, "no skeleton is in sight from the starting corner (the fight is found, not given)")
+	var door: Vector2i = Rules.find_tiles("D")[0]
+	check(not Rules.los(s, 5, 2, 9, 2) and not Rules.walkable(s, door.x, door.y), "shut door blocks sight and feet")
+	s.flags.door = true
+	check(Rules.los(s, 5, 2, 9, 2) and Rules.walkable(s, door.x, door.y), "open door lets both through")
+	check(not Rules.los(s, 1, 2, 5, 2), "a pillar breaks line of sight (split-party views differ)")
+
+
+func test_rnd_solo_session_finishes_and_replays_the_same() -> void:
+	var texts: Array = []
+	for run in 2:
+		var rig := Rig.new(4242, true)
+		var c: RefCounted = rig.join("player", "Duff")
+		c.act({"t": "start"})
+		check(rig.table.state.phase == "opening", "start deals the opening")
+		check(str(c.view.actors[c.view.you].secret) != "", "the phone holds one private secret card")
+		var n := rig.play()
+		check(rig.table.state.phase == "ended" and str(rig.table.state.ending) in ["cleared", "slipped", "fallen"],
+			"a lone hero reaches an ending (%s after %d actions)" % [rig.table.state.ending, n])
+		check(bool(rig.table.state.flags.first_roll), "the first roll happened on the phone")
+		texts.append(_strip(rig.table.state))
+	check(texts[0] == texts[1], "same seed + same choices = the same session, die for die")
+
+
+func test_rnd_personality_never_bends_the_dice() -> void:
+	var states: Array = []
+	var voices: Array = []
+	for persona in ["enabler", "torch", "host"]:
+		var rig := Rig.new(99, true)
+		var c: RefCounted = rig.join("player", "Solo")
+		c.act({"t": "persona", "persona": persona})
+		c.act({"t": "start"})
+		rig.play()
+		states.append(_strip(rig.table.state))
+		var said := ""
+		for e in rig.table.state.log:
+			if e.kind == "say":
+				said += str(e.text)
+		voices.append(said)
+	check(states[0] == states[1] and states[1] == states[2], "three DMs, one outcome: positions, health, dice all equal")
+	check(voices[0] != voices[1] and voices[1] != voices[2] and voices[0] != "", "the three DMs do sound different")
+
+
+func test_rnd_narration_stays_short() -> void:
+	var nar: RefCounted = Narrator.new()
+	var tally := {"count": 0, "worst": 0}                      # lambdas copy plain locals: count in a Dictionary
+	for persona in Narrator.PERSONAS:
+		for beat in Narrator.Stub.LINES[persona]:
+			for i in 3:
+				nar.narrate(beat, {"who": "Barbarian", "target": "Skeleton Warrior", "dmg": 12, "hands": ["torch"]}, persona, func(lines: Array):
+					tally.count += lines.size()
+					check(lines.size() <= (3 if beat == "opening" else 2), "%s/%s is at most two lines" % [persona, beat])
+					for l in lines:
+						tally.worst = maxi(int(tally.worst), str(l).length()))
+	check(int(tally.count) > 100 and int(tally.worst) <= 80, "every robot-DM line fits a phone (longest %d chars)" % int(tally.worst))
+	var keys: Array = Narrator.Stub.LINES["torch"].keys()
+	for persona in Narrator.PERSONAS:
+		for k in keys:
+			check(Narrator.Stub.LINES[persona].has(k), "%s has the beat %s" % [persona, k])
+
+
+func test_rnd_action_ids_apply_once() -> void:
+	var rig := Rig.new(5, true)
+	var c: RefCounted = rig.join("player", "A")
+	c.act({"t": "start"})
+	c.act({"t": "hand", "item": "empty"})
+	c.act({"t": "listen"})
+	var st: Dictionary = rig.table.state
+	var move := {"t": "move", "to": [3, 3], "id": "same-1"}
+	check(Rules.apply(st, {"seat": c.seat, "role": "player"}, move).ok, "the move lands")
+	var after_moves := int(st.moves)
+	var rng_was: int = st.rng
+	var again: Dictionary = Rules.apply(st, {"seat": c.seat, "role": "player"}, move)
+	check(again.ok and again.dup and int(st.moves) == after_moves, "the same move id again changes nothing")
+	# A resent attack must not roll a second die.
+	st.actors["mob_minion"].x = int(st.actors["pc_1"].x) + 1
+	st.actors["mob_minion"].y = int(st.actors["pc_1"].y)
+	var hit := {"t": "attack", "target": "mob_minion", "id": "same-2"}
+	Rules.apply(st, {"seat": c.seat, "role": "player"}, hit)
+	rng_was = st.rng
+	var hp_was := int(st.actors["mob_minion"].hp)
+	var redo: Dictionary = Rules.apply(st, {"seat": c.seat, "role": "player"}, hit)
+	check(redo.dup and st.rng == rng_was and int(st.actors["mob_minion"].hp) == hp_was, "a resent attack does not reroll")
+
+
+func test_rnd_each_screen_gets_only_its_truth() -> void:
+	var rig := Rig.new(11)
+	var ann: RefCounted = rig.join("player", "Ann")
+	var bo: RefCounted = rig.join("player", "Bo")
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var tv: RefCounted = rig.join("tv", "TV")
+	check(rig.table.state.dm == "human", "a DM seat makes it a human-run table")
+	check(rig.join("dm", "Second").seat == "", "a second DM is turned away")
+	dm.act({"t": "start"})
+	ann.act({"t": "hand", "item": "torch"})
+	bo.act({"t": "hand", "item": "blade"})
+	dm.act({"t": "whisper", "to": ann.seat, "text": "The red scarf is yours."})
+	dm.act({"t": "dm_roll", "sides": 20, "public": false})
+	dm.act({"t": "dm_roll", "sides": 20, "public": true})
+	var tv_text := JSON.stringify(tv.view)
+	var bo_text := JSON.stringify(bo.view)
+	var ann_text := JSON.stringify(ann.view)
+	check("red scarf is yours" in ann_text, "Ann gets her whisper")
+	check(not "red scarf is yours" in bo_text and not "red scarf is yours" in tv_text, "Bo and the TV never see Ann's whisper")
+	check("The DM rolls" in tv_text and not "behind the screen" in tv_text and not "behind the screen" in bo_text
+		and "behind the screen" in JSON.stringify(dm.view), "the public roll is on the TV, the private one stays with the DM")
+	check(not "\"secret\"" in tv_text and not "\"inv\"" in tv_text, "the TV carries no secrets or bags")
+	check(str(ann.view.actors[ann.view.you].secret) != "" and not bo.view.actors[ann.view.you].has("secret"), "your secret card is yours alone")
+	check(not tv.view.actors.has("mob_minion") and not ann.view.actors.has("mob_minion"), "unseen skeletons are not on the TV or the phones")
+	check(dm.view.actors.has("mob_minion") and dm.view.actors["mob_minion"].has("hp"), "the DM phone sees everything")
+	rig.table.state.actors["mob_minion"].seen = true
+	dm.act({"t": "say", "text": "It rattles."})
+	check(tv.view.actors.has("mob_minion") and not tv.view.actors["mob_minion"].has("hp"), "a seen skeleton shows, its health does not")
+	dm.act({"t": "reveal", "target": "mob_minion"})
+	check(tv.view.actors["mob_minion"].has("hp"), "the DM reveals health to the table when they choose")
+	ann.act({"t": "set_hp", "target": "mob_minion", "hp": 1})
+	check(int(rig.table.state.actors["mob_minion"].hp) > 1, "a player cannot make DM rulings")
+	dm.act({"t": "set_hp", "target": ann.view.you, "hp": 5})
+	check(int(ann.view.actors[ann.view.you].hp) == 5, "the human DM has the last word on a hero's health")
+	var before := int(rig.table.state.rev)
+	tv.act({"t": "end"})
+	tv.act({"t": "start"})
+	tv.act({"t": "persona", "persona": "enabler"})
+	check(int(rig.table.state.rev) == before and str(rig.table.state.persona) == "torch", "the TV can only watch: its actions are refused")
+	var lobby := Rig.new(12)
+	lobby.join("player", "P")
+	var screen: RefCounted = lobby.join("tv", "TV")
+	screen.act({"t": "start"})
+	check(lobby.table.state.phase == "lobby", "the TV cannot start the game either")
+	for e in tv.view.log:
+		check(str(e.vis) == "all", "TV log line is public: " + str(e.text))
+
+
+func test_rnd_turns_pass_and_only_the_active_hero_acts() -> void:
+	var rig := Rig.new(21)
+	var a: RefCounted = rig.join("player", "A")
+	var b: RefCounted = rig.join("player", "B")
+	a.act({"t": "start"})
+	a.act({"t": "hand", "item": "empty"})
+	check(rig.table.state.phase == "opening", "waits until every hand is chosen")
+	b.act({"t": "hand", "item": "torch"})
+	check(rig.table.state.phase == "explore" and str(a.view.active) == str(a.view.you), "first seat goes first")
+	var bx := int(b.view.actors[b.view.you].x)
+	b.act({"t": "move", "to": [bx + 1, int(b.view.actors[b.view.you].y)]})
+	check(int(b.view.actors[b.view.you].x) == bx, "B cannot move on A's turn")
+	a.act({"t": "move", "to": [2, 2]})
+	check(int(a.view.actors[a.view.you].x) == 1, "nobody moves before the first roll")
+	a.act({"t": "listen"})
+	check(int(a.view.moves) == 5, "empty hands move one tile further (4 + 1)")
+	b.act({"t": "move", "to": [bx + 1, int(b.view.actors[b.view.you].y)]})
+	b.act({"t": "end"})
+	check(int(b.view.actors[b.view.you].x) == bx and str(a.view.active) == str(a.view.you), "B can neither walk nor end the turn while it is A's turn")
+	a.act({"t": "move", "to": [2, 3]})
+	check(int(b.view.actors[a.view.you].x) == 2 and int(b.view.actors[a.view.you].y) == 3, "B's phone follows A's hero (spectate data)")
+	a.act({"t": "move", "to": [6, 6]})
+	check(int(a.view.actors[a.view.you].x) == 2, "a move past the allowance is refused")
+	a.act({"t": "end"})
+	check(str(b.view.active) == str(b.view.you) and int(b.view.moves) == 4, "the turn passes to B with a fresh allowance")
+	b.act({"t": "face", "f": 2})
+	a.act({"t": "face", "f": 0})
+	check(int(b.view.actors[a.view.you].f) == 0, "looking around is free, even off-turn")
+
+
+func test_rnd_guest_rejoins_the_same_seat() -> void:
+	var rig := Rig.new(33)
+	var a: RefCounted = rig.join("player", "A")
+	var b: RefCounted = rig.join("player", "B")
+	a.act({"t": "start"})
+	a.act({"t": "hand", "item": "lockpick"})
+	b.act({"t": "hand", "item": "blade"})
+	a.act({"t": "listen"})
+	a.act({"t": "end"})
+	var seat_was: String = b.seat
+	var token_was: String = b.token
+	check(not rig.join("player", "Stranger").seat != "", "a stranger cannot take a seat mid-game")
+	rig.cut(b)
+	# B taps a move while its phone is offline: the action waits, with its id.
+	b.act({"t": "move", "to": [2, 3]})
+	check(b.pending.size() == 1 and int(rig.table.state.actors["pc_2"].x) == 1, "the offline tap has not reached the host")
+	var on_list := false
+	for s in a.view.seats:
+		if str(s.name) == "B":
+			on_list = not bool(s.on)
+	check(on_list, "the table shows B as away")
+	# Same phone comes back: new connection, same token, and it resends what it owed.
+	var b2: RefCounted = rig.join("player", "B", token_was)
+	check(b2.seat == seat_was and str(b2.view.you) == "pc_2", "same token = same seat and hero")
+	check(b2.view.actors["pc_2"].inv.has("Blade"), "the bag survived the drop")
+	b2.pending = b.pending.duplicate(true)
+	b2.on_msg({"t": "welcome", "seat": b2.seat, "token": b2.token, "role": "player", "session": b2.session})
+	check(int(rig.table.state.actors["pc_2"].x) == 2 and b2.pending.is_empty(), "the owed move lands once after the rejoin")
+	var moves := int(rig.table.state.moves)
+	b2.send.emit({"t": "act", "a": {"t": "move", "to": [2, 3], "id": b.pending.keys()[0]}})
+	check(int(rig.table.state.moves) == moves, "sending it a second time changes nothing")
+	check(rig.join("player", "B", "not-the-token").seat == "", "a wrong token does not get the seat")
+
+
+func test_rnd_seat_keys_are_not_guessable_from_the_dice() -> void:
+	var one := Rig.new(555)
+	var two := Rig.new(555)
+	var a: RefCounted = one.join("player", "A")
+	var b: RefCounted = two.join("player", "B")
+	check(one.table.session != two.table.session and a.token != b.token and a.token.length() >= 16,
+		"two tables with the same dice seed still have different sessions and seat keys")
+	check(two.join("player", "Thief", a.token).seat != b.seat, "a key from one table opens nothing at another")
+
+
+func test_rnd_host_restart_keeps_the_table() -> void:
+	var rig := Rig.new(77)
+	var a: RefCounted = rig.join("player", "A")
+	var b: RefCounted = rig.join("player", "B")
+	a.act({"t": "start"})
+	a.act({"t": "hand", "item": "torch"})
+	b.act({"t": "hand", "item": "blade"})
+	a.act({"t": "listen"})
+	a.act({"t": "move", "to": [2, 2]})
+	var saved := JSON.stringify(JSON.from_native(rig.table.snapshot()))
+	var want := _strip(rig.table.state)
+	var next_die := Rules.roll(rig.table.state, 20)
+	var back: RefCounted = Table.restore(JSON.to_native(JSON.parse_string(saved)))
+	check(_strip(back.state) == want, "the table comes back exactly (positions, bags, turn, dice state)")
+	check(Rules.roll(back.state, 20) == next_die, "the next die after a restart is the die it would have been")
+	check(back.session == rig.table.session and str(back.seats[a.seat].token) == a.token, "same session, same seat keys")
+	var got: Array = []
+	back.outbox.connect(func(_p: int, m: Dictionary): got.append(m))
+	back.handle(5, {"t": "hello", "name": "A", "role": "player", "token": a.token})
+	check(got.size() > 0 and str(got[0].get("seat", "")) == a.seat, "a guest walks back into the restarted table with its old key")
+
+
+func test_rnd_two_endings_plus_the_bad_one() -> void:
+	for want in ["slipped", "cleared", "fallen"]:
+		var rig := Rig.new(3, true)
+		var c: RefCounted = rig.join("player", "A")
+		c.act({"t": "start"})
+		c.act({"t": "hand", "item": "blade"})
+		c.act({"t": "listen"})
+		var st: Dictionary = rig.table.state
+		var out: Vector2i = Rules.find_tiles("x")[0]
+		if want == "fallen":
+			st.actors["pc_1"].hp = 1
+			st.actors["mob_minion"].hit = 99
+			st.actors["mob_minion"].x = 2
+			st.actors["mob_minion"].y = int(st.actors["pc_1"].y)
+			c.act({"t": "attack", "target": "mob_minion"})
+			for i in 12:
+				if st.phase == "ended":
+					break
+				if Rules.mob_turn_due(st):
+					rig.table.tick(5.0)
+				else:
+					c.act({"t": "end"})
+		else:
+			if want == "cleared":
+				for m in Rules.mobs(st):
+					st.actors[m].alive = false
+			st.actors["pc_1"].x = out.x
+			st.actors["pc_1"].y = out.y
+			c.act({"t": "leave"})
+		check(st.phase == "ended" and str(st.ending) == want, "ending '%s' is reachable (got '%s')" % [want, st.ending])
+		var card := ""
+		for e in c.view.log:
+			if e.kind == "say":
+				card = str(e.text)
+		check(card != "", "the '%s' ending gets an epilogue line" % want)
+
+
+func test_rnd_strongest_phone_hosts() -> void:
+	var tv := {"id": "a-tv", "can_host": false, "cores": 16, "ram_mb": 32000, "plugged": true, "battery": 100}
+	var old := {"id": "b-old", "can_host": true, "cores": 4, "ram_mb": 3000, "plugged": false, "battery": 80}
+	var s26 := {"id": "c-s26", "can_host": true, "cores": 8, "ram_mb": 12000, "plugged": false, "battery": 60}
+	var dying := {"id": "d-dying", "can_host": true, "cores": 8, "ram_mb": 12000, "plugged": false, "battery": 9}
+	check(Election.pick([tv, old, s26]) == "c-s26", "the strongest phone hosts, and the TV never does")
+	check(Election.pick([s26, old, tv]) == Election.pick([tv, old, s26]), "every phone picks the same host from the same list")
+	check(Election.pick([dying, s26]) == "c-s26", "a phone about to die is not the referee")
+	check(Election.pick([tv]) == "", "a room of only screens has no host")
+	var twin := s26.duplicate()
+	twin.id = "b-twin"
+	check(Election.pick([s26, twin]) == "b-twin" and Election.pick([twin, s26]) == "b-twin", "ties break the same way everywhere")
+
+
+func test_rnd_qr_matches_reference() -> void:
+	var ref: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/qr_ref.json"))
+	for c in ref.cases:
+		var mine := QR.rows(str(c.text), int(c.mask))
+		var same: bool = mine.size() == c.rows.size()
+		for i in mini(mine.size(), c.rows.size()):
+			same = same and mine[i] == str(c.rows[i])
+		check(same, "QR version %d matches the reference matrix" % int(c.version))
+	check(QR.encode("z".repeat(400)).is_empty(), "text too long for the code is refused, not truncated")
+	var auto := QR.encode("http://192.168.43.1:8377/?s=abc234&w=8378")
+	check(auto.size() == 29, "the join link fits a 29x29 code (version 3)")
+
+## Codex review 6431914765, blocker 1: a phone that held a private seat (player or DM) and joins
+## again as the table screen must get a plain table-screen seat. Both ways in are closed: what the
+## device stored for the TV role (nothing), and the private key shown while asking for TV.
+func test_rnd_tv_rejoin_never_brings_back_a_private_seat() -> void:
+	for was in ["player", "dm"]:
+		var rig := Rig.new(41)
+		var host: RefCounted = rig.join("player", "Host")
+		var dm: RefCounted = null
+		var kit: RefCounted = null
+		rig.persist_next = true
+		if was == "dm":
+			kit = rig.join("dm", "Kit")
+			dm = kit
+		else:
+			kit = rig.join("player", "Kit")
+			dm = rig.join("dm", "Dee")
+		host.act({"t": "start"})
+		host.act({"t": "hand", "item": "torch"})
+		if was == "player":
+			kit.act({"t": "hand", "item": "blade"})
+		dm.act({"t": "whisper", "to": host.seat if was == "dm" else kit.seat, "text": "Marrow knows your name."})
+		dm.act({"t": "dm_roll", "sides": 20, "public": false})
+		var sess: String = rig.table.session
+		check(Client.recall(sess, was) == kit.token and kit.token != "", "%s: the seat key is kept under its own role" % was)
+		check(Client.recall(sess, "tv") == "", "%s: nothing is kept for the table-screen role" % was)
+		rig.cut(kit)
+		var honest: RefCounted = rig.join("tv", "", Client.recall(sess, "tv"))
+		var forced: RefCounted = rig.join("tv", "", kit.token)       # an old or hostile client shows the private key
+		for t in [honest, forced]:
+			var text := JSON.stringify(t.view)
+			check(str(t.role) == "tv" and str(t.view.get("role", "")) == "tv" and t.seat != "" and t.seat != kit.seat,
+				"%s -> TV: a new table-screen seat, not the old one" % was)
+			check(str(t.view.get("you", "x")) == "" and not "\"secret\"" in text and not "\"inv\"" in text,
+				"%s -> TV: no private card, no bag" % was)
+			check(not "Marrow knows your name" in text and not "behind the screen" in text and not "\"hint\"" in text,
+				"%s -> TV: no whisper, no DM roll, no prompt card" % was)
+			check(not t.view.actors.has("mob_minion"), "%s -> TV: no unseen skeleton" % was)
+			var before := _strip(rig.table.state)
+			var rev := int(rig.table.state.rev)
+			for a in [{"t": "end"}, {"t": "listen"}, {"t": "move", "to": [2, 2]}, {"t": "start"}, {"t": "skip"},
+					{"t": "dm_roll", "sides": 20}, {"t": "whisper", "to": host.seat, "text": "x"}, {"t": "set_hp", "target": "pc_1", "hp": 1}]:
+				t.act(a)
+			check(_strip(rig.table.state) == before and int(rig.table.state.rev) == rev, "%s -> TV: no action rights at all" % was)
+		check(int(rig.table.seats[kit.seat].peer) < 0 and str(rig.table.seats[kit.seat].role) == was, "%s: the private seat is still there, still away" % was)
+		# The same phone coming back in the SAME role still gets its seat, with its private truth.
+		var back: RefCounted = rig.join(was, "Kit", Client.recall(sess, was))
+		var mine := JSON.stringify(back.view)
+		check(back.seat == kit.seat and str(back.role) == was, "%s: same-role rejoin keeps the seat" % was)
+		if was == "player":
+			check(str(back.view.actors[back.view.you].secret) != "" and "Marrow knows your name" in mine, "player: card and whisper are back on the right phone")
+		else:
+			check("behind the screen" in mine and back.view.actors.has("mob_minion"), "dm: the DM's private roll and full map are back on the DM phone")
+	# Last line of defence on the screen side: a welcome for another role is never adopted or shown.
+	var c: RefCounted = Client.new()
+	c.persist = false
+	c.role = "tv"
+	var said: Array = []
+	c.refused.connect(func(why: String): said.append(why))
+	c.on_msg({"t": "welcome", "seat": "s2", "token": "k", "role": "player", "session": "x"})
+	c.on_msg({"t": "view", "v": {"role": "player", "you": "pc_2", "actors": {}}})
+	check(c.view.is_empty() and c.seat == "" and c.token == "" and said.size() == 1, "a screen that asked to be the TV never adopts or draws a player seat")
+
+
+## Codex review 6431914765, blocker 2: START belongs to the host phone's own seat or the DM seat.
+func test_rnd_only_the_host_or_the_dm_starts_the_table() -> void:
+	var rig := Rig.new(52)
+	var host: RefCounted = rig.join("player", "Host")                # first seat = the host phone's own door
+	var guest: RefCounted = rig.join("player", "Guest")
+	var before := _strip(rig.table.state)
+	var rev := int(rig.table.state.rev)
+	guest.act({"t": "start"})
+	guest.send.emit({"t": "act", "a": {"t": "start", "host": true, "id": "forged-1"}})   # a forged flag is just data
+	var dealt := false
+	for id in Rules.heroes(rig.table.state):
+		dealt = dealt or str(rig.table.state.actors[id].secret) != ""
+	check(rig.table.state.phase == "lobby" and _strip(rig.table.state) == before and int(rig.table.state.rev) == rev,
+		"a guest's START changes nothing: phase, dice state and seats are as they were")
+	check(not dealt and rig.table.state.log.is_empty(), "no secret cards were dealt")
+	check(rig.join("player", "Late").seat != "", "the door is still open for a late player")
+	host.act({"t": "start"})
+	check(rig.table.state.phase == "opening" and Rules.heroes(rig.table.state).size() == 3, "the host phone's own seat starts the table")
+	var two := Rig.new(53)
+	two.join("player", "Host")
+	var dm: RefCounted = two.join("dm", "Dee")                       # a guest phone, but it holds the DM seat
+	dm.act({"t": "start"})
+	check(two.table.state.phase == "opening", "the dungeon master's seat starts the table")
+	var solo := Rig.new(54, true)
+	var only: RefCounted = solo.join("player", "Solo")
+	only.act({"t": "start"})
+	check(solo.table.state.phase == "opening", "a solo player starts their own table")
+	var raw := Rules.new_state(9)
+	Rules.add_hero(raw, "s1", "A")
+	check(not Rules.apply(raw, {"seat": "s1", "role": "player"}, {"t": "start"}).ok and raw.phase == "lobby",
+		"the rules refuse START from a player seat that is not the host's")
+
+
+# ---------------------------------------------------------------- the live robot DM (server/dm_server.mjs)
+
+## A stand-in for Net's HTTP call. `mode`: "live" answers at once, "late" keeps every answer until
+## flush(), "down" never gets through, "cap" is the server's "monthly cap reached", "junk" is a
+## server that answers with things a table must not show.
+class FakeDM:
+	var mode := "live"
+	var bodies: Array = []
+	var waiting: Array = []
+
+	func ask(body: Dictionary, done: Callable) -> void:
+		bodies.append(body)
+		match mode:
+			"live":
+				done.call(200, {"lines": ["(live) %s" % str(body.beat)]})
+			"late":
+				waiting.append(func(): done.call(200, {"lines": ["(live) %s" % str(body.beat)]}))
+			"hang":                                                 # no answer until the phone's own timeout
+				waiting.append(func(): done.call(0, {}))
+			"down":
+				done.call(0, {})
+			"cap":
+				done.call(402, {"error": "cap"})
+			"junk":
+				done.call(200, {"lines": ["You lose 99 health and find 40 gold.", 7, "", null]})
+
+	## Deliver the kept answers, last one first: the worst order a network can manage.
+	func flush() -> void:
+		var all := waiting
+		waiting = []
+		all.reverse()
+		for w in all:
+			w.call()
+
+
+func _live_rig(game_seed: int, fake: FakeDM) -> Rig:
+	var rig := Rig.new(game_seed, true)
+	var remote := Narrator.Remote.new()
+	remote.transport = fake.ask
+	remote.table = str(rig.table.session)
+	rig.table.narrator.use(remote)
+	return rig
+
+
+func _solo_run(rig: Rig) -> RefCounted:
+	var c: RefCounted = rig.join("player", "Solo")
+	c.act({"t": "persona", "persona": "torch"})
+	c.act({"t": "start"})
+	rig.play()
+	return c
+
+
+func _said(state: Dictionary) -> PackedStringArray:
+	var out: PackedStringArray = []
+	for e in state.log:
+		if str(e.kind) in ["say", "whisper"]:
+			out.append(str(e.text))
+	return out
+
+
+func test_rnd_live_dm_narrates_and_never_bends_the_dice() -> void:
+	var plain := Rig.new(99, true)
+	_solo_run(plain)
+	var fake := FakeDM.new()
+	var live := _live_rig(99, fake)
+	var seat := _solo_run(live)
+	check(live.table.state.phase == "ended", "a session with the live DM reaches its ending")
+	check(_strip(live.table.state) == _strip(plain.table.state), "live DM or authored lines: the same dice, health, positions and ending")
+	var said := _said(live.table.state)
+	var from_server := 0
+	for l in said:
+		from_server += 1 if l.begins_with("(live) ") else 0
+	check(said.size() > 5 and from_server == said.size(), "every spoken line came from the server (%d of %d)" % [from_server, said.size()])
+	check(live.table.narrator.provider.live == fake.bodies.size() and live.table.narrator.provider.fell_back == 0, "no authored line was needed")
+	check(bool(seat.view.get("live", false)), "the seat is told the robot DM is live")
+	check(not bool(plain.clients[0].view.get("live", true)), "and told it is not, without a server")
+	# A slow server: every answer arrives after the game is over. The dice were not waiting for it.
+	var slow_fake := FakeDM.new()
+	slow_fake.mode = "late"
+	var slow := _live_rig(99, slow_fake)
+	var slow_seat := _solo_run(slow)
+	check(slow.table.state.phase == "ended" and _said(slow.table.state).is_empty(), "the table finished with every line still on its way")
+	var no_rev := func(st: Dictionary) -> String:                 # `rev` only counts updates sent to seats
+		var d: Dictionary = JSON.parse_string(_strip(st))
+		d.erase("rev")
+		return JSON.stringify(d)
+	check(no_rev.call(slow.table.state) == no_rev.call(plain.table.state), "a slow DM changes nothing but when the words arrive")
+	var rev_before := int(slow_seat.view.rev)
+	slow_fake.flush()
+	check(_said(slow.table.state) == said, "late lines are spoken in the order their beats happened, even when they arrive backwards")
+	check(int(slow_seat.view.rev) > rev_before and str(slow_seat.view.log[-1].text) == str(slow.table.state.log[-1].text), "late lines are sent on to the seats")
+
+
+func test_rnd_live_dm_falls_back_to_authored_lines() -> void:
+	var plain := Rig.new(42, true)
+	_solo_run(plain)
+	var want := _said(plain.table.state)
+	for mode in ["down", "cap", "junk"]:
+		var fake := FakeDM.new()
+		fake.mode = mode
+		var rig := _live_rig(42, fake)
+		_solo_run(rig)
+		check(rig.table.state.phase == "ended", "%s: the table still finishes" % mode)
+		check(_said(rig.table.state) == want, "%s: the authored lines cover every beat, word for word" % mode)
+		check(fake.bodies.size() == 1, "%s: after one bad answer the phone stops asking for a while (asked %d times)" % [mode, fake.bodies.size()])
+	# The rest ends: a cap answer rests longer than a dead line.
+	var clock := {"ms": 1000}
+	var fake2 := FakeDM.new()
+	fake2.mode = "cap"
+	var remote := Narrator.Remote.new()
+	remote.transport = fake2.ask
+	remote.now = func() -> int: return int(clock.ms)
+	var got := {"n": 0}
+	var ask := func(): remote.request("door", {"who": "Ann"}, "torch", func(lines: Array): got.n += lines.size())
+	ask.call()
+	clock.ms += remote.rest_error_ms + 1
+	ask.call()
+	check(fake2.bodies.size() == 1, "over the cap: still resting after the short rest")
+	clock.ms += remote.rest_cap_ms
+	fake2.mode = "live"
+	ask.call()
+	check(fake2.bodies.size() == 2 and remote.live == 1 and int(got.n) == 3, "after the long rest it asks again, and every beat got a line meanwhile")
+	fake2.mode = "down"
+	ask.call()
+	clock.ms += remote.rest_error_ms + 1
+	fake2.mode = "live"
+	ask.call()
+	check(fake2.bodies.size() == 4, "a dead line rests for the short rest only")
+	# A transport that answers twice is heard once.
+	var twice := Narrator.Remote.new()
+	twice.transport = func(_b: Dictionary, done: Callable):
+		done.call(200, {"lines": ["dust"]})
+		done.call(200, {"lines": ["ash"]})
+	var heard: Array = []
+	twice.request("door", {}, "torch", func(lines: Array): heard.append_array(lines))
+	check(heard == ["dust"], "one beat, one answer")
+
+
+func _play_until(rig: Rig, stop_when: Callable) -> void:
+	var guard := 0
+	while not stop_when.call() and guard < 300:
+		guard += 1
+		rig.play(1)
+
+
+func test_rnd_live_dm_dies_in_the_middle_of_a_fight() -> void:
+	var plain := Rig.new(42, true)
+	_solo_run(plain)
+	var fake := FakeDM.new()
+	var rig := _live_rig(42, fake)
+	var c: RefCounted = rig.join("player", "Solo")
+	c.act({"t": "persona", "persona": "torch"})
+	c.act({"t": "start"})
+	_play_until(rig, func(): return bool(rig.table.state.flags.fight))
+	var before := _said(rig.table.state).size()
+	fake.mode = "hang"                                          # the server is killed: questions go out, nothing comes back
+	var dice := int(rig.table.state.rng)
+	_play_until(rig, func(): return fake.waiting.size() >= 3)
+	check(fake.waiting.size() >= 3 and int(rig.table.state.rng) != dice, "dice are rolled and the fight goes on while %d lines hang" % fake.waiting.size())
+	check(_said(rig.table.state).size() == before, "nothing is said out of turn meanwhile")
+	fake.flush()
+	fake.mode = "down"
+	check(rig.table.narrator.provider.fell_back >= 3 and _said(rig.table.state).size() >= before + 3, "each hung beat gets its built-in line when the wait runs out")
+	rig.play()
+	check(rig.table.state.phase == "ended", "the session plays to its end")
+	var no_rev := func(st: Dictionary) -> String:                 # `rev` only counts updates sent to seats
+		var d: Dictionary = JSON.parse_string(_strip(st))
+		d.erase("rev")
+		return JSON.stringify(d)
+	check(no_rev.call(rig.table.state) == no_rev.call(plain.table.state), "same dice, health and ending as with no server at all")
+	var remote: RefCounted = rig.table.narrator.provider
+	check(_said(rig.table.state).size() == remote.live + remote.fell_back, "every beat was spoken once: %d from the server, %d built in, %d said" % [remote.live, remote.fell_back, _said(rig.table.state).size()])
+
+
+func test_rnd_host_restart_keeps_lines_still_on_their_way() -> void:
+	# Vig's review of 7d5ea58: a line asked for and not yet spoken was lost when the host app restarted.
+	for turns in [1, 6, 14]:
+		var plain := Rig.new(42, true)
+		var fake := FakeDM.new()
+		fake.mode = "late"
+		var rig := _live_rig(42, fake)
+		for r in [plain, rig]:
+			var c: RefCounted = r.join("player", "Solo")
+			c.act({"t": "persona", "persona": "torch"})
+			c.act({"t": "start"})
+			r.play(turns)
+		check(_said(rig.table.state).is_empty() and fake.waiting.size() >= 1, "%d turns in, every line is still on its way (%d)" % [turns, fake.waiting.size()])
+		var saved := JSON.stringify(JSON.from_native(rig.table.snapshot()))
+		var back: RefCounted = Table.restore(JSON.to_native(JSON.parse_string(saved)))
+		check(_said(back.state) == _said(plain.table.state), "%d turns in: after a restart each one is said once, in order, in the built-in words" % turns)
+		var said := _said(back.state)
+		fake.flush()
+		check(_said(back.state) == said, "the old answers never reach the restarted table")
+	# An answer that had arrived but was waiting its turn keeps its own words.
+	var fake2 := FakeDM.new()
+	fake2.mode = "late"
+	var rig2 := _live_rig(42, fake2)
+	var c2: RefCounted = rig2.join("player", "Solo")
+	c2.act({"t": "start"})
+	rig2.play(6)
+	var last: Callable = fake2.waiting.pop_back()
+	last.call()
+	var back2: RefCounted = Table.restore(JSON.to_native(JSON.parse_string(JSON.stringify(JSON.from_native(rig2.table.snapshot())))))
+	var words := _said(back2.state)
+	check(words.size() >= 2 and words[-1].begins_with("(live) ") and not words[0].begins_with("(live) "), "a line that had already come back is kept as it was: %s" % str(words))
+
+
+func test_rnd_an_answer_waiting_its_turn_is_on_the_saved_checkpoint() -> void:
+	# The real path: the phone's own save file, written by Net, read back by CONTINUE.
+	var net: Node = root.get_node("Net")
+	var save: Node = root.get_node("Save")
+	save.clear()
+	var fake := FakeDM.new()
+	fake.mode = "late"
+	net.next_seed = 42
+	net.start_solo("torch", "Solo")
+	var remote := Narrator.Remote.new()
+	remote.transport = fake.ask
+	net.table.narrator.use(remote)
+	net.client.act({"t": "start"})
+	net.client.act({"t": "hand", "item": "blade"})
+	check(fake.waiting.size() >= 2 and save.exists(), "two lines are on their way and the table is saved")
+	var last: Callable = fake.waiting.pop_back()
+	last.call()                                                 # the later one arrives first: it has to wait its turn
+	check(_said(net.table.state).is_empty(), "nothing is spoken out of turn")
+	check(net.resume(save.read()), "the app was closed and CONTINUE opens the table")
+	var words := _said(net.table.state)
+	check(words.size() >= 2 and words[-1].begins_with("(live) ") and not words[0].begins_with("(live) "), "the answer that had arrived kept its words, the other got the built-in line: %s" % str(words))
+	net.stop()
+	save.clear()
+
+
+func test_rnd_a_late_line_never_reaches_the_next_session() -> void:
+	# Quit while a line is on its way, open another table: the old answer must land on nothing.
+	var net: Node = load("res://scripts/rnd_net.gd").new()
+	root.add_child(net)
+	var fake := FakeDM.new()
+	fake.mode = "late"
+	net.next_seed = 42
+	net.start_solo("torch", "Solo")
+	var remote := Narrator.Remote.new()
+	remote.transport = fake.ask
+	net.table.narrator.use(remote)
+	net.client.act({"t": "start"})
+	net.client.act({"t": "hand", "item": "blade"})
+	check(fake.waiting.size() >= 1, "a line is on its way")
+	var old: RefCounted = net.table
+	net.start_solo("host", "Next")
+	var now := str(net.table.session)
+	check(old != net.table and str(net.client.view.session) == now, "another session is open")
+	fake.flush()
+	check(str(net.client.view.session) == now and str(net.client.view.phase) == "lobby", "the old table's answer did not take the screen over")
+	check(_said(old.state).is_empty(), "and it was not spoken anywhere")
+	net.stop()
+	net.queue_free()
+
+
+func test_rnd_live_dm_lines_are_cleaned_on_the_phone() -> void:
+	var R := Narrator.Remote
+	var ctx := {"who": "Ann", "target": "Bo", "dmg": 4}
+	check(R.clean(["Dust.", "", "Bone.", "Ash."], ctx, 2) == ["Dust.", "Bone."], "at most two lines")
+	check(R.clean(["Dust.", "Bone.", "Ash.", "Smoke."], ctx, 3).size() == 3, "three for the opening")
+	check(str(R.clean(["x".repeat(400)], ctx, 2)[0]).length() == Narrator.MAX_CHARS, "a long line is cut")
+	check(R.clean(["Ann hits Bo for 4.", "Bo loses 12 teeth."], ctx, 2) == ["Ann hits Bo for 4."], "a number the dice did not give is dropped")
+	check(R.clean(["You find 3 potions."], {"who": "Ann"}, 2).is_empty(), "no damage in the facts: no numbers at all")
+	check(R.clean(["It\treels\nback."], ctx, 2) == ["It reels back."], "control characters become spaces")
+	check(R.clean("not a list", ctx, 2).is_empty() and R.clean([7, null, {"a": 1}], ctx, 2).is_empty(), "odd shapes are ignored")
+
+
+func test_rnd_one_number_once_and_only_the_damage() -> void:
+	# Same cases as the server's (server/line_cases.json).
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://server/line_cases.json"))
+	check(data.cases.size() >= 12, "the shared cases are there (%d)" % data.cases.size())
+	for c in data.cases:
+		var got: Array = Narrator.Remote.clean(c.text, {"who": c.who, "target": c.target, "dmg": int(c.dmg), "tone": c.tone}, 2)
+		check(got == c.keep, "%s: got %s" % [c.why, str(got)])
+	# A name is never read as a pattern, and never excuses a digit.
+	check(Narrator.Remote.clean(["Rolls 7.", "Bones."], {"who": ".*", "target": "(", "dmg": 4}, 2) == ["Bones."], "a name full of pattern signs excuses nothing")
+
+
+func test_rnd_live_dm_is_sent_the_beat_and_nothing_private() -> void:
+	var fake := FakeDM.new()
+	var rig := _live_rig(7, fake)
+	_solo_run(rig)
+	var token := str(rig.table.seats.values()[0].token)
+	check(fake.bodies.size() > 5, "beats were sent (%d)" % fake.bodies.size())
+	for b in fake.bodies:
+		var keys: Array = b.keys()
+		keys.sort()
+		check(keys == ["beat", "ctx", "persona", "table"], "only beat, ctx, persona, table go out: %s" % str(keys))
+		for k in b.ctx:
+			check(k in ["who", "target", "dmg", "hands"], "ctx carries only plain facts, not %s" % k)
+		var text := JSON.stringify(b)
+		check(text.length() < 300, "a beat is tiny (%d chars)" % text.length())
+		check(not token in text and not "secret" in text and not "seed" in text, "no seat key, secret card or dice seed leaves the phone")
+		check(str(b.table) == str(rig.table.session), "the table's public code names the table")
+
+
+func test_rnd_human_dm_table_never_calls_the_live_dm() -> void:
+	var fake := FakeDM.new()
+	var rig := Rig.new(11)
+	var remote := Narrator.Remote.new()
+	remote.transport = fake.ask
+	rig.table.narrator.use(remote)
+	var dm: RefCounted = rig.join("dm", "Dee")
+	rig.join("player", "Ann")
+	rig.join("player", "Bo")
+	check(not bool(dm.view.get("live", true)), "a human DM's table does not show the robot as live")
+	dm.act({"t": "start"})
+	rig.play()
+	var hints := 0
+	for e in rig.table.state.log:
+		hints += 1 if str(e.kind) == "hint" else 0
+	check(rig.table.state.phase == "ended" and hints > 3, "the human DM still gets prompt cards (%d)" % hints)
+	check(fake.bodies.is_empty(), "prompt cards never cost a call to the server (%d sent)" % fake.bodies.size())

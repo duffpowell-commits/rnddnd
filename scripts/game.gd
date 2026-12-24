@@ -1,0 +1,1013 @@
+extends Control
+## The table screen. One scene, four faces, picked by this device's seat:
+##   player  first person through your hero's eyes; tap a lit tile to walk; MAP flips to the overhead
+##           squad map; off your turn you watch through the active hero's eyes and keep your own SHEET
+##   dm      the human dungeon master's private phone: all truth, whispers, prompt cards, rulings
+##   tv      the table view: public truth only (map, turn order, big dice, narration). It never hosts.
+##   solo    a player seat with the robot DM narrating (stub provider, offline)
+## Everything shown comes from the view the host allowed this seat (Net.client.view).
+## Foundation pieces kept from the template: PAUSE, Android back = pause, auto-pause + checkpoint
+## when the app leaves the front, pause menu (resume / settings / bug / quit), autosave + CONTINUE,
+## left-handed layout, colourblind-safe colours with shape cues, captions for sound cues, vibration.
+
+const UI = preload("res://scripts/ui.gd")
+const SettingsSheet = preload("res://scripts/settings_sheet.gd")
+const BugReport = preload("res://scripts/bug_report.gd")
+const ControlsLegend = preload("res://scripts/controls_legend.gd")
+const Rules = preload("res://scripts/rnd_rules.gd")
+const RoomView = preload("res://scripts/rnd_room_view.gd")
+const QR = preload("res://scripts/rnd_qr.gd")
+const Narrator = preload("res://scripts/rnd_narrator.gd")
+const NetScript = preload("res://scripts/rnd_net.gd")
+
+const ENDINGS := {
+	"cleared": ["THE CELLAR IS QUIET", "good"], "slipped": ["YOU SLIPPED AWAY", "info"], "fallen": ["THE CELLAR KEEPS YOU", "bad"]}
+const HAND_HINT := {"torch": "see further", "blade": "hit easier", "lockpick": "opens the chest", "empty": "one more step"}
+const WHISPERS := ["You notice something the others missed.", "Someone here is lying.", "Check the closet. Alone."]
+## Dark corners in first person, and a red edge for a moment when you are hit (shape: it closes in).
+const VIGNETTE := """
+shader_type canvas_item;
+uniform float strength = 0.0;
+uniform float hurt = 0.0;
+void fragment() {
+	vec2 uv = UV - vec2(0.5);
+	float d = length(uv * vec2(1.0, 1.12));
+	float edge = smoothstep(0.34, 0.86, d);
+	float close_in = smoothstep(0.36 - hurt * 0.08, 0.8, d) * hurt;
+	vec3 c = mix(vec3(0.0), vec3(0.5, 0.02, 0.02), clamp(hurt * 1.4, 0.0, 1.0));
+	COLOR = vec4(c, clamp(edge * strength + close_in * 0.36, 0.0, 0.88));
+}
+"""
+
+var view: Dictionary = {}
+var paused := false
+var over := false
+var map_open := false
+var sheet_box: VBoxContainer
+var rv: Node3D
+var field: Control
+var hud: Control
+var banner: Label
+var say_label: Label
+var whisper_label: Label
+var dice_box: PanelContainer
+var dice_label: Label
+var dice_title: Label
+var die_face: Label
+var deck: PanelContainer             # the solid control panel along the bottom of a phone
+var vignette: ColorRect
+var act_btn: Button
+var end_btn: Button
+var map_btn: Button
+var toast: Label
+
+var _net: Node
+var _settings: Node
+var _sig := ""
+var _tags: Dictionary = {}
+var _last_log := -1
+var _dice_left := 0.0
+var _die_spin := 0.0                 # seconds the die face still tumbles before it shows what was rolled
+var _die: Dictionary = {}
+var _toast_left := 0.0
+var _press := Vector2.ZERO
+var _pressed := false
+var _ending_shown := false
+var fight_seen_fp := false            # the bot notes that the fight was fought in first person
+
+
+func _ready() -> void:
+	_net = get_node("/root/Net")
+	_settings = get_node("/root/Settings")
+	_settings.changed.connect(_on_setting)
+	theme = UI.theme()
+	if _net.mode == "":                                           # opened directly: CONTINUE, or a fresh solo
+		var save: Node = get_node("/root/Save")
+		if not (save.exists() and _net.resume(save.read())):
+			_net.start_solo("torch")
+	rv = RoomView.new()
+	rv.name = "Room"
+	add_child(rv)
+	field = Control.new()
+	field.name = "Field"
+	field.set_anchors_preset(Control.PRESET_FULL_RECT)
+	field.gui_input.connect(_field_input)
+	add_child(field)
+	vignette = ColorRect.new()
+	vignette.name = "Vignette"
+	vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vs := Shader.new()
+	vs.code = VIGNETTE
+	var vm := ShaderMaterial.new()
+	vm.shader = vs
+	vignette.material = vm
+	add_child(vignette)
+	hud = Control.new()
+	hud.name = "Hud"
+	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(hud)
+	_net.client.view_changed.connect(_on_view)
+	_net.client.rejected.connect(_say_toast)
+	_net.status_changed.connect(_on_view)
+	get_viewport().size_changed.connect(func(): _sig = ""; _on_view())
+	get_node("/root/Audio").music("music_loop")
+	get_node("/root/Subs").place(0.5)                              # clear of the control deck and the dice strip
+	_on_view()
+
+
+func _exit_tree() -> void:
+	var subs: Node = get_node_or_null("/root/Subs")
+	if subs != null:
+		subs.place(0.78)
+
+
+## The kind of screen this device chose to be. Never taken from what the table sent back.
+func role() -> String:
+	return str(_net.my_role)
+
+
+func me() -> String:
+	return str(view.get("you", ""))
+
+
+func my_turn() -> bool:
+	return me() != "" and str(view.get("active", "")) == me() and str(view.get("phase", "")) in ["explore", "fight"]
+
+
+func checkpoint() -> void:
+	_net._checkpoint()
+
+
+func bug_state() -> String:
+	return "mode %s role %s phase %s round %s active %s net %s rev %s paused %s" % [_net.mode, role(),
+		view.get("phase", "?"), view.get("round", "?"), view.get("active", "?"), _net.status, view.get("rev", "?"), paused]
+
+
+func _on_setting(key: String) -> void:
+	if key in ["text_size", "high_contrast", "left_handed", "colorblind"]:
+		theme = UI.theme()
+		_sig = ""
+		_on_view()
+
+
+# ---------------------------------------------------------------- view -> screen
+
+func _on_view() -> void:
+	view = _net.client.view
+	if not view.is_empty() and str(view.get("role", "")) != str(_net.my_role):
+		view = {}                                                  # a seat of another kind: keep it off this screen
+	if view.is_empty():
+		_layout("wait")
+		_refresh()
+		return
+	rv.sync(view)
+	var phase := str(view.phase)
+	var active := str(view.active)
+	if role() == "player" and phase in ["explore", "fight"] and not map_open:
+		rv.mode = "fp"
+		# Off-turn: through the active hero's eyes. A skeleton's turn is watched from your own.
+		rv.watch = active if active != me() and view.actors.has(active) and view.actors[active].kind == "pc" else me()
+		if not view.actors.has(rv.watch) or not bool(view.actors[rv.watch].alive):
+			rv.mode = "top"
+	else:
+		rv.mode = "top"
+	_layout("%s|%s|%s|%s|%s|%s" % [role(), phase, _settings.get_value("left_handed"), size.x > size.y, map_open,
+		("%d%s%s" % [view.get("seats", []).size(), view.get("persona", ""), view.get("live", false)]) if phase == "lobby" else "0"])
+	_refresh()
+	_new_lines()
+	if phase == "ended" and not _ending_shown:
+		_ending_shown = true
+		_show_ending()
+
+
+func _layout(sig: String) -> void:
+	if sig == _sig:
+		return
+	_sig = sig
+	for c in hud.get_children():
+		c.queue_free()
+	_tags.clear()
+	banner = null
+	say_label = null
+	whisper_label = null
+	act_btn = null
+	end_btn = null
+	map_btn = null
+	var left: bool = _settings.get_value("left_handed")
+	var wide := size.x > size.y
+	var pause_btn := UI.button("PAUSE", pause)
+	pause_btn.name = "Pause"
+	_corner(pause_btn, left, 150)
+	var legend := ControlsLegend.make(["pause"])
+	legend.name = "Legend"
+	legend.top = 30 + UI.MIN_TOUCH + 12
+	hud.add_child(legend)
+	banner = UI.label("", 21, UI.ACCENT)
+	banner.anchor_right = 1.0
+	banner.offset_left = 190
+	banner.offset_right = -190
+	banner.offset_top = 30
+	banner.offset_bottom = 30 + UI.MIN_TOUCH
+	banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(banner)
+	toast = UI.label("", 20, UI.key("warn"))
+	toast.anchor_right = 1.0
+	toast.offset_top = 30 + UI.MIN_TOUCH + 8
+	toast.offset_bottom = toast.offset_top + 40
+	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(toast)
+	if view.is_empty():
+		return
+	var phase := str(view.phase)
+	# Narration card: one or two short lines, never a wall of text (Blitzo #3 hard no).
+	var talk := PanelContainer.new()
+	talk.name = "Talk"
+	talk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tb := UI.box(Color(UI.panel_color(), 0.86), Color(UI.BRASS_DIM, 0.9) if not UI.contrast() else Color.WHITE, 1, 10)
+	tb.content_margin_left = 18
+	tb.content_margin_right = 18
+	tb.content_margin_top = 10
+	tb.content_margin_bottom = 10
+	talk.add_theme_stylebox_override("panel", tb)
+	var tv_box := VBoxContainer.new()
+	tv_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	talk.add_child(tv_box)
+	say_label = UI.label("", 30 if role() == "tv" else 21)
+	say_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv_box.add_child(say_label)
+	whisper_label = UI.label("", 19, UI.key("info"))
+	whisper_label.add_theme_font_override("font", UI.italic())
+	whisper_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tv_box.add_child(whisper_label)
+	hud.add_child(talk)
+	# The dice: a die face that tumbles and lands, and one line that says what it meant. On a phone
+	# it sits just above the controls so the fight in the middle of the screen stays clear.
+	dice_box = PanelContainer.new()
+	dice_box.name = "Dice"
+	dice_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dice_box.visible = false
+	var db := UI.box(Color(UI.panel_color(), 0.94), UI.BRASS if not UI.contrast() else Color.WHITE, 2, 10)
+	db.content_margin_left = 12
+	db.content_margin_right = 14
+	db.content_margin_top = 10
+	db.content_margin_bottom = 10
+	dice_box.add_theme_stylebox_override("panel", db)
+	var drow := HBoxContainer.new()
+	drow.add_theme_constant_override("separation", 14)
+	drow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dice_box.add_child(drow)
+	var face_box := PanelContainer.new()
+	face_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var big := role() == "tv"
+	face_box.custom_minimum_size = Vector2(96, 96) if big else Vector2(70, 70)
+	face_box.add_theme_stylebox_override("panel", UI.box(Color("0d0b11"), UI.ACCENT if not UI.contrast() else Color.WHITE, 3, 14))
+	die_face = UI.label("20", 44 if big else 32, UI.ACCENT)
+	die_face.name = "DieFace"
+	die_face.autowrap_mode = TextServer.AUTOWRAP_OFF
+	die_face.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	die_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face_box.add_child(die_face)
+	drow.add_child(face_box)
+	var dcol := VBoxContainer.new()
+	dcol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dcol.alignment = BoxContainer.ALIGNMENT_CENTER
+	dcol.add_theme_constant_override("separation", 2)
+	dcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	drow.add_child(dcol)
+	dice_title = UI.label("", 24 if big else 17, UI.DIM)
+	dice_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	dice_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dcol.add_child(dice_title)
+	dice_label = UI.label("", 30 if big else 21)
+	dice_label.add_theme_font_override("font", UI.head())
+	dice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	dice_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dcol.add_child(dice_label)
+	hud.add_child(dice_box)
+	if wide:                                                       # TV / laptop: top-left corner, off the map
+		dice_box.offset_left = 24
+		dice_box.offset_right = 24 + (640 if big else 500)
+		dice_box.offset_top = 130
+		dice_box.grow_vertical = Control.GROW_DIRECTION_END
+	else:
+		dice_box.anchor_right = 1.0
+		dice_box.anchor_top = 1.0
+		dice_box.anchor_bottom = 1.0
+		dice_box.offset_left = 20
+		dice_box.offset_right = -20
+		dice_box.offset_bottom = -300
+		dice_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	# The control deck: on a phone in play, a solid panel along the bottom (the room is drawn above
+	# it, so nothing in your hands hides behind a button). Elsewhere it is only a frame for a card.
+	deck = PanelContainer.new()
+	deck.name = "Deck"
+	deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	deck.anchor_top = 1.0
+	deck.anchor_bottom = 1.0
+	deck.anchor_right = 1.0
+	deck.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var solid: bool = not wide and phase in ["explore", "fight"] and role() in ["player", "dm"]
+	deck.set_meta("solid", solid)
+	var ds := StyleBoxFlat.new()
+	ds.bg_color = (Color.BLACK if UI.contrast() else Color("0d0b11")) if solid else Color(0, 0, 0, 0)
+	ds.border_color = Color.WHITE if UI.contrast() else UI.BRASS
+	ds.border_width_top = 2 if solid else 0
+	ds.content_margin_left = 20 if solid else 24
+	ds.content_margin_right = 20 if solid else 24
+	ds.content_margin_top = 16 if solid else 0
+	ds.content_margin_bottom = 34 if solid else 40
+	deck.add_theme_stylebox_override("panel", ds)
+	hud.add_child(deck)
+	var bottom := VBoxContainer.new()
+	bottom.name = "Bottom"
+	bottom.add_theme_constant_override("separation", 14 if solid else UI.GAP)
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	deck.add_child(bottom)
+	if wide:                                                       # TV / laptop: controls in a column on the right
+		deck.anchor_left = 1.0
+		deck.offset_left = -584
+	if phase == "lobby":
+		_lobby(bottom)
+	elif phase == "opening":
+		_opening(bottom)
+	elif phase in ["explore", "fight"]:
+		if role() == "player":
+			_player_bar(bottom, left)
+		elif role() == "dm":
+			_dm_bar(bottom)
+	# Talk card sits above the bottom controls on phones, along the bottom on the TV.
+	talk.anchor_left = 0.5 if wide else 0.0
+	talk.anchor_right = 0.5 if wide else 1.0
+	talk.offset_left = -520 if wide else 24
+	talk.offset_right = 520 if wide else -24
+	if phase == "lobby":
+		talk.visible = false
+	elif role() == "tv":
+		talk.anchor_top = 1.0
+		talk.anchor_bottom = 1.0
+		talk.offset_bottom = -36
+		talk.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	else:
+		talk.offset_top = 30 + UI.MIN_TOUCH + 50
+		talk.grow_vertical = Control.GROW_DIRECTION_END
+	# Tell the map which edges the HUD covers so no tile hides under a button.
+	var covered_bottom := 150.0 if role() == "tv" else (190.0 if role() == "dm" else 300.0)
+	if phase == "lobby" and not wide:
+		covered_bottom = 560.0
+	elif phase == "opening" and not wide:
+		covered_bottom = 420.0
+	rv.inset = Rect2(0, 250.0 if not wide else 130.0, 580.0 if wide and phase in ["lobby", "opening"] else 0.0, covered_bottom if not wide else 150.0)
+	for sh in get_tree().get_nodes_in_group("sheet"):              # open sheets stay on top of a rebuilt HUD
+		if sh.get_parent() == self:
+			move_child(sh, -1)
+
+
+func _corner(b: Button, right: bool, w: int) -> void:
+	var h := int(b.custom_minimum_size.y)
+	b.anchor_left = 1.0 if right else 0.0
+	b.anchor_right = b.anchor_left
+	var x := -24 - w if right else 24
+	b.offset_left = x
+	b.offset_right = x + w
+	b.offset_top = 30
+	b.offset_bottom = 30 + h
+	hud.add_child(b)
+
+
+func _row(parent: Node) -> HBoxContainer:
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", UI.GAP)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(r)
+	return r
+
+
+func _wide(b: Control) -> Control:
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return b
+
+
+func _card(parent: Node) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(p)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(box)
+	return box
+
+
+func _qr(text: String, px: int) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = QR.texture(text, 4)
+	t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = Vector2(px, px)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+
+# ---------------------------------------------------------------- lobby (the join screen)
+
+func _lobby(bottom: VBoxContainer) -> void:
+	var box := _card(bottom)
+	var hosting: bool = _net.mode == "host"
+	var join: Dictionary = view.get("join", {})
+	if bool(view.get("solo", false)):
+		box.add_child(UI.label("SOLO TABLE", 26, UI.ACCENT))
+	else:
+		box.add_child(UI.label("JOIN THIS TABLE", 26, UI.ACCENT))
+		var codes := _row(box)
+		codes.alignment = BoxContainer.ALIGNMENT_CENTER
+		var wifi := str(join.get("wifi", ""))
+		var url := str(join.get("url", ""))
+		var code_px := 250 if size.x > size.y else 200             # bigger on the TV: it is read from the sofa
+		if wifi != "":
+			var w := VBoxContainer.new()
+			w.name = "WifiCode"
+			w.add_child(_qr(wifi, code_px))
+			w.add_child(UI.label("1  JOIN THE WI-FI\n%s" % str(join.get("ssid", "")), 17))
+			codes.add_child(w)
+		if url != "":
+			var u := VBoxContainer.new()
+			u.name = "TableCode"
+			u.add_child(_qr(url, code_px))
+			u.add_child(UI.label("%s  OPEN THE TABLE\n(phone camera)" % ("2" if wifi != "" else "SCAN:"), 17))
+			codes.add_child(u)
+		if hosting and url == "":
+			box.add_child(UI.label("Phones with the app find this table by themselves.\nThe scan-to-join link needs the installed build.", 17, UI.DIM))
+		if hosting and wifi == "":
+			box.add_child(UI.button("ADD THE WI-FI CODE", _wifi_sheet))
+		if hosting and wifi != "":
+			box.add_child(UI.button("CHANGE WI-FI CODE", _wifi_sheet))
+	var names: PackedStringArray = []
+	for s in view.get("seats", []):
+		var tag := "TABLE SCREEN" if s.role == "tv" else ("DUNGEON MASTER" if s.role == "dm" else str(view.actors.get(str(s.actor), {}).get("cls", "hero")).to_upper())
+		names.append("%s %s%s" % [tag, ("· " + str(s.name)) if str(s.name) != "" else "", "" if bool(s.on) else " (away)"])
+	var who := UI.label("\n".join(names), 19)
+	who.name = "Seats"
+	box.add_child(who)
+	if role() == "tv":
+		box.add_child(UI.label("Waiting for the host to start.", 19, UI.DIM))
+		return
+	if str(view.dm) == "robot":
+		var p := str(view.persona)
+		var order := ["torch", "enabler", "host"]
+		box.add_child(UI.button("ROBOT DM: %s" % str(Narrator.PERSONAS[p].name).to_upper(), func():
+			_net.client.act({"t": "persona", "persona": order[(order.find(p) + 1) % 3]})))
+		box.add_child(UI.label(str(Narrator.PERSONAS[p].blurb), 17, UI.DIM))
+		if bool(view.get("live", false)):                          # the one part of the game that goes online
+			var live := UI.label("LIVE NARRATION  (*)  built-in lines if it drops", 16, UI.key("info"))
+			live.name = "LiveDM"
+			box.add_child(live)
+	if hosting or role() == "dm" or bool(view.get("solo", false)):
+		var go := UI.lit(UI.button("START", func(): _net.client.act({"t": "start"}), 88))
+		go.name = "Start"
+		box.add_child(go)
+	else:
+		box.add_child(UI.label("You're in. Waiting for the host to start.", 19, UI.DIM))
+
+
+func _wifi_sheet() -> void:
+	var card: Dictionary = NetScript.HostNetwork.load_card()
+	var box := UI.sheet(self)
+	box.add_child(UI.label("WI-FI CODE", 28, UI.ACCENT))
+	box.add_child(UI.label("Turn on this phone's hotspot, then type its name and password here once. Friends scan the code to join it.", 18))
+	var ssid := LineEdit.new()
+	ssid.placeholder_text = "Hotspot name"
+	ssid.text = str(card.ssid)
+	ssid.custom_minimum_size = Vector2(0, UI.MIN_TOUCH)
+	box.add_child(ssid)
+	var pw := LineEdit.new()
+	pw.placeholder_text = "Hotspot password"
+	pw.text = str(card.pass)
+	pw.custom_minimum_size = Vector2(0, UI.MIN_TOUCH)
+	box.add_child(pw)
+	box.add_child(UI.button("SAVE", func():
+		NetScript.HostNetwork.save_card(ssid.text.strip_edges(), pw.text)
+		_net.publish()
+		UI.close_sheet(box), 88))
+	box.add_child(UI.button("CANCEL", func(): UI.close_sheet(box)))
+
+
+# ---------------------------------------------------------------- opening (secret card + what's in your hand)
+
+func _opening(bottom: VBoxContainer) -> void:
+	var box := _card(bottom)
+	if role() != "player" or not view.actors.has(me()):
+		box.add_child(UI.label("The heroes check their pockets...", 24, UI.ACCENT))
+		return
+	var a: Dictionary = view.actors[me()]
+	box.add_child(UI.label("FOR YOUR EYES ONLY", 18, UI.key("info")))
+	var secret := UI.label(str(a.get("secret", "")), 21)
+	secret.name = "Secret"
+	box.add_child(secret)
+	if str(a.hand) != "":
+		box.add_child(UI.label("In your hand: %s. Waiting for the others..." % Rules.HAND_NAMES[str(a.hand)], 19, UI.DIM))
+		return
+	box.add_child(UI.label("WHAT'S IN YOUR HAND?", 24, UI.ACCENT))
+	var rows := [_row(box), _row(box)]
+	for i in Rules.HANDS.size():
+		var item: String = Rules.HANDS[i]
+		var b := UI.button("%s\n%s" % [str(Rules.HAND_NAMES[item]).to_upper(), HAND_HINT[item]], func(): _net.client.act({"t": "hand", "item": item}), 96)
+		b.name = "Hand_" + item
+		b.add_theme_font_size_override("font_size", UI.font_size(19))
+		rows[i / 2].add_child(_wide(b))
+
+
+# ---------------------------------------------------------------- player controls
+
+func _player_bar(bottom: VBoxContainer, left: bool) -> void:
+	var r1 := _row(bottom)
+	var turn_l := UI.button("<", func(): _face(-1), 88)
+	turn_l.name = "TurnLeft"
+	turn_l.custom_minimum_size.x = 96
+	var turn_r := UI.button(">", func(): _face(1), 88)
+	turn_r.name = "TurnRight"
+	turn_r.custom_minimum_size.x = 96
+	act_btn = UI.button("", _act, 88)
+	act_btn.name = "Act"
+	act_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART         # long labels and large text wrap; the row never runs off the screen
+	r1.add_child(turn_l)
+	r1.add_child(_wide(act_btn))
+	r1.add_child(turn_r)
+	var r2 := _row(bottom)
+	map_btn = UI.button("EYES" if map_open else "MAP", func():
+		map_open = not map_open
+		_on_view())
+	map_btn.name = "Map"
+	var sheet_btn := UI.button("SHEET", _sheet)
+	sheet_btn.name = "Sheet"
+	end_btn = UI.button("END TURN", func(): _net.client.act({"t": "end"}))
+	end_btn.name = "EndTurn"
+	var order: Array = [map_btn, sheet_btn, end_btn]
+	if left:
+		order.reverse()                                           # END TURN under the thumb that holds the phone
+	for b in order:
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.add_theme_font_size_override("font_size", UI.font_size(20))
+		r2.add_child(_wide(b))
+
+
+func _face(turn: int) -> void:
+	if view.actors.has(me()):
+		_net.client.act({"t": "face", "f": posmod(int(view.actors[me()].f) + turn, 4)})
+
+
+func _act() -> void:
+	var c := Rules.context_action(view)
+	if c == "listen":
+		_net.client.act({"t": "listen"})
+	elif c.begins_with("attack:"):
+		_net.client.act({"t": "attack", "target": c.trim_prefix("attack:")})
+	elif c == "open":
+		_net.client.act({"t": "interact"})
+	elif c == "leave":
+		_net.client.act({"t": "leave"})
+	elif c == "use":
+		_net.client.act({"t": "use"})
+
+
+func _sheet() -> void:
+	if not view.actors.has(me()):
+		return
+	var a: Dictionary = view.actors[me()]
+	var box := UI.sheet(self)
+	var title := str(a.name).to_upper()
+	if str(a.name).to_lower() != str(a.cls):
+		title += "  (%s)" % str(a.cls).capitalize()
+	box.add_child(UI.label(title, 28, UI.ACCENT))
+	box.add_child(UI.label("Health %d of %d     Armour %d     To hit +%d" % [int(a.hp), int(a.hpm), int(a.get("ac", 0)), int(a.get("hit", 0))], 20))
+	var bag: Array = a.get("inv", [])
+	box.add_child(UI.label("Bag: " + (", ".join(PackedStringArray(bag)) if not bag.is_empty() else "empty"), 20))
+	box.add_child(UI.label("FOR YOUR EYES ONLY", 18, UI.key("info")))
+	box.add_child(UI.label(str(a.get("secret", "")), 20))
+	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box), 88))
+
+
+func _field_input(e: InputEvent) -> void:
+	if paused or over or not e is InputEventMouseButton or e.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if e.pressed:
+		_press = e.position
+		_pressed = true
+	elif _pressed:
+		_pressed = false
+		var drag: Vector2 = e.position - _press
+		if absf(drag.x) > 70.0 and absf(drag.x) > absf(drag.y) * 1.5 and rv.mode == "fp":
+			_face(1 if drag.x < 0 else -1)                         # swipe to look around
+		elif drag.length() < 24.0:
+			tap(e.position)
+
+
+## A tap on the room (also what the autoplay bot calls): walk to a lit tile, or hit what's next to you.
+func tap(p: Vector2) -> void:
+	if role() != "player" or not my_turn() or paused or over:
+		return
+	var c: Vector2i = rv.cell_at(p)
+	if c.x < 0:
+		return
+	for id in view.actors:
+		var m: Dictionary = view.actors[id]
+		if m.kind == "mob" and bool(m.alive) and int(m.x) == c.x and int(m.y) == c.y and Rules.adjacent(view.actors[me()], m):
+			_net.client.act({"t": "attack", "target": id})
+			return
+	if Rules.view_reach(view).has(c):
+		_net.client.act({"t": "move", "to": [c.x, c.y]})
+		UI.buzz(12)
+
+
+# ---------------------------------------------------------------- dungeon master's phone
+
+func _dm_bar(bottom: VBoxContainer) -> void:
+	var r := _row(bottom)
+	var w := UI.button("WHISPER", _dm_whisper, 88)
+	w.name = "Whisper"
+	var s := UI.button("SAY", _dm_say, 88)
+	s.name = "Say"
+	var t := UI.button("TOOLS", _dm_tools, 88)
+	t.name = "Tools"
+	for b in [w, s, t]:
+		r.add_child(_wide(b))
+
+
+func _dm_whisper() -> void:
+	var box := UI.sheet(self)
+	box.add_child(UI.label("WHISPER TO ONE PLAYER", 26, UI.ACCENT))
+	var line := LineEdit.new()
+	line.placeholder_text = "Type a whisper, or use a card below"
+	line.max_length = 140
+	line.custom_minimum_size = Vector2(0, UI.MIN_TOUCH)
+	box.add_child(line)
+	var pick := OptionButton.new()
+	pick.custom_minimum_size = Vector2(0, UI.MIN_TOUCH)
+	var seats: Array = []
+	for id in view.actors:
+		var a: Dictionary = view.actors[id]
+		if a.kind == "pc":
+			pick.add_item(str(a.name))
+			seats.append(str(a.get("seat", "")))
+	box.add_child(pick)
+	var send := func(text: String):
+		if not seats.is_empty() and text.strip_edges() != "":
+			_net.client.act({"t": "whisper", "to": seats[maxi(pick.selected, 0)], "text": text})
+			UI.close_sheet(box)
+	for w in WHISPERS:
+		var card := UI.button(w, func(): send.call(w))
+		card.add_theme_font_size_override("font_size", UI.font_size(18))
+		box.add_child(card)
+	box.add_child(UI.button("SEND", func(): send.call(line.text), 88))
+	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box)))
+
+
+func _dm_say() -> void:
+	var box := UI.sheet(self)
+	box.add_child(UI.label("SAY TO THE TABLE", 26, UI.ACCENT))
+	var line := LineEdit.new()
+	line.placeholder_text = "One short line, in your own words"
+	line.max_length = 140
+	line.custom_minimum_size = Vector2(0, UI.MIN_TOUCH)
+	box.add_child(line)
+	# Prompt cards: what the robot would have said. Yours to use, change or ignore.
+	var hints: Array = []
+	for e in view.get("log", []):
+		if str(e.kind) == "hint":
+			hints.append(str(e.text))
+	for h in hints.slice(-3):
+		var card := UI.button(h, func():
+			_net.client.act({"t": "say", "text": h})
+			UI.close_sheet(box))
+		card.add_theme_font_size_override("font_size", UI.font_size(17))
+		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(card)
+	box.add_child(UI.button("SAY IT", func():
+		if line.text.strip_edges() != "":
+			_net.client.act({"t": "say", "text": line.text})
+			UI.close_sheet(box), 88))
+	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box)))
+
+
+func _dm_tools() -> void:
+	var box := UI.sheet(self)
+	box.add_child(UI.label("DM TOOLS", 26, UI.ACCENT))
+	var act := func(a: Dictionary):
+		_net.client.act(a)
+		UI.close_sheet(box)
+	box.add_child(UI.button("ROLL d20 (TABLE SEES IT)", func(): act.call({"t": "dm_roll", "sides": 20, "public": true})))
+	box.add_child(UI.button("ROLL d20 (BEHIND THE SCREEN)", func(): act.call({"t": "dm_roll", "sides": 20, "public": false})))
+	if not bool(view.fight):
+		box.add_child(UI.button("START THE FIGHT", func(): act.call({"t": "start_fight"})))
+	box.add_child(UI.button("SKIP THIS TURN", func(): act.call({"t": "skip"})))
+	for id in view.actors:
+		var a: Dictionary = view.actors[id]
+		if a.kind == "mob" and bool(a.alive):
+			var mid: String = id
+			box.add_child(UI.button("SHOW %s HEALTH" % str(a.name).to_upper(), func(): act.call({"t": "reveal", "target": mid})))
+	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box), 88))
+
+
+# ---------------------------------------------------------------- live text
+
+func _refresh() -> void:
+	if banner == null or view.is_empty():
+		if banner != null:
+			banner.text = "Joining the table..." if _net.status != "refused" else _net.refusal
+		return
+	var phase := str(view.phase)
+	var active := str(view.active)
+	var name_of := func(id: String) -> String:
+		return str(view.actors[id].name) if view.actors.has(id) else "A skeleton"
+	var text := ""
+	if _net.status == "reconnecting":
+		text = "LOST THE TABLE. RECONNECTING..."
+	elif _net.status == "refused":
+		text = _net.refusal
+	elif phase == "lobby":
+		text = "THE CELLAR DOOR"
+	elif phase == "opening":
+		text = "BEFORE YOU GO DOWN"
+	elif phase == "ended":
+		text = "THE END"
+	elif my_turn():
+		text = "ROLL TO LISTEN" if not bool(view.first_roll) else ("YOUR TURN\n%d STEP%s LEFT" % [int(view.moves), "" if int(view.moves) == 1 else "S"])
+	elif role() == "player":
+		text = "WATCHING\n%s" % str(name_of.call(active)).to_upper()
+	else:
+		text = "%s%s'S TURN" % ["FIGHT  |  " if bool(view.fight) else "", str(name_of.call(active)).to_upper()]
+		var names: PackedStringArray = []
+		for id in view.order:
+			if view.actors.has(id) and bool(view.actors[id].alive):
+				names.append(("> " if id == active else "") + str(view.actors[id].name))
+		text += "\n" + "   ".join(names)                           # turn order, active marked with an arrow
+	banner.text = text
+	if act_btn != null:
+		var c := Rules.context_action(view)
+		var label := "TAP A LIT TILE" if my_turn() and int(view.get("moves", 0)) > 0 else ("NOTHING IN REACH" if my_turn() else "WAIT FOR YOUR TURN")
+		if c == "listen":
+			label = "ROLL d20"
+		elif c.begins_with("attack:"):
+			label = "ATTACK %s" % str(name_of.call(c.trim_prefix("attack:"))).to_upper()
+		elif c == "open":
+			label = "OPEN"
+		elif c == "leave":
+			label = "LEAVE BY THE STAIRS"
+		elif c == "use":
+			label = "DRINK THE DRAUGHT"
+		act_btn.text = label
+		act_btn.disabled = c == ""
+		if (c != "") != bool(act_btn.get_meta("lit", false)):       # gold when there is something to do
+			act_btn.set_meta("lit", c != "")
+			if c != "":
+				UI.lit(act_btn)
+			else:
+				for k in ["normal", "hover"]:
+					act_btn.remove_theme_stylebox_override(k)
+				for k in ["font_color", "font_hover_color"]:
+					act_btn.remove_theme_color_override(k)
+		end_btn.disabled = not my_turn() or not bool(view.first_roll)
+	rv.show_reach(Rules.view_reach(view) if my_turn() else {}, UI.key("good"))
+	if over and is_instance_valid(sheet_box):
+		var ep := sheet_box.find_child("Epilogue", true, false) as Label
+		if ep != null:
+			ep.text = _epilogue()
+	# Last public line + my last whisper.
+	var said := ""
+	var whisper := ""
+	for e in view.get("log", []):
+		if str(e.kind) in ["say", "sys"] and str(e.vis) == "all":
+			said = str(e.text)
+		elif str(e.kind) in ["whisper", "hint"]:
+			whisper = ("Prompt: " if str(e.kind) == "hint" else "Whisper: ") + str(e.text)
+	if say_label != null:
+		say_label.text = said
+		whisper_label.text = whisper
+		whisper_label.visible = whisper != ""
+		say_label.get_parent().get_parent().visible = phase != "lobby" and (said != "" or whisper != "")
+	_refresh_tags()
+
+
+## Name + health tags over the heroes and any skeleton the seat may know about.
+func _refresh_tags() -> void:
+	var want := {}
+	var room_px: float = size.y - rv.inset.position.y - rv.inset.size.y
+	if str(view.get("phase", "")) in ["explore", "fight", "lobby", "opening"] and (rv.mode == "fp" or size.x > size.y or room_px > 190.0):
+		for id in view.actors:
+			var a: Dictionary = view.actors[id]
+			if not bool(a.alive) or (rv.mode == "fp" and id == rv.watch):
+				continue
+			want[id] = true
+			if not _tags.has(id):
+				var l := UI.label("", 22 if role() == "tv" else 16)
+				l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				l.autowrap_mode = TextServer.AUTOWRAP_OFF
+				l.add_theme_color_override("font_outline_color", Color.BLACK)
+				l.add_theme_constant_override("outline_size", 6)
+				hud.add_child(l)
+				hud.move_child(l, 0)
+				_tags[id] = l
+			var turn := "> " if id == str(view.active) else ""
+			var hp := (" %d/%d" % [int(a.hp), int(a.hpm)]) if a.has("hp") else ""
+			_tags[id].text = turn + str(a.name) + hp
+			_tags[id].add_theme_color_override("font_color", UI.key("bad") if a.kind == "mob" else (UI.ACCENT if id == str(view.active) else UI.ink()))
+	for id in _tags.keys():
+		if not want.has(id):
+			_tags[id].queue_free()
+			_tags.erase(id)
+
+
+func _new_lines() -> void:
+	var first := _last_log < 0
+	var newest := maxi(_last_log, 0)
+	for e in view.get("log", []):
+		var n := int(e.n)
+		if n <= _last_log:
+			continue
+		newest = maxi(newest, n)
+		if first:
+			continue
+		var die: Dictionary = e.get("roll", {})
+		if not die.is_empty():
+			_show_die(str(e.text), die)
+		elif str(e.kind) == "whisper" and role() == "player":
+			UI.buzz(40)
+			get_node("/root/Subs").cue("[a whisper, just for you]")
+	_last_log = newest
+
+
+func _show_die(what: String, die: Dictionary) -> void:
+	if dice_label == null:
+		return
+	_die = die.duplicate()
+	_die["what"] = what
+	dice_title.text = what
+	dice_label.text = ""
+	dice_box.visible = true
+	_dice_left = 3.4
+	_die_spin = 0.38                                               # the face tumbles, then lands on what the host rolled
+	var audio: Node = get_node("/root/Audio")
+	var ok: bool = bool(die.get("ok", true))
+	audio.sfx("hit" if die.has("target") and ok else "click")     # the dice strip is the caption for this sound
+	if die.has("target") and ok and str(die.target) == me():
+		UI.buzz(90)
+		audio.sfx("bad")
+
+
+## The die has landed: show the face and say what it meant, in words and with a shape cue.
+func _land_die() -> void:
+	var die := _die
+	var mod := int(die.get("mod", 0))
+	var line := ""
+	if mod != 0:
+		line = "%d + %d = %d" % [int(die.raw), mod, int(die.total)]
+	if int(die.get("vs", 0)) > 0:
+		line += ("  vs %d" if line != "" else "vs %d") % int(die.vs)
+	var ok: bool = bool(die.get("ok", true))
+	var mark := "(+) " if ok else "(x) "                           # shape cue next to the colour
+	var tail := mark + str(die.get("label", ""))
+	if int(die.get("dmg", 0)) > 0:
+		tail += "  %d damage" % int(die.dmg)
+	die_face.text = str(int(die.raw))
+	dice_label.text = (line + "   " + tail) if line != "" else tail
+	var col := UI.key("good") if ok else UI.key("bad")
+	dice_label.add_theme_color_override("font_color", col)
+	die_face.add_theme_color_override("font_color", col if die.has("label") else UI.ACCENT)
+
+
+func _say_toast(err: String) -> void:
+	if toast != null and err != "":
+		toast.text = err.capitalize()
+		_toast_left = 2.2
+
+
+func _process(dt: float) -> void:
+	if _die_spin > 0.0 and die_face != null:
+		_die_spin -= dt
+		if _die_spin <= 0.0:
+			_land_die()
+		else:
+			die_face.text = str(1 + (Time.get_ticks_msec() / 45) % maxi(int(_die.get("sides", 20)), 2))
+	if _dice_left > 0.0:
+		_dice_left -= dt
+		if _dice_left <= 0.0 and dice_box != null:
+			dice_box.visible = false
+	# The room is drawn above the control deck: tell it how much of the screen the deck takes.
+	var deck_h := 0.0
+	if is_instance_valid(deck) and bool(deck.get_meta("solid", false)):
+		deck_h = deck.size.y
+		if is_instance_valid(dice_box) and size.x <= size.y:
+			dice_box.offset_bottom = -(deck_h + 12.0)
+	rv.deck = deck_h / maxf(size.y, 1.0)
+	# On a phone the map fits between whatever is at the top (banner, the DM's words) and the deck.
+	if is_instance_valid(deck) and size.x <= size.y and not view.is_empty():
+		var top_cover := 30.0 + UI.MIN_TOUCH + 16.0
+		if say_label != null:
+			var talk := say_label.get_parent().get_parent() as Control
+			if talk.visible:
+				top_cover = talk.position.y + talk.size.y + 14.0
+		rv.inset = Rect2(0, top_cover, 0, deck.size.y + 14.0)
+	var fp: bool = rv.mode == "fp"
+	var vmat := vignette.material as ShaderMaterial
+	vmat.set_shader_parameter("strength", 0.62 if fp else 0.0)
+	vmat.set_shader_parameter("hurt", rv.hurt if fp else 0.0)
+	if _toast_left > 0.0:
+		_toast_left -= dt
+		if _toast_left <= 0.0 and toast != null:
+			toast.text = ""
+	for id in _tags:
+		var l: Label = _tags[id]
+		var p: Vector2 = rv.screen_of_actor(id)
+		l.visible = p.x > -900
+		l.position = p - Vector2(l.size.x * 0.5, l.size.y)
+
+
+# ---------------------------------------------------------------- the end
+
+func _show_ending() -> void:
+	over = true
+	var e: Array = ENDINGS.get(str(view.ending), ["THE END", "info"])
+	var audio: Node = get_node("/root/Audio")
+	audio.sfx("gameover" if str(view.ending) == "fallen" else "level")   # the ending card is its caption
+	if is_instance_valid(sheet_box):
+		UI.close_sheet(sheet_box)
+	sheet_box = UI.sheet(self)
+	sheet_box.add_child(UI.label(str(e[0]), 34, UI.key(str(e[1]))))
+	var epilogue := UI.label(_epilogue(), 22)
+	epilogue.name = "Epilogue"
+	sheet_box.add_child(epilogue)
+	if _net.mode in ["solo", "host"]:
+		sheet_box.add_child(UI.button("PLAY AGAIN", play_again, 88))
+	sheet_box.add_child(UI.button("TITLE", quit_to_title))
+
+
+## The DM's closing line. A live DM's line can arrive a moment after the ending itself, so the
+## card shows the newest line and is refreshed when a later one lands (_refresh).
+func _epilogue() -> String:
+	var last := ""
+	for l in view.get("log", []):
+		if str(l.kind) == "say":
+			last = str(l.text)
+	return last
+
+
+func play_again() -> void:
+	if _net.mode == "solo":
+		_net.start_solo(str(view.get("persona", "torch")), _net.client.player_name)
+	else:
+		_net.start_host(_net.my_role, _net.client.player_name)
+	get_tree().reload_current_scene()
+
+
+# ---------------------------------------------------------------- pause (template behaviour)
+
+func pause() -> void:
+	if paused or over:
+		return
+	paused = true
+	checkpoint()
+	get_node("/root/Subs").clear()
+	sheet_box = UI.sheet(self)
+	sheet_box.add_child(UI.label("PAUSED", 30, UI.ACCENT))
+	if _net.mode != "solo":
+		sheet_box.add_child(UI.label("The table keeps going while this is open.", 18, UI.DIM))
+	sheet_box.add_child(UI.button("RESUME", resume, 88))
+	sheet_box.add_child(UI.button("SETTINGS", func(): SettingsSheet.open(self)))
+	sheet_box.add_child(UI.button("REPORT A BUG", func(): BugReport.open(self)))
+	sheet_box.add_child(UI.button("QUIT TO TITLE", quit_to_title))
+
+
+func resume() -> void:
+	UI.close_sheet(sheet_box)
+	sheet_box = null
+	paused = false
+
+
+func quit_to_title() -> void:
+	if not over:
+		checkpoint()
+	_net.stop()
+	get_tree().change_scene_to_file("res://scenes/title.tscn")
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
+			pause.call_deferred()
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			_go_back.call_deferred()
+
+
+func _go_back() -> void:
+	var sheets := get_tree().get_nodes_in_group("sheet")
+	if over:
+		return
+	if sheets.size() > 1 or (sheets.size() == 1 and not paused):
+		sheets[-1].queue_free()
+	elif paused:
+		resume()
+	else:
+		pause()

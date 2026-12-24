@@ -1,0 +1,5 @@
+# Art assets that predate the naming contract <game>_<category>_<name>_v<N>.<ext> (Dec 16, 2026).
+# Grandfathered: shared library models referenced by code (character3d.gd). New files must follow the
+# contract; delete a line here once its file is renamed or gone. tools/brand_lint.py naming.
+assets/models/ual1_standard.glb
+assets/models/ual2_standard.glb

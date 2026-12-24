@@ -1,0 +1,27 @@
+.godot/
+build/
+*.keystore
+build.txt
+build_code.txt
+repo.txt
+export.log
+autoplay.log
+
+# made by tools/autoplay.sh; CI posts it to the dev release
+docs/renders/gameplay.mp4
+__pycache__/
+
+# test-pass marker for the push guard (tools/test.sh)
+.claude/state/
+.claude/settings.local.json
+
+# tools/eyes (docs/EYES.md): deps, scratch screenshots, godot-mcp-runtime scratch
+tools/eyes/node_modules/
+docs/renders/eyes/
+.mcp/
+
+# The browser client the host phone serves to same-room guests: built by CI inside the Android
+# job (never committed), read at res://webclient/ by scripts/rnd_http.gd.
+webclient/
+# the robot-DM server's month count, lock and temporary files
+dm_ledger.json*

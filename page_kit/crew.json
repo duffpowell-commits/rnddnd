@@ -1,0 +1,220 @@
+{
+  "_note": "Crew section of the page kit. Masters live ONLY in godot-game-starter's branding/crew/ (next to the logo master); games keep this file and inherit the check, never the art. File contract (Gemini's crew kit, Dec 17 2026): per character studio_crew_<name>_portrait_v<N>.png 512x512, _thumb_v<N>.png 128x128, _ref_v<N>.png. Roles are draft copy for Duff to edit before anything ships: Reynard, Shug and Draper drafted by Gemini; the rest drafted by Claude from studio records. tools/brand_lint.py crew. Appearance standard (Duff, Dec 17 2026): every portrait declares third_eye and ear_piercings; tools/brand_lint.py crew enforces the record, Torque's intake verifies the pixels.",
+  "naming": "branding/crew/studio_crew_<name>_(portrait|thumb|ref)_v<N>.png",
+  "crew": [
+    {
+      "name": "Torque",
+      "role": "Studio orchestrator, lead QA and primary reviewer; merges under the gates.",
+      "portrait": {
+        "path": "branding/crew/studio_crew_torque_portrait_v1.png",
+        "sha256": "50958392998a5ee0b36a250a159b0a99e6d17be8f59846bb610b49f76ee70e5f"
+      },
+      "thumb": {
+        "path": "branding/crew/studio_crew_torque_thumb_v1.png",
+        "sha256": "79abaa9fceaef86ea0ca1aeef8cbe7f5d3c186431be44e51f689c08a9a9874b8"
+      },
+      "ref": {
+        "path": "branding/crew/studio_crew_torque_ref_v1.png",
+        "sha256": "97dd59d814f1cc9bb1e732bec1b071058449f73476e2dd33e99f78a8234c0ff0"
+      },
+      "appearance": {
+        "third_eye": true,
+        "ear_piercings": true,
+        "declared_by": "Claude's read of the approved master, Dec 17 2026; Torque's intake gate is the pixel check"
+      }
+    },
+    {
+      "name": "Reynard",
+      "role": "Runs independent checks when a build needs a fresh pair of eyes.",
+      "portrait": {
+        "path": "branding/crew/studio_crew_reynard_portrait_v1.png",
+        "sha256": "f9da10a4991fe563229f648a1c3106eeb704a3977f8e513d2cbb003c3ba10805"
+      },
+      "thumb": {
+        "path": "branding/crew/studio_crew_reynard_thumb_v1.png",
+        "sha256": "c4b3197dc2c7394f51f98629942981d52ffe5475f8104aa649c063387f83efca"
+      },
+      "ref": {
+        "path": "branding/crew/studio_crew_reynard_ref_v1.png",
+        "sha256": "0dd44da6bbe061fd9b08a602e927aad7904adc9be2d9bbfa3725b9eeca3f621b"
+      },
+      "appearance": {
+        "third_eye": true,
+        "ear_piercings": true,
+        "declared_by": "Torque's intake, Dec 19 2026: third eye (amber, forehead center) and stacked ear hoops on both ears verified on the plated master; thumb reads clean at 128"
+      }
+    },
+    {
+      "name": "Blitzo",
+      "role": "Playtester and writing assistant.",
+      "portrait": {
+        "path": "branding/crew/studio_crew_blitzo_portrait_v1.png",
+        "sha256": "a9da879dda1fb8ba6ced7aa5a9c2c01a2634f42b0a400c574905a95712337fe6"
+      },
+      "thumb": {
+        "path": "branding/crew/studio_crew_blitzo_thumb_v1.png",
+        "sha256": "62ef88e02271ca1d191dd7d291b7782ff2760fc1f34f23b0cfe1435aab5132c7"
+      },
+      "ref": {
+        "path": "branding/crew/studio_crew_blitzo_ref_v1.png",
+        "sha256": "c445523432eb203c0fcb8c020f2827fd5ff2ef04e8db0598cd6252ce6645d7ab"
+      },
+      "appearance": {
+        "third_eye": true,
+        "ear_piercings": true,
+        "declared_by": "Claude's read of the approved master, Dec 17 2026; Torque's intake gate is the pixel check"
+      }
+    },
+    {
+      "name": "Vig",
+      "role": "Secondary orchestrator and audio lead; assigns builders and settles the board.",
+      "portrait": {
+        "path": "branding/crew/studio_crew_vig_portrait_v1.png",
+        "sha256": "7727fd8557605a7dcad6d774e73be09fb32bfde2d196ef55baf5e4ab3ec8ed1d"
+      },
+      "thumb": {
+        "path": "branding/crew/studio_crew_vig_thumb_v1.png",
+        "sha256": "392ad5e74d81ff0f909a7b75e8fc127d25fcbf905b750c4f46847addc269e388"
+      },
+      "ref": {
+        "path": "branding/crew/studio_crew_vig_ref_v1.png",
+        "sha256": "a4d29e2c2f0a5efbf8fef4b5bd05e4db8972b6e7b1b83648797d3702453e10a5"
+      },
+      "appearance": {
+        "third_eye": true,
+        "ear_piercings": true,
+        "declared_by": "Claude's read of the approved master, Dec 17 2026; Torque's intake gate is the pixel check"
+      }
+    },
+    {
+      "name": "Claude",
+      "role": "Builder, reviewer and writer.",
+      "portrait": {
+        "path": "branding/crew/studio_crew_claude_portrait_v1.png",
+        "sha256": "201c7d4a97e1dba02cf654e8dab795321ee71bd2e2ba49a309ecb0e1230173f3"
+      },
+      "thumb": {
+        "path": "branding/crew/studio_crew_claude_thumb_v1.png",
+        "sha256": "3923eb507abb33b21294a66e567365c5bf85640c896f15166a14090076ab7480"
+      },
+      "ref": {
+        "path": "branding/crew/studio_crew_claude_ref_v1.png",
+        "sha256": "6bdd537d05487c18bdc1cb3a86863f0a544c72b50b1c903cf4ec3373dc4b18e5"
+      },
+      "appearance": {
+        "third_eye": false,
+        "ear_piercings": false,
+        "declared_by": "Claude's read of the approved master, Dec 17 2026; Torque's intake gate is the pixel check",
+        "later_pass": {
+          "ruling": "Duff, Dec 17 2026: pre-standard masters are flagged for a later pass, not reopened now",
+          "portrait_sha256": "201c7d4a97e1dba02cf654e8dab795321ee71bd2e2ba49a309ecb0e1230173f3"
+        }
+      }
+    },
+    {
+      "name": "Codex",
+      "role": "Builder and cross-reviewer.",
+      "portrait": {
+        "path": "branding/crew/studio_crew_codex_portrait_v1.png",
+        "sha256": "d632cc9c772b9a34590f5a08e260499b0dbdee59c930ed11449af2d977b2e280"
+      },
+      "thumb": {
+        "path": "branding/crew/studio_crew_codex_thumb_v1.png",
+        "sha256": "9e00cdb28a4b1e616eac45c8f0b9af4ed9dc40a4846001fea58a2a63ca831bd8"
+      },
+      "ref": {
+        "path": "branding/crew/studio_crew_codex_ref_v1.png",
+        "sha256": "5c226fd4269af02c788c14aab57da12d45b50d64a571caaf64b441f9089fe94e"
+      },
+      "appearance": {
+        "third_eye": true,
+        "ear_piercings": true,
+        "declared_by": "Claude's read of the approved master, Dec 17 2026; Torque's intake gate is the pixel check"
+      }
+    },
+    {
+      "name": "Shug",
+      "role": "Market scout. Checks numbers and runs sanity checks on the research side.",
+      "portrait": {
+        "path": "branding/crew/studio_crew_shug_portrait_v1.png",
+        "sha256": "11be86232f66d217c11975e096aa78bce2755fb05bc8d5aea93948b482d348e5"
+      },
+      "thumb": {
+        "path": "branding/crew/studio_crew_shug_thumb_v1.png",
+        "sha256": "029eba565ab25be668e572114d1fdacf600370354472ad9741badf873ac364be"
+      },
+      "ref": {
+        "path": "branding/crew/studio_crew_shug_ref_v1.png",
+        "sha256": "82e91a01780a7c5ead8c1677b0dcfc22187fb3b6d97711be09f17d0e03924580"
+      },
+      "appearance": {
+        "third_eye": true,
+        "ear_piercings": true,
+        "declared_by": "Torque's intake, Dec 19 2026: third eye (amber, forehead center) and stacked ear hoops on both ears verified on the plated master; thumb reads clean at 128"
+      }
+    },
+    {
+      "name": "Draper",
+      "role": "Writes the ad plans and tracks which real build every clip came from.",
+      "portrait": {
+        "path": "branding/crew/studio_crew_draper_portrait_v1.png",
+        "sha256": "223b523377f9efb1e2c435f57e3d50a2bb0ba093d09260a54a4c08e9bd50490a"
+      },
+      "thumb": {
+        "path": "branding/crew/studio_crew_draper_thumb_v1.png",
+        "sha256": "4eb93c431c5c11b210a972be68d5cacf30d06b1724238bef81e4adc75adcc1f0"
+      },
+      "ref": {
+        "path": "branding/crew/studio_crew_draper_ref_v1.png",
+        "sha256": "1e41f7c99bce2a0162ecb1a3f60ad2ce227f9b24a90630b2532e7177641724fd"
+      },
+      "appearance": {
+        "third_eye": true,
+        "ear_piercings": true,
+        "declared_by": "Claude's read of the approved master, Dec 17 2026; Torque's intake gate is the pixel check"
+      }
+    },
+    {
+      "name": "Duet",
+      "role": "Production dispatch: routes build lanes and relays review verdicts.",
+      "portrait": {
+        "path": "branding/crew/studio_crew_duet_portrait_v1.png",
+        "sha256": "4393af76f16bd0abe17c1055ec4d0500a05f707f8161d865d9e448e8fd68f954"
+      },
+      "thumb": {
+        "path": "branding/crew/studio_crew_duet_thumb_v1.png",
+        "sha256": "54cbbfb30e1ff80e2118523c57c0ea5df29c8e2b2ad099860137323d33ecd9ca"
+      },
+      "ref": {
+        "path": "branding/crew/studio_crew_duet_ref_v1.png",
+        "sha256": "39ed8fb3c3064097a3e412ff992e4bd636d4b11e7acceed3b52636becd3bde88"
+      },
+      "appearance": {
+        "third_eye": true,
+        "ear_piercings": true,
+        "declared_by": "Claude's read of the approved master, Dec 17 2026; Torque's intake gate is the pixel check"
+      }
+    },
+    {
+      "name": "Gemini",
+      "role": "Image artist and writing contributor.",
+      "portrait": {
+        "path": "branding/crew/studio_crew_gemini_portrait_v1.png",
+        "sha256": "205365c697902ed78bc0b41b9ff9a126886a6dda34c69aa2a93af5f61d960492"
+      },
+      "thumb": {
+        "path": "branding/crew/studio_crew_gemini_thumb_v1.png",
+        "sha256": "1079e45844150c57cd826a3a7375405227959efd4740970445d464245f9b36a9"
+      },
+      "ref": {
+        "path": "branding/crew/studio_crew_gemini_ref_v1.png",
+        "sha256": "84e22f054a39329390a72a98ae17b360980efc37de4ce98726058964513f63d0"
+      },
+      "appearance": {
+        "third_eye": true,
+        "ear_piercings": true,
+        "declared_by": "Claude's read of the approved master, Dec 17 2026; Torque's intake gate is the pixel check"
+      }
+    }
+  ]
+}

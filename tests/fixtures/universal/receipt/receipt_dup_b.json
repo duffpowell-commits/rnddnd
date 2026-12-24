@@ -1,0 +1,12 @@
+{
+  "head": null,
+  "source": null,
+  "run": null,
+  "artifacts": [
+    {
+      "name": "game.apk",
+      "bytes": 4,
+      "sha256": "7aa7a5359173d05b63cfd682e3c38487f3cb4f7f1d60659fe59fab1505977d4c"
+    }
+  ]
+}

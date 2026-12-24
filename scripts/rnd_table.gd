@@ -1,0 +1,267 @@
+extends RefCounted
+## The table: the ONE referee. Lives on the host phone only. Phones, the TV and the DM phone are
+## "peers" that send small JSON messages; the table answers each seat with the slice of truth that
+## seat may know (Rules.view_for). The host's own screen is peer 0 and goes through the same door,
+## so the host cannot see more than its seat either.
+##
+## Messages in:  {"t":"hello","name":..,"role":"player|dm|tv","token":..}   {"t":"act","a":{...}}
+## Messages out: {"t":"welcome",...}  {"t":"view","v":{...}}  {"t":"ack","id":..,"ok":..,"err":..}
+##               {"t":"refused","why":..}
+## A seat is kept by its secret token: a phone that drops and comes back with the same token gets
+## the same seat, hero, bag and turn (rejoin), and resent actions are applied at most once.
+
+const Rules = preload("res://scripts/rnd_rules.gd")
+const Narrator = preload("res://scripts/rnd_narrator.gd")
+
+const LOCAL_PEER := 0                           # the host phone's own screen; network peers start at 1
+
+signal outbox(peer: int, msg: Dictionary)
+signal changed                                  # state moved: the host saves a checkpoint
+
+var state: Dictionary = {}
+var session := ""
+var solo := false
+var seats: Dictionary = {}                      # seat id -> {token, name, role, peer}
+var narrator := Narrator.new()                  # the robot DM's voice (authored lines, or the live server through Net)
+var prompts := Narrator.new()                   # prompt cards for a human DM: always the authored lines, never a paid call
+var public: Dictionary = {}                     # what the room may read off the TV: join link, Wi-Fi code text
+var mob_delay := 1.1                            # seconds a skeleton "thinks", so phones can follow
+var _mob_wait := 0.0
+var _next_seat := 1
+var _slots: Array = []                          # narration asked for, kept in the order the beats happened
+var _narrating := false
+var _closed := false                            # this phone left the table: nothing that arrives later may speak
+var _rng := RandomNumberGenerator.new()
+
+
+static func open(game_seed: int, cfg: Dictionary = {}, is_solo := false) -> RefCounted:
+	var t: RefCounted = new()
+	t._rng.randomize()                              # seat keys and the session id never come from the dice seed
+	t.state = Rules.new_state(game_seed, cfg)
+	t.session = t._word(6)
+	t.solo = is_solo
+	return t
+
+
+func _word(n: int) -> String:
+	var s := ""
+	for i in n:
+		s += "abcdefghjkmnpqrstuvwxyz23456789"[_rng.randi() % 31]
+	return s
+
+
+# ---------------------------------------------------------------- peers
+
+func handle(peer: int, msg: Dictionary) -> void:
+	match str(msg.get("t", "")):
+		"hello":
+			_hello(peer, msg)
+		"act":
+			var seat := seat_of(peer)
+			var a: Variant = msg.get("a", {})
+			if seat == "" or not a is Dictionary:
+				outbox.emit(peer, {"t": "refused", "why": "say hello first"})
+				return
+			# `host` = this message came through the host phone's own door (peer 0), never from the network.
+			var res: Dictionary = Rules.apply(state, {"seat": seat, "role": seats[seat].role, "host": peer == LOCAL_PEER}, a)
+			outbox.emit(peer, {"t": "ack", "id": str(a.get("id", "")), "ok": res.ok, "err": res.err})
+			if res.ok and not res.dup:
+				_after_change()
+
+
+func _hello(peer: int, msg: Dictionary) -> void:
+	var token := str(msg.get("token", ""))
+	var role := str(msg.get("role", "player"))
+	var who := str(msg.get("name", "")).strip_edges().left(14)
+	if not role in ["player", "dm", "tv"]:
+		outbox.emit(peer, {"t": "refused", "why": "unknown role"})
+		return
+	var seat := ""
+	for id in seats:
+		# Welcome back, same seat: only when the key AND the role asked for both match. A key shown
+		# with another role (a phone that was a player now joining as the table screen) opens
+		# nothing: it is treated as a new arrival, so a private seat can never come back on a TV.
+		if token != "" and str(seats[id].token) == token and str(seats[id].role) == role:
+			seat = id
+	if seat == "":
+		if role == "dm":
+			for id in seats:
+				if seats[id].role == "dm":
+					outbox.emit(peer, {"t": "refused", "why": "This table already has a dungeon master."})
+					return
+			if state.phase != "lobby":
+				outbox.emit(peer, {"t": "refused", "why": "The game has started. Join as the table screen to watch."})
+				return
+		seat = "s%d" % _next_seat
+		if role == "player":
+			if Rules.add_hero(state, seat, who) == "":
+				outbox.emit(peer, {"t": "refused", "why": "The table is full or already playing. Join as the table screen to watch."})
+				return
+		_next_seat += 1
+		seats[seat] = {"token": _word(16), "name": who, "role": role, "peer": -1}
+		if role == "dm":
+			state.dm = "human"
+	for id in seats:                                                 # one live connection per seat
+		if int(seats[id].peer) == peer:
+			seats[id].peer = -1
+	seats[seat].peer = peer
+	outbox.emit(peer, {"t": "welcome", "seat": seat, "token": seats[seat].token, "role": role, "session": session})
+	state.rev = int(state.rev) + 1
+	_after_change()
+
+
+func drop(peer: int) -> void:
+	for id in seats:
+		if int(seats[id].peer) == peer:
+			seats[id].peer = -1
+			state.rev = int(state.rev) + 1
+			_broadcast()
+
+
+func seat_of(peer: int) -> String:
+	for id in seats:
+		if int(seats[id].peer) == peer:
+			return id
+	return ""
+
+
+# ---------------------------------------------------------------- the loop
+
+## Call every frame on the host. Skeleton turns are taken here, one at a time, with a short pause.
+func tick(dt: float) -> void:
+	if Rules.mob_turn_due(state):
+		_mob_wait += dt
+		if _mob_wait >= mob_delay:
+			_mob_wait = 0.0
+			Rules.mob_step(state)
+			_after_change()
+	else:
+		_mob_wait = 0.0
+
+
+func _after_change() -> void:
+	_narrate()
+	_broadcast()
+	changed.emit()
+
+
+## Turn the rules' beats into lines. Robot DM: spoken to everyone. Human DM: offered to the DM
+## phone as a prompt card instead, because at a human table the human has the last word.
+## A line may come back at once (authored lines) or a moment later (the live server). Either way
+## lines are spoken in the order their beats happened, and they are only ever text: the rules have
+## already moved on by the time a line arrives, and nothing a line says can change them.
+func _narrate() -> void:
+	var beats: Array = state.beats
+	state.beats = []
+	_narrating = true
+	for b in beats:
+		var human: bool = state.dm == "human"
+		_ask(prompts if human else narrator, str(b.beat), b.ctx, "host" if human else str(state.persona),
+			"dm" if human else "all", "hint" if human else "say")
+		if solo and str(b.beat) in ["opening", "fight_start"]:        # solo keeps a private whisper slot
+			for id in seats:
+				if seats[id].role == "player":
+					_ask(narrator, "side_note", {}, str(state.persona), "seat:" + str(id), "whisper")
+	_narrating = false
+
+
+func _ask(voice: RefCounted, beat: String, ctx: Dictionary, persona: String, vis: String, kind: String) -> void:
+	var slot := {"ready": false, "lines": [], "vis": vis, "kind": kind, "beat": beat, "ctx": ctx, "persona": persona}
+	_slots.append(slot)
+	voice.narrate(beat, ctx, persona, func(lines: Array):
+		slot.lines = lines
+		slot.ready = true
+		_speak()
+		# Still waiting behind an earlier line: nothing to show yet, but the saved table should have it.
+		if not _closed and not _narrating and not _slots.is_empty():
+			changed.emit())
+
+
+## Say every line whose turn has come. Lines that arrive late get their own update to every seat.
+func _speak() -> void:
+	if _closed:
+		return
+	var said := false
+	while not _slots.is_empty() and bool(_slots[0].ready):
+		var slot: Dictionary = _slots.pop_front()
+		for l in slot.lines:
+			Rules.say(state, str(slot.vis), str(slot.kind), "dm", str(l))
+			said = true
+	if said:
+		state.rev = int(state.rev) + 1
+		if not _narrating:
+			_broadcast()
+			changed.emit()
+
+
+## True while the robot DM's lines come from the live server (shown in the lobby: it is the part
+## of the game that costs money).
+func live_dm() -> bool:
+	return state.dm == "robot" and narrator.provider is Narrator.Remote and narrator.provider.transport.is_valid()
+
+
+func _broadcast() -> void:
+	for id in seats:
+		var p := int(seats[id].peer)
+		if p >= 0:
+			outbox.emit(p, {"t": "view", "v": view_of(id)})
+
+
+## Push fresh views to every seat (after the host changes something outside the rules, like the join codes).
+func refresh() -> void:
+	state.rev = int(state.rev) + 1
+	_broadcast()
+
+
+func view_of(seat: String) -> Dictionary:
+	var v: Dictionary = Rules.view_for(state, str(seats[seat].role), seat).duplicate(true)
+	var list: Array = []
+	for id in seats:
+		var s: Dictionary = seats[id]
+		list.append({"name": s.name, "role": s.role, "on": int(s.peer) >= 0,
+			"actor": Rules.actor_of_seat(state, id), "seat": id if seats[seat].role == "dm" else ""})
+	v["seats"] = list
+	v["session"] = session
+	v["solo"] = solo
+	v["join"] = public if state.phase == "lobby" else {}
+	v["live"] = live_dm()
+	return v
+
+
+## This phone is done with the table (quit, or another table opened). A line still on its way from
+## the live server lands on nothing: it must not reach the next session's screens.
+func close() -> void:
+	_closed = true
+	_slots.clear()
+
+
+# ---------------------------------------------------------------- save / restore (host restart)
+
+func snapshot() -> Dictionary:
+	var keep := {}
+	for id in seats:
+		keep[id] = {"token": seats[id].token, "name": seats[id].name, "role": seats[id].role, "peer": -1}
+	return {"session": session, "solo": solo, "next_seat": _next_seat, "seats": keep, "state": state,
+		"pending": _slots.duplicate(true)}                          # lines asked for and not spoken yet
+
+
+static func restore(d: Dictionary) -> RefCounted:
+	var t: RefCounted = new()
+	t._rng.randomize()
+	t.session = str(d.get("session", ""))
+	t.solo = bool(d.get("solo", false))
+	t._next_seat = int(d.get("next_seat", 1))
+	t.seats = d.get("seats", {})
+	t.state = d.get("state", {})
+	# Lines that were still on their way when the app closed: the ones that had arrived are spoken as
+	# they are, the rest get the built-in line for their beat, in the order the beats happened. Nobody
+	# is seated yet, so every phone simply finds them in its first view.
+	t._narrating = true
+	for p in d.get("pending", []):
+		if bool(p.ready):
+			t._slots.append(p.duplicate(true))
+			t._speak()
+		else:
+			t._ask(t.prompts, str(p.beat), p.ctx, str(p.persona), str(p.vis), str(p.kind))
+	t._narrating = false
+	return t

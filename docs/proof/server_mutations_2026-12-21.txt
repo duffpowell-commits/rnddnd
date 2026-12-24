@@ -1,0 +1,33 @@
+baseline: GREEN
+RED  the hard cap is raised in code -> 1 - the hard cap is five dollars and a setting can only lowe; 2 - calls stop at the cap and the provider is not called aga; 3 - many calls at once cannot pass the cap together; 14 - the mock answers for free and says it is a mock
+RED  a setting can raise the cap -> 1 - the hard cap is five dollars and a setting can only lowe
+RED  a ledger can be built above the cap -> 1 - the hard cap is five dollars and a setting can only lowe
+RED  an unreadable cap setting means no cap change -> 1 - the hard cap is five dollars and a setting can only lowe
+RED  the cap is never checked -> 2 - calls stop at the cap and the provider is not called aga; 3 - many calls at once cannot pass the cap together; 4 - a call is refused when its worst case would pass the cap; 5 - the count survives a restart, and a hold left open by a ; 7 - a new month starts from zero; the old month's count is n; 15 - the pretend-priced mock trips the cap through the whole
+RED  calls in flight are not counted against the cap -> 3 - many calls at once cannot pass the cap together; 4 - a call is refused when its worst case would pass the cap
+RED  a hold is not written down before the call -> 5 - the count survives a restart, and a hold left open by a 
+RED  holds left by a crash are forgotten -> 5 - the count survives a restart, and a hold left open by a 
+RED  a broken ledger file restarts from zero -> 6 - a ledger file that cannot be trusted locks spending inst
+RED  a ledger with nonsense fields is trusted -> 6 - a ledger file that cannot be trusted locks spending inst
+RED  the month never rolls over -> 7 - a new month starts from zero; the old month's count is n
+RED  a clock set back reopens the old month -> 7 - a new month starts from zero; the old month's count is n
+RED  a cost nobody can read counts as free -> 8 - a failed or unreadable provider answer is charged the fu
+RED  a failed provider call is free -> 8 - a failed or unreadable provider answer is charged the fu
+RED  the provider's error text is sent to the phone -> 8 - a failed or unreadable provider answer is charged the fu
+RED  the table pass is not checked -> 20 - with a table pass set, a phone without it gets nothing
+RED  no rate limit -> 18 - a table that asks too fast is told to slow down before 
+RED  no body size limit -> 19 - a body that is too big is refused
+RED  an empty answer is sent as a success -> 13 - a provider answer with nothing usable is an error, not 
+RED  any beat name is accepted -> 10 - only known beats are accepted, and the phone cannot sen
+RED  a table id is not required -> 10 - only known beats are accepted, and the phone cannot sen
+RED  names go into the prompt uncut -> 10 - only known beats are accepted, and the phone cannot sen
+RED  made-up numbers are kept -> 12 - answers are cut to short lines and a made-up number is ; 13 - a provider answer with nothing usable is an error, not 
+RED  answers are not cut to two lines -> 12 - answers are cut to short lines and a made-up number is 
+RED  long lines are not cut -> 12 - answers are cut to short lines and a made-up number is 
+RED  the opening gets two lines, not three -> 11 - every beat builds a prompt, in every voice
+RED  an unbuilt provider name is accepted -> 16 - only mock providers exist, and a paid one would need Du; 17 - the server will not start on a provider that is not bui
+RED  the worst-case price is a guess, not a bound -> 9 - the worst-case price is never below what the provider ca
+RED  the pretend price is not charged to the ledger -> 15 - the pretend-priced mock trips the cap through the whole
+RED  the mock does not say it is a mock -> 14 - the mock answers for free and says it is a mock
+after restore: GREEN
+SERVER MUTATIONS ALL CAUGHT (30)
