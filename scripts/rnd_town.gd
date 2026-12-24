@@ -1,0 +1,112 @@
+extends RefCounted
+## The town kit: Duff's locked look for rnddnd (Dec 21 2026), handmade in code by tools/town/src.
+## Hands out pieces of the room with their paint already on. One material per piece, shared by every
+## copy. The light set (`town_lo`: same pieces, a third of the triangles, half the paint) goes to phones
+## that join through a browser and to anyone who turns LOW graphics on.
+## The kit is built in metres; the game's tile is 4 units and the kit's is 3.334 m, so SCALE is 1.2.
+
+const SCALE := 1.2
+const WALL := 4.0                       # a wall's height in game units
+
+static var _mats := {}
+static var _hemi := 0.22
+
+
+static var light := OS.has_feature("web")   # the room sets this once, before it asks for its first piece
+
+
+static func dir() -> String:
+	return "res://assets/models/town_lo/" if light else "res://assets/models/town/"
+
+
+## Files follow the studio's name contract: rnddnd_town_<name>_v1.<ext>
+static func file(what: String, ext: String) -> String:
+	return "%srnddnd_town_%s_v1.%s" % [dir(), what, ext]
+
+
+static func has(piece_name: String) -> bool:
+	return ResourceLoader.exists(file(piece_name, "res"))
+
+
+static func paint(piece_name: String, shader := "town") -> ShaderMaterial:
+	var key := ("lo|" if light else "") + piece_name + "|" + shader
+	if not _mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/%s.gdshader" % shader)
+		for k in ["col", "orm", "nrm"]:
+			m.set_shader_parameter("t_" + k, load(file(piece_name + "_" + k, "webp")))
+		m.set_shader_parameter("hemi", _hemi * (BODY_FILL if shader == "town_body" else 1.0))
+		_mats[key] = m
+	return _mats[key]
+
+
+static func piece(piece_name: String, s := 1.0) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	n.mesh = load(file(piece_name, "res"))
+	n.material_override = paint(piece_name)
+	n.scale = Vector3.ONE * SCALE * s
+	return n
+
+
+## How much light every painted surface gives itself: low in the cellar, high on the table map.
+static func set_fill(x: float) -> void:
+	if is_equal_approx(x, _hemi):
+		return
+	_hemi = x
+	for k in _mats:
+		(_mats[k] as ShaderMaterial).set_shader_parameter("hemi", x * (BODY_FILL if str(k).ends_with("town_body") else 1.0))
+
+
+static func is_glow(n: MeshInstance3D) -> bool:
+	var m := n.material_override as ShaderMaterial
+	return m != null and m.shader.resource_path.ends_with("town_glow.gdshader")
+
+
+## The soft bloom round a lamp or candle. size in game units.
+static func glow(size: float, power: float, tone := Color(1.0, 0.66, 0.34)) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	n.mesh = q
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/town_glow.gdshader")
+	m.set_shader_parameter("power", power)
+	m.set_shader_parameter("tone", tone)
+	n.material_override = m
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return n
+
+
+## What each finished body holds in its right hand. A body on this list is made in the town kit;
+## the rest still wear their KayKit stand-ins.
+const HOLDS := {"bard": "prop_rapier", "guest": "", "footman": "prop_candela"}
+const SIZE := {"guest": 1.14, "footman": 1.24}      # the dead stand over you
+const BODY_FILL := 1.7                    # people give themselves more light than stone does, so they read in the dark
+const BACK := {"bard": "prop_lute"}       # slung across the back
+
+
+static func has_body(body_name: String) -> bool:
+	return HOLDS.has(body_name) and ResourceLoader.exists(file("body_" + body_name, "scn"))
+
+
+## A whole person (or what's left of one), feet at the origin, facing +Z, in game units.
+static func body(body_name: String) -> Node3D:
+	var root := Node3D.new()
+	var b: Node3D = (load(file("body_" + body_name, "scn")) as PackedScene).instantiate()
+	b.scale = Vector3.ONE * SCALE * float(SIZE.get(body_name, 1.0))
+	root.add_child(b)
+	(b.find_child("Mesh", true, false) as MeshInstance3D).material_override = paint("body_" + body_name, "town_body")
+	if str(HOLDS[body_name]) != "":
+		var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+		var rest := sk.get_bone_global_rest(sk.find_bone("hand_r"))
+		var p := piece(str(HOLDS[body_name]), 1.0 / SCALE)
+		# the kit's grips point up +Y; in the hand they point toward the thumb
+		p.transform = rest.affine_inverse() * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), rest.origin + Vector3(-0.078, -0.030, 0.0))
+		b.find_child("At_hand_r", true, false).add_child(p)
+	if BACK.has(body_name):
+		var sp: Skeleton3D = b.find_child("Skeleton3D", true, false)
+		var chest := sp.get_bone_global_rest(sp.find_bone("spine_03"))
+		var l := piece(str(BACK[body_name]), 1.0 / SCALE)
+		l.transform = chest.affine_inverse() * Transform3D(Basis(Vector3.BACK, deg_to_rad(-32.0)) * Basis(Vector3.UP, PI), chest.origin + Vector3(0.03, 0.025, -0.215))
+		b.find_child("At_spine_03", true, false).add_child(l)
+	return root

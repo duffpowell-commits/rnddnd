@@ -1773,6 +1773,119 @@ func test_rnd_only_the_bard_sings_and_only_to_someone() -> void:
 	check(not bool(s.acted), "with nobody else standing, there's nobody to sing to")
 
 
+# ---------------------------------------------------------------- the town kit (Duff's locked look)
+
+const Town = preload("res://scripts/rnd_town.gd")
+const RoomView = preload("res://scripts/rnd_room_view.gd")
+
+
+func _town_names() -> Array[String]:
+	var out: Array[String] = []
+	var src := FileAccess.get_file_as_string("res://scripts/rnd_room_view.gd")
+	var re := RegEx.create_from_string("(?:_town|Town\\.piece)\\(\"([a-z0-9_]+)\"")
+	for m in re.search_all(src):
+		out.append(m.get_string(1))
+	out.append_array(["floor1", "wall1", "wall2", "pillar0"])      # picked by a condition, not a literal
+	for d in [RoomView.WEAPON, RoomView.LEFT, Town.HOLDS, Town.BACK]:
+		for k in d:
+			if str(d[k]) != "":
+				out.append(str(d[k]))
+	return out
+
+
+func test_town_every_piece_has_its_mesh_and_paint() -> void:
+	_town_pieces(false, 8000)
+
+
+func test_town_the_light_set_is_whole_and_light() -> void:
+	_town_pieces(true, 2600)
+
+
+func _town_pieces(light: bool, limit: int) -> void:
+	Town.light = light
+	var names := _town_names()
+	check(names.size() > 35, "the room asks for the whole kit (%d names)" % names.size())
+	for p in names:
+		if not Town.has(p):
+			check(false, "no mesh for " + p)
+			continue
+		var tris := 0
+		var m: Mesh = load(Town.file(p, "res"))
+		for i in m.get_surface_count():
+			tris += m.surface_get_array_index_len(i) / 3
+		check(tris > 0 and tris <= limit, "%s is %d triangles (limit %d)" % [p, tris, limit])
+		for k in ["col", "orm", "nrm"]:
+			check(ResourceLoader.exists(Town.file("%s_%s" % [p, k], "webp")), "no %s paint for %s" % [k, p])
+	Town.light = false
+
+
+func test_town_bodies_can_play_every_move_the_room_asks_for() -> void:
+	_town_bodies(false, 50000)
+	_town_bodies(true, 16000)
+	Town.light = false
+
+
+func _town_bodies(light: bool, limit: int) -> void:
+	Town.light = light
+	for cls in RoomView.BODY:
+		var name: String = RoomView.BODY[cls]
+		check(Town.has_body(name), "no body for " + name)
+		if not Town.has_body(name):
+			continue
+		var b := Town.body(name)
+		var ap: AnimationPlayer = b.find_child("AnimationPlayer", true, false)
+		for what in ["idle", "walk", "hit", "hurt", "die", "dead"]:
+			var clip := str(RoomView.CLIPS[cls].get(what, ""))
+			check(ap.has_animation(clip), "%s has no clip %s for %s" % [name, clip, what])
+		check(ap.get_animation(str(RoomView.CLIPS[cls].idle)).loop_mode == Animation.LOOP_LINEAR, name + "'s idle loops")
+		var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+		check(sk != null and sk.find_bone("hand_r") >= 0, name + " has the house skeleton")
+		var tris: int = (b.find_child("Mesh", true, false) as MeshInstance3D).mesh.surface_get_array_index_len(0) / 3
+		check(tris <= limit, "%s is %d triangles (limit %d)" % [name, tris, limit])
+		b.free()
+
+
+## Codex on b635acf: the things in your hands stayed on the room's render layer, so they missed their own soft light
+## and the lamp beside them whited them out. Looks at the real meshes, every hero, every item, both sets.
+func test_town_what_you_hold_draws_on_the_hands_layer() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:
+		st.values["low_graphics"] = light                        # the room picks its set from Settings as it is built
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		check(Town.light == light, "LOW graphics picks the light set, everything else the full one (%s)" % light)
+		rv.mode = "fp"
+		rv.watch = "me"
+		for cls in RoomView.WEAPON:
+			for item in RoomView.LEFT:
+				rv.view = {"actors": {"me": {"kind": "pc", "cls": cls, "x": 2, "y": 5, "f": 2, "alive": true, "hand": item}}}
+				rv._build_hands(cls, item)
+				var held := 0
+				var blooms := 0
+				for n in rv._vm.find_children("*", "MeshInstance3D", true, false):
+					var mi := n as MeshInstance3D
+					var bloom := Town.is_glow(mi)
+					held += 0 if bloom else 1
+					blooms += 1 if bloom else 0
+					if not bloom:
+						check(mi.mesh.resource_path.begins_with("res://assets/models/town_lo/" if light else "res://assets/models/town/"), "%s comes from the right set (light %s)" % [mi.mesh.resource_path, light])
+					check(mi.layers == (1 if bloom else RoomView.HANDS_LAYER), "%s with %s: %s draws on layer %d (light %s)" % [cls, item, "the lamp's bloom" if bloom else mi.mesh.resource_path.get_file(), mi.layers, light])
+				check(held >= 2, "%s holds something in both hands (%s)" % [cls, item])
+				check(blooms == (1 if item == "torch" else 0), "only the lamp has a bloom (%s)" % item)
+				var fills: Array = rv._vm.find_children("*", "OmniLight3D", true, false)
+				check(fills.size() == 1 and (fills[0] as OmniLight3D).light_cull_mask == RoomView.HANDS_LAYER, "one soft light, for the hands only")
+		check(rv._hand_light.light_cull_mask == 1, "your own lamp lights the room, and not the hand beside it (mask %d)" % rv._hand_light.light_cull_mask)
+		rv.free()
+	st.values["low_graphics"] = was
+	Town.light = false
+
+
+func test_town_no_kaykit_left_in_the_room() -> void:
+	var src := FileAccess.get_file_as_string("res://scripts/rnd_room_view.gd")
+	check(not src.contains("\"dungeon_") and not src.contains("monster_skeleton"), "the room and its monsters are all ours")
+
+
 # ---------------------------------------------------------------- Codex review of PR #5 (82e4ffc)
 
 func test_rnd_the_song_never_costs_a_live_dm_call() -> void:

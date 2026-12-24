@@ -1,11 +1,12 @@
 extends Node3D
-## Draws the room from a seat's view: KayKit Dungeon pieces on the rules grid, heroes and skeletons
-## with their own clips, and two cameras: first person (through one hero's eyes) and the overhead
-## table map. It only ever shows what the view holds, so a phone cannot draw what it may not know.
-## Art: KayKit (Kay Lousberg), CC0, unpacked by tools/unpack_kaykit.py. Lighting and layout are
-## slice-1 first pass (DECLARED PLACEHOLDER dressing; the bar is Duff's "Unity or Unreal?" look).
+## Draws the room from a seat's view: the handmade town kit (scripts/rnd_town.gd) on the rules grid,
+## heroes and the drowned with their own clips, and two cameras: first person (through one hero's
+## eyes) and the overhead table map. It only ever shows what the view holds, so a phone cannot draw
+## what it may not know.
+## Knight, mage, rogue and barbarian still wear KayKit bodies (Kay Lousberg, CC0) until theirs are made.
 
 const Rules = preload("res://scripts/rnd_rules.gd")
+const Town = preload("res://scripts/rnd_town.gd")
 
 const MODEL := "res://assets/models/kaykit/rnddnd_%s_v1.glb"
 const EYE := 1.9
@@ -17,23 +18,25 @@ const CLIPS := {
 	"barbarian": {"idle": "Idle", "walk": "Walking_A", "hit": "1H_Melee_Attack_Slice_Diagonal"},
 	"rogue": {"idle": "Idle", "walk": "Walking_B", "hit": "1H_Melee_Attack_Stab"},
 	"mage": {"idle": "Idle", "walk": "Walking_A", "hit": "Spellcast_Shoot"},
-	"bard": {"idle": "Idle", "walk": "Walking_B", "hit": "1H_Melee_Attack_Stab"},
-	"minion": {"idle": "Idle_Combat", "walk": "Walking_D_Skeletons", "hit": "Unarmed_Melee_Attack_Punch_A", "die": "Death_C_Skeletons"},
-	"warrior": {"idle": "Idle_Combat", "walk": "Walking_D_Skeletons", "hit": "Unarmed_Melee_Attack_Punch_B", "die": "Death_C_Skeletons"},
+	"bard": {"idle": "Sword_Idle", "walk": "Walk", "hit": "Sword_Regular_A", "hurt": "Hit_Chest", "die": "Death01", "dead": "Dead"},
+	"minion": {"idle": "Zombie_Idle", "walk": "Zombie_Walk_Fwd", "hit": "Zombie_Scratch", "hurt": "Hit_Head", "die": "Death01", "dead": "Dead"},
+	"warrior": {"idle": "Zombie_Idle", "walk": "Zombie_Walk_Fwd", "hit": "Sword_Regular_B", "hurt": "Hit_Chest", "die": "Death01", "dead": "Dead"},
 }
-## What each class holds in its right hand in first person: [model that carries it, mesh name].
-const WEAPON := {"knight": ["hero_knight", "1H_Sword"], "barbarian": ["hero_barbarian", "1H_Axe"],
-	"rogue": ["hero_rogue", "Knife"], "mage": ["hero_mage", "2H_Staff"], "bard": ["hero_rogue", "Knife"]}
-## The bard's own model is being made by the art thread (Duff's locked look, Dec 21 2026). Until it
-## goes in, he wears the rogue's KayKit body. One line to change when the art lands.
-const STAND_IN := {"bard": "rogue"}
+## Which town-kit body each class wears (scripts/rnd_town.gd). The skeleton in the red scarf is the guest.
+const BODY := {"bard": "bard", "minion": "guest", "warrior": "footman"}
+## What each class holds in its right hand in first person, glove and sleeve included (town kit).
+const WEAPON := {"knight": "hand_sword", "barbarian": "hand_axe", "rogue": "hand_knife", "mage": "hand_staff", "bard": "hand_rapier"}
+## And the left hand, by the item in it. The same right-hand pieces, mirrored.
+const LEFT := {"torch": "hand_lamp", "blade": "hand_knife", "lockpick": "hand_key"}
 ## Where the hands sit in front of the eye (camera space: +X right, +Y up, -Z ahead), and how a
 ## swing moves the right hand: [time 0..1, offset, turn in degrees]. The blade's grip runs off the
 ## bottom of the screen, so the fist is below the frame (Lethemoor's hands-in-view, without a glove model).
-const RIGHT_AT := Vector3(0.165, -0.4, -0.6)
-const RIGHT_TURN := Vector3(-16.0, 16.0, 13.0)
+const RIGHT_AT := Vector3(0.195, -0.4, -0.6)
+const RIGHT_TURN := Vector3(-14.0, 14.0, -3.0)
 const LEFT_AT := Vector3(-0.17, -0.37, -0.58)
 const LEFT_TURN := Vector3(-6.0, -10.0, -9.0)
+const HAND_SIZE := 0.62                 # the kit's hands are life size; this fits them to the lens
+const HAND_RAISE := Vector3(0, 0.10, 0)
 const HANDS_LAYER := 2                 # render layer of the things in your hands: your own torch must not white them out
 const SWING := [
 	[0.0, Vector3.ZERO, Vector3.ZERO],
@@ -82,7 +85,6 @@ var _cam_yaw := 0.0
 var _first_sync := true
 var _env: Environment
 var _moon: DirectionalLight3D
-var _flames: Array = []                 # [node, phase] for every flame that flickers
 var _dust: CPUParticles3D
 var _vm: Node3D                         # what your hands hold, hung in front of the first-person camera
 var _vm_key := ""
@@ -93,7 +95,6 @@ var _recoil := 0.0                      # 1 -> 0 after you are hit
 var _trauma := 0.0
 var _bob := 0.0
 var _fx: Node3D
-var _rough_done := {}
 var _low := false                       # LOW graphics: no dust, no sparks off the flames
 
 
@@ -102,6 +103,7 @@ func _ready() -> void:
 	add_to_group("camera_rig")              # Feel.impact shakes whatever is in this group
 	var st: Node = get_node_or_null("/root/Settings")
 	_low = st != null and bool(st.get_value("low_graphics"))
+	Town.light = _low or OS.has_feature("web")
 	_build_world()
 	var dm: Node = get_node_or_null("/root/DebugMenu")
 	if dm != null and dm.has_method("apply_tune"):
@@ -115,22 +117,7 @@ func _piece(model: String, at: Vector3, yaw_deg := 0.0, parent: Node3D = null, s
 	n.rotation_degrees.y = yaw_deg
 	n.scale = Vector3.ONE * s
 	(parent if parent != null else self).add_child(n)
-	if model.begins_with("dungeon_"):
-		_matte(n)
 	return n
-
-
-## The pack's materials ship half-glossy, so a torch draws a plastic shine on stone and wood.
-## Stone is matte. Each material is shared by every copy of a piece, so it is changed once.
-func _matte(n: Node) -> void:
-	for m in n.find_children("*", "MeshInstance3D", true, false):
-		var mesh: Mesh = (m as MeshInstance3D).mesh
-		for i in mesh.get_surface_count():
-			var mat := mesh.surface_get_material(i) as BaseMaterial3D
-			if mat != null and not _rough_done.has(mat):
-				_rough_done[mat] = true
-				mat.roughness = 0.92
-				mat.metallic_specular = 0.25
 
 
 func _build_world() -> void:
@@ -138,16 +125,16 @@ func _build_world() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("040407")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("46507c")              # cold fill, so torchlight reads warm against it
+	env.ambient_light_color = Color("46507c")              # only reaches pieces that aren't from the town kit
 	env.ambient_light_energy = 0.42
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.05
+	env.tonemap_white = 3.2
 	env.fog_enabled = true
-	env.fog_light_color = Color("0a0b12")
-	env.fog_density = 0.02
+	env.fog_light_color = Color("1c3036")                  # marsh air: blue-green, only at the far end of a hall
+	env.fog_density = 0.013
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.08
-	env.adjustment_saturation = 1.12
+	env.adjustment_saturation = 1.04
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -163,9 +150,9 @@ func _build_world() -> void:
 	add_child(cam)
 	cam.make_current()
 	_hand_light = OmniLight3D.new()
-	_hand_light.light_color = Color("ffab5e")
-	_hand_light.omni_range = 14.0
-	_hand_light.omni_attenuation = 1.5
+	_hand_light.light_color = Color("ffc486")
+	_hand_light.omni_range = 15.0
+	_hand_light.omni_attenuation = 1.0
 	_hand_light.light_cull_mask = 1
 	add_child(_hand_light)
 	_fx = Node3D.new()
@@ -219,71 +206,98 @@ func _build_world() -> void:
 					_walls.add_child(cap)
 				continue
 			var closet := x > 7 and y < 3
-			_piece("dungeon_floor_dirt_large" if closet else "dungeon_floor_tile_large", c, 90.0 * ((x + y * 3) % 4))
+			_town("floor1" if closet else "floor0", c, 90.0 * ((x + y * 3) % 4))
+			_town("ceiling", c + Vector3(0, Town.WALL, 0), 90.0 if x > 7 and y > 3 else 0.0, _tall)
 			for i in 4:
 				var d: Vector2i = Rules.DIRS[i]
 				if Rules.tile(x + d.x, y + d.y) != "#" or (t == "x" and i == 1):
 					continue
-				var w := _piece("dungeon_wall_cracked" if (x * 5 + y * 11 + i) % 7 == 0 else "dungeon_wall",
-					c + Vector3(d.x, 0, d.y) * (Rules.CELL * 0.5), 0.0 if d.x == 0 else 90.0, _walls)
-				if d.x != 0:
-					w.scale.y = 1.002                               # no flicker where two wall tops overlap
+				_wall(x, y, i)
 			match t:
 				"P":
-					_piece("dungeon_pillar_decorated" if (x + y) % 2 == 0 else "dungeon_pillar", c, 0.0, _walls)
+					_town("pillar1" if (x + y) % 2 == 0 else "pillar0", c, 0.0, _walls)
 				"D":
-					_door = _piece("dungeon_wall_doorway", c, 90.0, _walls)
+					_door = _town("doorway", c, 90.0, _walls)
+					var leaf := Town.piece("door", 1.0 / Town.SCALE)
+					leaf.name = "wall_doorway_door"
+					leaf.position = Vector3(-0.5, 0, 0)
+					_door.add_child(leaf)
 				"c":
-					var chest := _piece("dungeon_chest", c + Vector3(0, 0, -0.4), 0.0)
-					_lid = chest.find_child("chest_lid", true, false)
-					_piece("dungeon_coin_stack_small", c + Vector3(1.3, 0, 0.9), 30.0)
+					var chest := _town("trunk", c + Vector3(0, 0, -0.4), 0.0)
+					_lid = Town.piece("trunk_lid", 1.0 / Town.SCALE)
+					_lid.position = Vector3(0, 0.40, -0.30)
+					chest.add_child(_lid)
+					_town("tokens", c + Vector3(1.2, 0.02, 0.8), 30.0)
 				"b":
-					_piece("dungeon_barrel_large", c + Vector3(0.7, 0, -0.7), 0.0, _tall)
-					_piece("dungeon_barrel_small_stack", c + Vector3(-0.9, 0, 0.6), 40.0, _tall)
+					_town("barrels", c + Vector3(0.9, 0, -0.9), 0.0, _tall)
+					_town("barrelstack", c + Vector3(-0.7, 0, 0.75), 200.0, _tall, 0.9)
 				"x":
-					_piece("dungeon_stairs", c + Vector3(Rules.CELL * 0.5, 0, 0), 90.0, _tall, 0.78)
-					var sky := OmniLight3D.new()
-					sky.light_color = Color("a9c4ff")
-					sky.light_energy = 1.4
-					sky.omni_range = 12.0
-					sky.position = c + Vector3(4.5, 5.0, 0)
-					add_child(sky)
-	# A low stone ceiling for first person (lifted off for the overhead map).
-	var roof := MeshInstance3D.new()
-	var slab := BoxMesh.new()
-	slab.size = Vector3(size.x * Rules.CELL, 0.4, size.y * Rules.CELL)
-	roof.mesh = slab
-	var roof_mat := StandardMaterial3D.new()
-	roof_mat.albedo_color = Color("2a2c38")
-	roof_mat.roughness = 1.0
-	roof.material_override = roof_mat
-	roof.position = Vector3(size.x * Rules.CELL * 0.5, 4.2, size.y * Rules.CELL * 0.5)
-	_tall.add_child(roof)
+					_way_out(x, y, c)
 	# Dressing against the walls (never in the middle of a tile: heroes stand there).
 	_torch(1, 1, 0)
 	_torch(5, 6, 2)
 	_torch(10, 1, 0)
 	_torch(12, 6, 1)
 	_torch(8, 5, 3)
-	_piece("dungeon_banner_patterna_red", Rules.cell_center(3, 1) + Vector3(0, 0, -1.9), 0.0, _tall)
-	_piece("dungeon_table_medium_broken", Rules.cell_center(5, 1) + Vector3(0.6, 0, -0.8), 20.0, _tall)
-	_piece("dungeon_stool", Rules.cell_center(4, 1) + Vector3(1.2, 0, -1.0), 0.0, _tall)
-	_piece("dungeon_rubble_half", Rules.cell_center(1, 6) + Vector3(-0.6, 0, 1.0), 0.0, _tall, 0.7)
-	_piece("dungeon_crates_stacked", Rules.cell_center(6, 6) + Vector3(1.0, 0, 1.1), 15.0, _tall, 0.6)
-	_piece("dungeon_keg", Rules.cell_center(11, 1) + Vector3(0, 0, -1.2), 0.0, _tall)
-	_piece("dungeon_shelves", Rules.cell_center(10, 2) + Vector3(0, 0, 1.45), 180.0, _tall)
-	_piece("dungeon_trunk_small_a", Rules.cell_center(9, 1) + Vector3(0.4, 0, -1.2), 10.0, _tall)
-	_piece("dungeon_sword_shield", Rules.cell_center(12, 6) + Vector3(0.3, 2.0, 1.45), 180.0, _tall)
-	for spot in [Vector3(-1.25, 0, 1.25), Vector3(-0.75, 0, 1.45)]:
-		var at: Vector3 = Rules.cell_center(8, 6) + spot
-		var tall := 0.62 if spot.x < -1.0 else 0.45
-		_piece("dungeon_candle_lit", at, 0.0, _tall, tall)
-		_flame(_tall, at + Vector3(0, 1.02 * tall, 0), 0.28)
-	_piece("dungeon_floor_tile_big_grate", Rules.cell_center(3, 6) + Vector3(0, 0.02, 0), 0.0)
-	_piece("dungeon_banner_shield_red", Rules.cell_center(10, 4) + Vector3(0, 0, -1.9), 0.0, _tall)
-	_piece("dungeon_rubble_large", Rules.cell_center(6, 1) + Vector3(1.0, 0, -1.0), 30.0, _tall, 0.55)
-	_piece("dungeon_box_stacked", Rules.cell_center(9, 6) + Vector3(0.9, 0, 1.1), -20.0, _tall, 0.7)
-	_piece("dungeon_keyring_hanging", Rules.cell_center(6, 3) + Vector3(1.9, 2.0, 0), -90.0, _tall)
+	_torch(1, 4, 3)
+	_town("banner", Rules.cell_center(3, 1) + Vector3(0, 0, -1.9), 0.0, _tall)
+	_town("table", Rules.cell_center(5, 1) + Vector3(0.6, 0, -0.9), 20.0, _tall)
+	_town("stool", Rules.cell_center(4, 1) + Vector3(1.0, 0, -0.8), 0.0, _tall)
+	_town("rubble", Rules.cell_center(1, 6) + Vector3(-0.8, 0, 1.0), 40.0, _tall)
+	_town("crates", Rules.cell_center(6, 6) + Vector3(1.0, 0, 1.0), 195.0, _tall, 0.9)
+	_town("keg", Rules.cell_center(11, 1) + Vector3(0.3, 0, -1.15), 0.0, _tall)
+	_town("shelves", Rules.cell_center(10, 2) + Vector3(0, 0, 1.4), 180.0, _tall)
+	_town("lutecase", Rules.cell_center(9, 1) + Vector3(0.6, 0, -1.3), 8.0, _tall)
+	_town("oars", Rules.cell_center(12, 6) + Vector3(-0.6, 2.2, 1.9), 180.0, _tall)
+	_town("candles", Rules.cell_center(8, 6) + Vector3(-1.2, 0.02, 1.2), 0.0, _tall)
+	_glow(Rules.cell_center(8, 6) + Vector3(-1.2, 0.36, 1.2), 1.3, 0.5)
+	_town("grate", Rules.cell_center(3, 6) + Vector3(0, 0.03, 0), 0.0)
+	_town("curtain", Rules.cell_center(10, 4) + Vector3(0, 0, -1.9), 0.0, _tall)
+	_town("rubble", Rules.cell_center(6, 1) + Vector3(1.0, 0, -1.0), -60.0, _tall, 0.8)
+	_town("crates", Rules.cell_center(9, 6) + Vector3(0.9, 0, 1.1), 160.0, _tall, 0.75)
+	_town("keyring", Rules.cell_center(6, 3) + Vector3(1.72, 1.9, 0), -90.0, _tall)
+
+
+## Which face each wall wears. Cell x, y and side (0 north, 1 east, 2 south, 3 west); the rest are plain.
+const NICHES := [Vector3i(2, 6, 2), Vector3i(1, 3, 3), Vector3i(11, 6, 2), Vector3i(12, 1, 1)]
+const CRACKS := [Vector3i(2, 1, 0), Vector3i(1, 5, 3), Vector3i(6, 4, 1), Vector3i(8, 4, 0), Vector3i(12, 5, 1), Vector3i(4, 6, 2), Vector3i(9, 2, 2)]
+
+
+## A piece of the town kit. Pieces face +Z at yaw 0.
+func _town(piece_name: String, at: Vector3, yaw_deg := 0.0, parent: Node3D = null, s := 1.0) -> Node3D:
+	var n := Town.piece(piece_name, s)
+	n.position = at
+	n.rotation_degrees.y = yaw_deg
+	(parent if parent != null else self).add_child(n)
+	return n
+
+
+## A wall stands on the edge of its tile and faces into the room.
+func _wall(x: int, y: int, side: int) -> void:
+	var d: Vector2i = Rules.DIRS[side]
+	var key := Vector3i(x, y, side)
+	_town("wall2" if key in NICHES else ("wall1" if key in CRACKS else "wall0"),
+		Rules.cell_center(x, y) + Vector3(d.x, 0, d.y) * (Rules.CELL * 0.5), [0.0, -90.0, 180.0, 90.0][side], _walls)
+
+
+func _glow(at: Vector3, size: float, power: float, tone := Color(1.0, 0.66, 0.34)) -> void:
+	var g := Town.glow(size, power, tone)
+	g.position = at
+	_tall.add_child(g)
+
+
+## The way out: wet steps climbing east between two walls into blue night air.
+func _way_out(x: int, y: int, c: Vector3) -> void:
+	_town("stairs", c + Vector3(0.55, 0, 0), -90.0, _tall)
+	for side in [0, 2]:
+		_wall(x + 1, y, side)
+	_glow(c + Vector3(4.6, 3.4, 0), 6.5, 0.55, Color("7fb0c8"))
+	var sky := OmniLight3D.new()
+	sky.light_color = Color("9cc4d8")
+	sky.light_energy = 1.6
+	sky.omni_range = 11.0
+	sky.position = c + Vector3(4.2, 3.9, 0)
+	add_child(sky)
 
 
 func _near_floor(x: int, y: int) -> bool:
@@ -294,69 +308,21 @@ func _near_floor(x: int, y: int) -> bool:
 	return false
 
 
-## A lit torch on one wall of a cell. side: 0 north, 1 east, 2 south, 3 west.
+## A lit lantern on one wall of a cell. side: 0 north, 1 east, 2 south, 3 west.
 func _torch(x: int, y: int, side: int) -> void:
-	var d: Vector2i = Rules.DIRS[side]
-	var at := Rules.cell_center(x, y) + Vector3(d.x, 0, d.y) * (Rules.CELL * 0.5 - 0.5) + Vector3(0, 2.3, 0)
-	_piece("dungeon_torch_mounted", at, [0.0, -90.0, 180.0, 90.0][side], _tall)
+	var d := Vector3(Rules.DIRS[side].x, 0, Rules.DIRS[side].y)
+	var wall := Rules.cell_center(x, y) + d * (Rules.CELL * 0.5 - 0.16) + Vector3(0, 2.15, 0)
+	_town("lamp", wall, [0.0, -90.0, 180.0, 90.0][side], _tall)
+	var glass := wall - d * 0.36 * Town.SCALE + Vector3(0, 0.16 * Town.SCALE, 0)
+	_glow(glass - d * 0.05, 1.9, 0.42)
+	_glow(glass, 5.0, 0.10, Color(1.0, 0.58, 0.28))
 	var l := OmniLight3D.new()
-	l.light_color = Color("ff9a4a")
-	l.omni_range = 12.0
-	l.omni_attenuation = 1.3
-	l.position = at - Vector3(d.x, 0, d.y) * 0.7 + Vector3(0, 0.6, 0)
+	l.light_color = Color("ffa650")
+	l.omni_range = 13.0
+	l.omni_attenuation = 0.95
+	l.position = glass - d * 0.35 + Vector3(0, -0.05, 0)
 	add_child(l)
 	_torches.append(l)
-	_flame(_tall, at - Vector3(d.x, 0, d.y) * 0.34 + Vector3(0, 0.62, 0), 1.0)
-
-
-## A flame: a bright teardrop that flickers, with sparks rising off it. No light of its own.
-func _flame(parent: Node3D, at: Vector3, size: float) -> Node3D:
-	var root := Node3D.new()
-	root.position = at
-	parent.add_child(root)
-	for layer in 2:
-		var body := MeshInstance3D.new()
-		var ball := SphereMesh.new()
-		ball.radius = (0.17 if layer == 0 else 0.09) * size
-		ball.height = (0.62 if layer == 0 else 0.36) * size
-		ball.radial_segments = 10
-		ball.rings = 6
-		body.mesh = ball
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		mat.albedo_color = Color(1.0, 0.42, 0.1, 0.75) if layer == 0 else Color(1.0, 0.9, 0.55, 0.95)
-		body.material_override = mat
-		body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		body.position.y = (0.1 if layer == 0 else 0.02) * size
-		root.add_child(body)
-	var sparks := CPUParticles3D.new()
-	sparks.visible = not _low
-	sparks.amount = 7
-	sparks.lifetime = 1.1
-	sparks.direction = Vector3.UP
-	sparks.spread = 22.0
-	sparks.gravity = Vector3(0, 0.6, 0)
-	sparks.initial_velocity_min = 0.35 * size
-	sparks.initial_velocity_max = 0.9 * size
-	sparks.scale_amount_min = 0.4
-	sparks.scale_amount_max = 1.0
-	var q := QuadMesh.new()
-	q.size = Vector2(0.07, 0.07) * size
-	var sm := StandardMaterial3D.new()
-	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	sm.albedo_color = Color(1.0, 0.6, 0.2, 0.9)
-	sm.albedo_texture = _soft_dot()
-	q.material = sm
-	sparks.mesh = q
-	sparks.position.y = 0.2 * size
-	root.add_child(sparks)
-	_flames.append([root, randf() * 10.0])
-	return root
 
 
 # ---------------------------------------------------------------- view -> scene
@@ -407,12 +373,17 @@ func sync(v: Dictionary) -> void:
 
 func _spawn(id: String, a: Dictionary) -> void:
 	var cls := str(a.cls)
-	var file := ("monster_skeleton_%s" % cls) if a.kind == "mob" else ("hero_%s" % STAND_IN.get(cls, cls))
-	var node := _piece(file, Rules.cell_center(int(a.x), int(a.y)))
-	for h in HIDE:
-		var m := node.find_child(h, true, false)
-		if m != null:
-			m.visible = false
+	var node: Node3D
+	if Town.has_body(str(BODY.get(cls, ""))):
+		node = Town.body(BODY[cls])
+		node.position = Rules.cell_center(int(a.x), int(a.y))
+		add_child(node)
+	else:
+		node = _piece("hero_%s" % cls, Rules.cell_center(int(a.x), int(a.y)))
+		for h in HIDE:
+			var m := node.find_child(h, true, false)
+			if m != null:
+				m.visible = false
 	var anim: AnimationPlayer = node.find_child("AnimationPlayer", true, false)
 	var e := {"node": node, "anim": anim, "cls": cls, "path": [], "yaw": 0.0, "alive": bool(a.alive),
 		"cell": Vector2i(int(a.x), int(a.y)), "busy": 0.0, "now": "", "lunge": 0.0, "lunge_dir": Vector3.ZERO, "flash": 0.0, "meshes": []}
@@ -437,9 +408,9 @@ func _spawn(id: String, a: Dictionary) -> void:
 func _clip(e: Dictionary, what: String) -> String:
 	var set: Dictionary = CLIPS.get(e.cls, CLIPS["knight"])
 	match what:
-		"hurt": return "Hit_A"
+		"hurt": return str(set.get("hurt", "Hit_A"))
 		"die": return str(set.get("die", "Death_A"))
-		"dead": return "Death_C_Pose" if set.has("die") else "Death_A_Pose"
+		"dead": return str(set.get("dead", "Death_A_Pose"))
 	return str(set.get(what, "Idle"))
 
 
@@ -484,11 +455,6 @@ func _process(dt: float) -> void:
 	for i in _torches.size():
 		var l: OmniLight3D = _torches[i]
 		l.light_energy = torch_energy * (0.84 + 0.16 * sin(_t * (7.0 + i)) * sin(_t * (3.1 + i * 0.7)))
-	for f in _flames:
-		var fl: Node3D = f[0]
-		if is_instance_valid(fl):
-			var ph: float = f[1]
-			fl.scale = Vector3(1.0 + 0.1 * sin(_t * 11.0 + ph), 1.0 + 0.2 * sin(_t * 8.3 + ph * 2.0) * sin(_t * 5.1 + ph), 1.0 + 0.1 * cos(_t * 9.7 + ph))
 	_fx_tick(dt)
 	for id in _actors:
 		var e: Dictionary = _actors[id]
@@ -534,6 +500,7 @@ func _process(dt: float) -> void:
 	_env.ambient_light_energy = 1.25 if top else 0.42
 	_env.ambient_light_color = Color("9a8f86") if top else Color("46507c")
 	_env.fog_enabled = not top
+	Town.set_fill(1.15 if top else (0.42 if mode == "show" else 0.36))
 	for id in _actors:
 		_actors[id].node.scale = Vector3.ONE * (1.7 if top else 1.0)
 	_update_camera(dt)
@@ -703,6 +670,10 @@ func _tint(e: Dictionary) -> void:
 		var mi := m as MeshInstance3D
 		if not is_instance_valid(mi):
 			continue
+		if mi.material_override is ShaderMaterial:                # a town-kit body blinks through its own paint
+			if mi.name == "Mesh":
+				mi.set_instance_shader_parameter("flash", 0.4 * k)
+			continue
 		if k <= 0.0:
 			mi.material_overlay = null
 			continue
@@ -718,23 +689,8 @@ func _tint(e: Dictionary) -> void:
 
 # ---------------------------------------------------------------- first-person hands
 
-## One mesh lifted out of a hero model (their own sword, axe, knife or staff), with its material.
-func _mesh_from(model: String, mesh_name: String) -> MeshInstance3D:
-	var src: Node = (load(MODEL % model) as PackedScene).instantiate()
-	var found := src.find_child(mesh_name, true, false) as MeshInstance3D
-	var out := MeshInstance3D.new()
-	if found != null:
-		out.mesh = found.mesh
-	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	src.free()
-	return out
-
-
 func _build_hands(cls: String, hand: String) -> void:
 	if _vm != null:
-		for f in _flames.duplicate():
-			if not is_instance_valid(f[0]) or _vm.is_ancestor_of(f[0]):
-				_flames.erase(f)
 		_vm.queue_free()
 		_vm = null
 	if cls == "":
@@ -743,10 +699,8 @@ func _build_hands(cls: String, hand: String) -> void:
 	cam.add_child(_vm)
 	_vm_right = Node3D.new()
 	_vm.add_child(_vm_right)
-	var w: Array = WEAPON.get(cls, WEAPON["knight"])
-	var weapon := _mesh_from(str(w[0]), str(w[1]))
-	weapon.scale = Vector3.ONE * float({"knight": 0.22, "barbarian": 0.27, "rogue": 0.27, "bard": 0.27, "mage": 0.2}.get(cls, 0.22))
-	weapon.position.y = 0.1 if cls == "mage" else 0.0              # the staff is held mid-shaft: lift its head into view
+	var weapon := Town.piece(str(WEAPON.get(cls, WEAPON["knight"])), HAND_SIZE / Town.SCALE)
+	weapon.position = HAND_RAISE
 	_vm_right.add_child(weapon)
 	var fill := OmniLight3D.new()                              # soft light of their own, so they read without glare
 	fill.light_color = Color("ffc48a")
@@ -757,17 +711,15 @@ func _build_hands(cls: String, hand: String) -> void:
 	_vm.add_child(fill)
 	_vm_left = Node3D.new()
 	_vm.add_child(_vm_left)
-	match hand:
-		"torch":
-			_piece("dungeon_torch_lit", Vector3.ZERO, 0.0, _vm_left, 0.2)
-			_flame(_vm_left, Vector3(0, 0.13, 0), 0.16)
-		"blade":
-			var knife := _mesh_from("hero_rogue", "Knife_Offhand")
-			knife.scale = Vector3.ONE * 0.24
-			_vm_left.add_child(knife)
-		"lockpick":
-			var pick := _piece("dungeon_key", Vector3(0, 0.12, 0), 0.0, _vm_left, 0.13)
-			pick.rotation_degrees = Vector3(0, 25, 80)
+	if LEFT.has(hand):
+		var held := Town.piece(str(LEFT[hand]), HAND_SIZE / Town.SCALE)
+		held.position = HAND_RAISE
+		held.scale.x = -held.scale.x
+		_vm_left.add_child(held)
+		if hand == "torch":
+			var g := Town.glow(0.5, 0.5)
+			g.position = HAND_RAISE + Vector3(0.0, 0.17, 0.0)
+			_vm_left.add_child(g)
 	_hands_layer(_vm)
 
 
@@ -775,7 +727,7 @@ func _build_hands(cls: String, hand: String) -> void:
 func _hands_layer(n: Node) -> void:
 	for m in n.find_children("*", "MeshInstance3D", true, false):
 		var mi := m as MeshInstance3D
-		if mi.material_override == null:                           # flames keep their own glow
+		if not Town.is_glow(mi):                                   # a lamp's bloom stays with the room
 			mi.layers = HANDS_LAYER
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 

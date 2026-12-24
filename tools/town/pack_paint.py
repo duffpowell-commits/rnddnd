@@ -1,0 +1,45 @@
+"""Paint from the handmade kit -> .webp files + Godot import settings (phone-compressed, mipmaps, no normal-map guessing). The
+finer compression (high_quality) looked the same here and made the CI's software renderer about 6x slower.
+python3 tools/town/pack_paint.py <folder with pngs> <out folder> <prefix> <col size> name[:size] ..."""
+import os, sys
+from PIL import Image
+src, out, pre, size = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+os.makedirs(out, exist_ok=True)
+IMP = '''[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+
+[deps]
+
+source_file="res://%s"
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=2
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=1
+roughness/src_normal=""
+process/fix_alpha_border=false
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=0
+'''
+total = 0
+for a in sys.argv[5:]:
+    n, _, s = a.partition(':'); s = int(s or size)
+    for k in ('col', 'orm', 'nrm'):
+        i = Image.open(os.path.join(src, pre + n + '_' + k + '.png')); i = i.convert('RGBA' if k == 'col' else 'RGB'); w = s // 2 if k == 'orm' else s
+        if i.width != w: i = i.resize((w, w), Image.LANCZOS)
+        p = os.path.join(out, 'rnddnd_town_%s_%s_v1.webp' % (n, k)); i.save(p, quality=90 if k != 'nrm' else 93, method=6, exact=True); total += os.path.getsize(p)
+        if not os.path.exists(p + '.import'): open(p + '.import', 'w').write(IMP % p)
+print(len(sys.argv) - 5, 'pieces,', total // 1024, 'KB of paint')

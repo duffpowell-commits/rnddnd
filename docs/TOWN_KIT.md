@@ -1,0 +1,39 @@
+# The town kit: rnddnd's own art
+Look locked by Duff, Dec 21 2026 ("Lock in rnddnd's look"): an old lamplit town going under a marsh, where the
+rich still hold masked balls. It is a picture, not a story change: same map, tiles, fight and numbers.
+Everything here is made in code by `tools/town/src`. No bought, downloaded or generated art.
+
+## What is in
+| Part | Files | State |
+|---|---|---|
+| The Cellar Door room | 30 pieces in `assets/models/town/`, each `rnddnd_town_<name>_v1` | in the game |
+| First-person hands | `hand_*`: sword, rapier, staff, axe, knife, lantern, key | in the game |
+| Drowned guest (red scarf) and drowned footman | `body_guest`, `body_footman` | in the game |
+| Bard | `body_bard` + lute and rapier | in the game |
+| Knight, mage, rogue, barbarian | still KayKit bodies | to do, and they must not ship beside these |
+
+## How it loads
+`scripts/rnd_town.gd` hands out pieces (`Town.piece`), bodies (`Town.body`) and glows. One material per piece.
+A browser, or LOW graphics, gets `assets/models/town_lo/`: the same pieces, lighter.
+- Built in metres; the game shows it at `Town.SCALE` 1.2 (tile 4 units = 3.334 m).
+- `shaders/town.gdshader` paints pieces, `town_body.gdshader` paints anything on a skeleton. Scene ambient is off in
+  both: `Town.set_fill()` sets how much light a surface gives itself (low in the cellar, high on the table map).
+- Normals on pieces are painted in the piece's own space. Turn and mirror a piece freely; don't bend it.
+- Bodies use the house skeleton (UAL bones), so any clip in `ual1/2_standard.glb` works. Add its name to `KEEP`
+  in `tools/town/pack_bodies.gd`.
+
+- Everything you hold draws on `HANDS_LAYER`, with one soft light of its own; only the lamp's bloom stays with the room. A rule
+  test looks at the real layers. `tools/town/review_views.gd` takes the pictures reviewers ask for (`docs/renders/town_review.jpg`).
+
+## Rebuild a piece
+pip: numpy scipy scikit-image numba trimesh embreex fast-simplification xatlas pillow. `export TOWN_OUT=/some/folder/`
+1. `cd tools/town/src && python3 cellar.py wall0 1024` (also `held.py`, `drown.py`, `bard.py`; bodies then need `skin.py`).
+2. `python3 tools/town/pack_paint.py $TOWN_OUT assets/models/town c_ 1024 wall0` (prefix `c_` room, `h_` hands, `bd_` bodies)
+3. `godot --headless --path . --script tools/town/pack_meshes.gd -- $TOWN_OUT res://assets/models/town c_ wall0`,
+   or `pack_bodies.gd` for a body.
+4. Look at it: `tools/town/room_shots.gd` (first person from any tile, or the map).
+The light set: `tools/town/src/lowtown.sh`.
+
+## Limits the tests hold
+A piece at most 8,000 triangles (light 2,600), a body at most 50,000 (light 16,000), every piece has its mesh and three paint files, and every
+body has every clip the room asks it to play (`test_town_*`).

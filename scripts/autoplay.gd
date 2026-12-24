@@ -39,7 +39,8 @@ func _ready() -> void:
 			clip = a.trim_prefix("--clip=")
 	if shots != "":
 		DirAccess.make_dir_recursive_absolute(shots)
-	get_tree().create_timer(600.0).timeout.connect(func(): _fail("timeout"))
+	# 900 s: the painted room takes a software renderer (CI, sandboxes) about 90 ms a frame where the KayKit room took 32, and remote play adds its own checks.
+	get_tree().create_timer(900.0).timeout.connect(func(): _fail("timeout"))
 	_run.call_deferred()
 
 
@@ -79,9 +80,9 @@ func _run() -> void:
 	var backdrop := get_tree().current_scene.get_node_or_null("Backdrop") as Node3D
 	var yaw0: float = backdrop.cam.rotation.y if backdrop != null else 0.0
 	await _frames(20)
-	_check(backdrop != null and backdrop.mode == "show" and backdrop._flames.size() >= 5 and absf(backdrop.cam.rotation.y - yaw0) > 0.0001
+	_check(backdrop != null and backdrop.mode == "show" and backdrop._torches.size() >= 5 and absf(backdrop.cam.rotation.y - yaw0) > 0.0001
 		and _find("PLAY SOLO") != null and _find("PLAY SOLO").get_global_rect().position.y > get_tree().current_scene.size.y * 0.4,
-		"TITLE ROOM PASS (the cellar is behind the menu: %d flames burning, the view drifting, the menu in the lower half)" % (backdrop._flames.size() if backdrop != null else 0))
+		"TITLE ROOM PASS (the cellar is behind the menu: %d lanterns lit, the view drifting, the menu in the lower half)" % (backdrop._torches.size() if backdrop != null else 0))
 	if "--only-remote" in OS.get_cmdline_user_args():              # dev shortcut: just the slice-2 checks
 		await _remote_checks()
 		print("REMOTE CHECKS DONE" if not failed else "REMOTE CHECKS FAILED")

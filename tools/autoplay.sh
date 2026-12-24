@@ -37,7 +37,7 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
   node -e "Promise.all([$DM_PORT,$((DM_PORT + 1))].map(p=>fetch('http://127.0.0.1:'+p+'/v1/health'))).then(r=>process.exit(r.every(x=>x.ok)?0:1)).catch(()=>process.exit(1))" && break
   sleep 0.5
 done
-XDG_DATA_HOME=$XDG timeout 720 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . \
+XDG_DATA_HOME=$XDG timeout 1020 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . \
   --rendering-driver opengl3 --resolution "${RESOLUTION:-540x960}" -- --autoplay --shots="$SHOTS" --clip="$CLIP" \
   --dm-test-url="http://127.0.0.1:$DM_PORT" --idle-test-url="http://127.0.0.1:$IDLE_PORT" \
   --dm-kill-url="http://127.0.0.1:$((DM_PORT + 1))" --dm-kill-pid="$DOOMED_PID" 2>&1 | tee autoplay.log
