@@ -1431,9 +1431,9 @@ func test_rnd_a_sleeping_table_waits_for_its_host_to_play_on() -> void:
 	check(relay.status == "asleep", "the table passing a turn by itself wakes nothing")
 	a.act({"t": "no-such-move"})
 	check(relay.status == "asleep", "nor does a refused move")
-	check(not "wake=" in relay.host_url(), "a line that only redials (a dropped line, an app opened again) doesn't ask to wake the table")
+	check(relay.who().wake == "", "a line that only redials (a dropped line, an app opened again) doesn't ask to wake the table")
 	a.act({"t": "listen"})
-	check(relay.status == "reconnecting" and "wake=1" in relay.host_url(), "somebody plays on: the host asks for its room again, and says so")
+	check(relay.status == "reconnecting" and relay.who().wake == "1", "somebody plays on: the host asks for its room again, and says so")
 	relay.status = "online"
 	relay.play_on()
 	check(relay.status == "online", "a table that is awake has nothing to wake")
@@ -1605,6 +1605,29 @@ func test_rnd_remote_link_opens_the_right_table() -> void:
 	check(Relay.seat_url("https://a.example.dev/", "abc234") == "wss://a.example.dev/v1/table/abc234?as=seat"
 		and Relay.play_url("https://a.example.dev", "abc234") == "https://a.example.dev/play/?t=abc234",
 		"the seat line and the friend's link point at the same table room")
+
+
+## Servers and proxies write URLs in their logs, so no key, proof or name may be in one.
+func test_rnd_no_secret_is_in_a_url() -> void:
+	var relay: Node = Relay.new()
+	relay.base = "https://a.example.dev"
+	relay.code = "abc234"
+	relay.key = "hostsecret"
+	relay._wake = true
+	check(relay.host_url() == "wss://a.example.dev/v1/table/abc234?as=host", "the host's address is the table and nothing else: " + relay.host_url())
+	check(relay.who() == {"t": "who", "key": "hostsecret", "wake": "1"}, "its key goes in the first message")
+	relay.free()
+	var net: Node = load("res://scripts/rnd_net.gd").new()
+	net.my_role = "player"
+	net.client.token = "seatsecret"
+	net.client.player_name = "Bo"
+	var url: String = net.claim_url("abc234")
+	check(url.ends_with("/v1/table/abc234?as=claim"), "a claim's address is the table and nothing else: " + url)
+	var who: Dictionary = net.claim_who({"code": "abc234", "heir": "heirsecret"}, 7)
+	check(who.heir == "heirsecret" and who.seat == Table.seat_proof("player", "seatsecret") and int(who.score) == 7 and who.name == "Bo",
+		"the takeover key and the seat proof go in the first message")
+	check(not "seatsecret" in JSON.stringify(who), "and the seat key itself is never sent")
+	net.free()
 
 
 # ---------------------------------------------------------------- slice 2 fixes: a phone gone on its own turn
