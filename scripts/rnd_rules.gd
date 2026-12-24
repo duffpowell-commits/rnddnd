@@ -628,17 +628,30 @@ static func _attack(state: Dictionary, me: String, target: String) -> String:
 	return ""
 
 
-## Open what the hero is facing or standing next to: the door, then the chest.
+## What "open" would move from here: "door", "chest" or "". The first one beside the hero, N E S W; a door
+## with somebody standing in it can't move. The host and the button on the phone both ask this.
+static func in_reach(actors: Dictionary, me: String, chest_open: bool) -> String:
+	var a: Dictionary = actors[me]
+	for d in DIRS:
+		var x := int(a.x) + d.x
+		var y := int(a.y) + d.y
+		var t := tile(x, y)
+		if t == "D" and occupant({"actors": actors}, x, y) == "":
+			return "door"
+		if t == "c" and not chest_open:
+			return "chest"
+	return ""
+
+
+## Open the door, or shut it, or try the chest: whichever in_reach says.
 static func _interact(state: Dictionary, me: String) -> String:
 	var a: Dictionary = state.actors[me]
-	for d in DIRS:
-		var p := Vector2i(int(a.x), int(a.y)) + d
-		var t := tile(p.x, p.y)
-		if t == "D" and occupant(state, p.x, p.y) == "":
+	match in_reach(state.actors, me, bool(state.flags.chest)):
+		"door":
 			state.flags.door = not bool(state.flags.door)
 			beat(state, "door", {"who": a.name, "open": bool(state.flags.door)})
 			return ""
-		if t == "c" and not bool(state.flags.chest):
+		"chest":
 			if bool(state.acted):
 				return "you already acted this turn"
 			if str(a.hand) == "lockpick":
@@ -910,17 +923,28 @@ static func view_for(state: Dictionary, role: String, seat: String) -> Dictionar
 	}
 
 
-## Client-side helper for that button's words: "open" beside an open door shuts it. Same order as
-## _interact, so the word is about the thing the tap will move.
+## Client-side helper for that button's words: "open" beside an open door shuts it.
 static func would_shut(view: Dictionary) -> bool:
-	var a: Dictionary = view.actors[str(view.you)]
-	for d in DIRS:
-		var t := tile(int(a.x) + d.x, int(a.y) + d.y)
-		if t == "D":
-			return bool(view.door)
-		if t == "c" and not bool(view.chest):
-			return false
-	return false
+	return in_reach(view.actors, str(view.you), bool(view.chest)) == "door" and bool(view.door)
+
+
+## Client-side helper for the story card: the newest public line, and my newest private one while nothing
+## public has been said since. An older whisper stays in the log. A human DM's prompt card stays up: it waits for its DM.
+static func card_lines(log: Array) -> Dictionary:
+	var said := ""
+	var whisper := ""
+	var hint := ""
+	for e in log:
+		if str(e.kind) in ["say", "sys"] and str(e.vis) == "all":
+			said = str(e.text)
+			whisper = ""
+		elif str(e.kind) == "whisper":
+			whisper = "Whisper: " + str(e.text)
+			hint = ""
+		elif str(e.kind) == "hint":
+			hint = "Prompt: " + str(e.text)
+			whisper = ""
+	return {"said": said, "mine": whisper if whisper != "" else hint}
 
 
 ## Client-side helper: what would the big context button do for `me` in this view? One of
@@ -942,10 +966,9 @@ static func context_action(view: Dictionary) -> String:
 				best = id
 	if best != "":
 		return "attack:" + best
-	for d in DIRS:
-		var t := tile(int(a.x) + d.x, int(a.y) + d.y)
-		if t == "D" or (t == "c" and not bool(view.chest) and not bool(view.acted)):
-			return "open"
+	var what := in_reach(view.actors, me, bool(view.chest))
+	if what == "door" or (what == "chest" and not bool(view.acted)):
+		return "open"
 	if str(a.get("cls", "")) == "bard" and bool(view.get("fight", false)) and not bool(view.acted):
 		var seen := {"flags": {"door": bool(view.get("door", false))}, "actors": view.actors, "cfg": view.get("cfg", {})}
 		if not song_targets(seen, me).is_empty():

@@ -3028,22 +3028,83 @@ func test_rnd_the_apps_clear_still_removes_the_file() -> void:
 	save.free()
 
 
-## Found by playing 805d354 (Dec 23 2026): beside the open door the button still said OPEN, and a tap shut it.
-func test_wide_the_door_button_says_which_way_it_goes() -> void:
+## Found by playing 805d354 (Dec 23 2026): beside the open door the button still said OPEN, and a tap shut it. Then Vig's
+## review of c1c060f: with a friend standing in the doorway it offered SHUT THE DOOR, and the host refused. So from every
+## tile, with a friend in the doorway or not, what the phone offers is what the host does.
+func test_wide_the_door_button_offers_what_the_host_will_do() -> void:
 	var s := Rules.new_state(7)
 	var me := Rules.add_hero(s, "s1", "A")
+	var pal := Rules.add_hero(s, "s2", "B")
+	for id in Rules.mobs(s):
+		s.actors[id].alive = false
+	s.phase = "explore"
+	s.order = [me, pal]
+	s.turn = 0
+	s.flags.first_roll = true
+	var seen := {}
+	var wrong: Array = []
+	for y in 8:
+		for x in 14:
+			if not Rules.tile(x, y) in [".", "D", "x"]:
+				continue
+			for bits in 16:
+				var there := bool(bits & 8)
+				if there and Rules.tile(x, y) == "D":
+					continue
+				s.actors[me].x = x
+				s.actors[me].y = y
+				s.actors[pal].x = 7 if there else 1                       # the doorway, or far away
+				s.actors[pal].y = 2 if there else 6
+				s.flags.door = there or bool(bits & 1)                     # nobody stands in a shut door
+				s.flags.chest = bool(bits & 2)
+				s.acted = bool(bits & 4)
+				var v := Rules.view_for(s, "player", "s1")
+				var offers: bool = Rules.context_action(v) == "open"
+				var shuts: bool = offers and Rules.would_shut(v)
+				var t: Dictionary = s.duplicate(true)
+				var did: bool = Rules._interact(t, me) == ""
+				var shut: bool = did and bool(s.flags.door) and not bool(t.flags.door)
+				if offers != did or shuts != shut:
+					wrong.append([x, y, bits, offers, did, shuts, shut])
+				seen["%s %s" % ["offered" if offers else "not offered", "shut" if shut else ("friend in the doorway" if there else "")]] = true
+	check(wrong.is_empty(), "the button and the host agree everywhere: %s" % str(wrong.slice(0, 4)))
+	check(seen.has("offered shut") and seen.has("not offered friend in the doorway") and seen.has("offered friend in the doorway"), "all kinds were met: %s" % str(seen.keys()))
+	# The two by the door, by hand.
 	s.actors[me].x = 6
 	s.actors[me].y = 2
-	var v := {"you": me, "actors": s.actors, "door": false, "chest": false}
-	check(not Rules.would_shut(v), "a shut door is opened")
-	check(Rules._interact(s, me) == "" and bool(s.flags.door), "and it opens")
-	v.door = s.flags.door
-	check(Rules.would_shut(v), "an open door would be shut")
-	check(Rules._interact(s, me) == "" and not bool(s.flags.door), "and it shuts")
-	s.actors[me].x = 8                                              # the chest above is the first thing in reach there
-	s.actors[me].y = 2
-	check(Rules.tile(8, 1) == "c", "(the chest is above that tile)")
-	v.door = true
-	check(not Rules.would_shut(v), "with the shut chest first in reach, the button is about the chest")
-	v.chest = true
-	check(Rules.would_shut(v), "with the chest open, it is about the door again")
+	s.actors[pal].x = 7
+	s.actors[pal].y = 2
+	s.flags.door = true
+	s.flags.chest = false
+	s.acted = false
+	check(Rules.context_action(Rules.view_for(s, "player", "s1")) == "" and Rules._interact(s, me) != "" and bool(s.flags.door), "a friend in the doorway: nothing in reach, and the door stays")
+	s.actors[me].x = 8
+	var v8 := Rules.view_for(s, "player", "s1")
+	check(Rules.context_action(v8) == "open" and not Rules.would_shut(v8), "from inside, the button is about the chest")
+
+
+## Vig's review of c1c060f: a whisper stayed on the story card under every later public line.
+func test_wide_a_whisper_leaves_the_card_with_the_next_public_line() -> void:
+	var rig := Rig.new(11)
+	var ann: RefCounted = rig.join("player", "Ann")
+	var bo: RefCounted = rig.join("player", "Bo")
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var tv: RefCounted = rig.join("tv", "TV")
+	var mine := func(c: RefCounted) -> String: return str(Rules.card_lines(c.view.log).mine)
+	var said := func(c: RefCounted) -> String: return str(Rules.card_lines(c.view.log).said)
+	dm.act({"t": "start"})
+	ann.act({"t": "hand", "item": "torch"})
+	bo.act({"t": "hand", "item": "blade"})
+	dm.act({"t": "say", "text": "The stairs creak."})
+	dm.act({"t": "whisper", "to": ann.seat, "text": "The red scarf is yours."})
+	check(mine.call(ann) == "Whisper: The red scarf is yours." and said.call(ann) == "The stairs creak.", "Ann reads it under the line it came after")
+	check(mine.call(bo) == "" and mine.call(tv) == "", "Bo's card and the TV's show no whisper")
+	dm.act({"t": "say", "text": "Something drips."})
+	check(mine.call(ann) == "" and said.call(ann) == "Something drips.", "the next public line takes its place")
+	check("The red scarf is yours." in JSON.stringify(ann.view.log), "Ann's log still has it")
+	for c in [bo, tv]:
+		check(said.call(c) == "Something drips." and mine.call(c) == "" and not "red scarf is yours" in JSON.stringify(c.view.log), "and the others never had it")
+	dm.act({"t": "whisper", "to": bo.seat, "text": "Not you."})
+	check(mine.call(bo) == "Whisper: Not you." and mine.call(ann) == "" and mine.call(tv) == "", "a new whisper is Bo's alone, and Ann's old one doesn't come back")
+	var card: Dictionary = Rules.card_lines([{"kind": "hint", "vis": "dm", "text": "Say this"}, {"kind": "say", "vis": "all", "text": "Said"}])
+	check(str(card.mine) == "Prompt: Say this", "a human DM's prompt card is not a whisper and stays")

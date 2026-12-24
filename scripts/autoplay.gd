@@ -183,8 +183,11 @@ func _run() -> void:
 		"OPENING PASS (hand picked; the robot DM opens with %d short lines, longest %d characters)" % [said, longest])
 	_check(_offline_shown(game) and not bool(game.view.live), "OFFLINE DM PASS (no server on this phone: the story card says whose words these are)")
 	_check(game.rv.mode == "fp" and game.rv.watch == me, "FIRST PERSON PASS (the view is through your own hero's eyes)")
+	var whispered: bool = game.whisper_label.visible and "Whisper: " in game.whisper_label.text
 	await _click("ROLL d20")
 	await _frames(10)
+	_check(whispered and game.say_label.visible and not game.whisper_label.visible and "\"kind\":\"whisper\"" in JSON.stringify(game.view.log),
+		"WHISPER GONE PASS (the opening whisper leaves the story card with the next public line, and stays in this phone's log)")
 	_check(bool(game.view.first_roll) and game.dice_box.visible, "FIRST ROLL PASS (a live d20 on the phone before any walking)")
 	var rolled := 0
 	for e in game.view.log:

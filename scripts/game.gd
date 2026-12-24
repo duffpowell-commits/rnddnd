@@ -1334,14 +1334,9 @@ func _refresh() -> void:
 		var ep := sheet_box.find_child("Epilogue", true, false) as Label
 		if ep != null:
 			ep.text = _epilogue()
-	# Last public line + my last whisper.
-	var said := ""
-	var whisper := ""
-	for e in view.get("log", []):
-		if str(e.kind) in ["say", "sys"] and str(e.vis) == "all":
-			said = str(e.text)
-		elif str(e.kind) in ["whisper", "hint"]:
-			whisper = ("Prompt: " if str(e.kind) == "hint" else "Whisper: ") + str(e.text)
+	var card: Dictionary = Rules.card_lines(view.get("log", []))
+	var said := str(card.said)
+	var whisper := str(card.mine)
 	if say_label != null:
 		say_label.text = said
 		say_label.visible = said != ""
