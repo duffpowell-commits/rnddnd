@@ -17,12 +17,16 @@ const CLIPS := {
 	"barbarian": {"idle": "Idle", "walk": "Walking_A", "hit": "1H_Melee_Attack_Slice_Diagonal"},
 	"rogue": {"idle": "Idle", "walk": "Walking_B", "hit": "1H_Melee_Attack_Stab"},
 	"mage": {"idle": "Idle", "walk": "Walking_A", "hit": "Spellcast_Shoot"},
+	"bard": {"idle": "Idle", "walk": "Walking_B", "hit": "1H_Melee_Attack_Stab"},
 	"minion": {"idle": "Idle_Combat", "walk": "Walking_D_Skeletons", "hit": "Unarmed_Melee_Attack_Punch_A", "die": "Death_C_Skeletons"},
 	"warrior": {"idle": "Idle_Combat", "walk": "Walking_D_Skeletons", "hit": "Unarmed_Melee_Attack_Punch_B", "die": "Death_C_Skeletons"},
 }
 ## What each class holds in its right hand in first person: [model that carries it, mesh name].
 const WEAPON := {"knight": ["hero_knight", "1H_Sword"], "barbarian": ["hero_barbarian", "1H_Axe"],
-	"rogue": ["hero_rogue", "Knife"], "mage": ["hero_mage", "2H_Staff"]}
+	"rogue": ["hero_rogue", "Knife"], "mage": ["hero_mage", "2H_Staff"], "bard": ["hero_rogue", "Knife"]}
+## The bard's own model is being made by the art thread (Duff's locked look, Dec 21 2026). Until it
+## goes in, he wears the rogue's KayKit body. One line to change when the art lands.
+const STAND_IN := {"bard": "rogue"}
 ## Where the hands sit in front of the eye (camera space: +X right, +Y up, -Z ahead), and how a
 ## swing moves the right hand: [time 0..1, offset, turn in degrees]. The blade's grip runs off the
 ## bottom of the screen, so the fist is below the frame (Lethemoor's hands-in-view, without a glove model).
@@ -363,6 +367,9 @@ func sync(v: Dictionary) -> void:
 	for id in v.get("actors", {}):
 		var a: Dictionary = v.actors[id]
 		seen[id] = true
+		if _actors.has(id) and str(_actors[id].cls) != str(a.cls):   # a hero picked in the lobby: new body
+			_actors[id].node.queue_free()
+			_actors.erase(id)
 		if not _actors.has(id):
 			_spawn(id, a)
 		var e: Dictionary = _actors[id]
@@ -400,7 +407,7 @@ func sync(v: Dictionary) -> void:
 
 func _spawn(id: String, a: Dictionary) -> void:
 	var cls := str(a.cls)
-	var file := ("monster_skeleton_%s" % cls) if a.kind == "mob" else ("hero_%s" % cls)
+	var file := ("monster_skeleton_%s" % cls) if a.kind == "mob" else ("hero_%s" % STAND_IN.get(cls, cls))
 	var node := _piece(file, Rules.cell_center(int(a.x), int(a.y)))
 	for h in HIDE:
 		var m := node.find_child(h, true, false)
@@ -738,7 +745,7 @@ func _build_hands(cls: String, hand: String) -> void:
 	_vm.add_child(_vm_right)
 	var w: Array = WEAPON.get(cls, WEAPON["knight"])
 	var weapon := _mesh_from(str(w[0]), str(w[1]))
-	weapon.scale = Vector3.ONE * float({"knight": 0.22, "barbarian": 0.27, "rogue": 0.27, "mage": 0.2}.get(cls, 0.22))
+	weapon.scale = Vector3.ONE * float({"knight": 0.22, "barbarian": 0.27, "rogue": 0.27, "bard": 0.27, "mage": 0.2}.get(cls, 0.22))
 	weapon.position.y = 0.1 if cls == "mage" else 0.0              # the staff is held mid-shaft: lift its head into view
 	_vm_right.add_child(weapon)
 	var fill := OmniLight3D.new()                              # soft light of their own, so they read without glare

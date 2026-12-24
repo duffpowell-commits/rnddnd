@@ -1668,6 +1668,252 @@ func test_rnd_a_phone_gone_before_choosing_hands_gets_empty_hands() -> void:
 		"a phone gone in the opening doesn't hold the table: its hero goes down with empty hands")
 
 
+# ---------------------------------------------------------------- the bard and the hero pick (Duff, Dec 21: "Add a fifth")
+
+func test_rnd_five_heroes_four_seats_and_no_two_alike() -> void:
+	var rig := Rig.new(2301)
+	var ps: Array = []
+	for n in ["A", "B", "C", "D"]:
+		ps.append(rig.join("player", n))
+	var clss: Array = []
+	for p in ps:
+		clss.append(str(rig.table.state.actors[str(p.view.you)].cls))
+	check(clss == ["knight", "mage", "rogue", "barbarian"], "a phone that never picks keeps the first free hero, in order")
+	check(Rules.HEROES.size() == 5 and str(Rules.HEROES[4].cls) == "bard", "the bard is the fifth hero")
+	check(rig.join("player", "E").seat == "", "five heroes, still four seats")
+	ps[1].act({"t": "pick", "cls": "bard"})
+	check(str(rig.table.state.actors[str(ps[1].view.you)].cls) == "bard", "a player picks the free bard in the lobby")
+	ps[2].act({"t": "pick", "cls": "bard"})
+	check(str(rig.table.state.actors[str(ps[2].view.you)].cls) == "rogue", "two players can't both be the bard: the first pick holds")
+	ps[2].act({"t": "pick", "cls": "mage"})
+	check(str(rig.table.state.actors[str(ps[2].view.you)].cls) == "mage", "the hero someone left is free again")
+	ps[0].act({"t": "start"})
+	ps[0].act({"t": "pick", "cls": "rogue"})
+	check(str(rig.table.state.actors[str(ps[0].view.you)].cls) == "knight", "no picking after START")
+	var back: RefCounted = rig.join("player", "B", ps[1].token)
+	check(str(rig.table.state.actors[str(back.view.you)].cls) == "bard", "a phone that rejoins mid-game is still its hero")
+
+
+func test_rnd_the_table_screen_and_dm_cant_pick_a_hero() -> void:
+	var rig := Rig.new(2302)
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var tv: RefCounted = rig.join("tv", "")
+	var a: RefCounted = rig.join("player", "A")
+	dm.act({"t": "pick", "cls": "bard"})
+	tv.act({"t": "pick", "cls": "bard"})
+	check(Rules.heroes(rig.table.state).size() == 1 and str(rig.table.state.actors[str(a.view.you)].cls) == "knight",
+		"only a player's own phone picks its hero")
+	a.act({"t": "pick", "cls": "dragon"})
+	check(str(rig.table.state.actors[str(a.view.you)].cls) == "knight", "only the five heroes can be picked")
+
+
+## A started table with a bard and a knight, at the knight standing next to a skeleton in a fight.
+func _bard_table(sd: int) -> Dictionary:
+	var rig := Rig.new(sd)
+	var k: RefCounted = rig.join("player", "K")
+	var b: RefCounted = rig.join("player", "B")
+	b.act({"t": "pick", "cls": "bard"})
+	k.act({"t": "start"})
+	k.act({"t": "hand", "item": "blade"})
+	b.act({"t": "hand", "item": "torch"})
+	return {"rig": rig, "k": k, "b": b}
+
+
+func test_rnd_the_bards_song_gives_the_others_their_next_hit() -> void:
+	var t := _bard_table(2303)
+	var rig: RefCounted = t.rig
+	var s: Dictionary = rig.table.state
+	var kh: String = str(t.k.view.you)
+	var bh: String = str(t.b.view.you)
+	check(int(s.actors[bh].dn) == int(s.cfg.bard_dmg_sides) and int(s.actors[kh].dn) == int(s.cfg.pc_dmg_sides),
+		"the bard hits with a lighter die than the others")
+	t.k.act({"t": "listen"})
+	t.k.act({"t": "end"})
+	check(Rules.active(s) == bh, "setup: the bard's turn")
+	s.flags.fight = true                                          # songs are for fights (Codex review of PR #5)
+	t.b.act({"t": "song"})
+	check(int(s.actors[kh].get("inspired", 0)) == int(s.cfg.song_hit_bonus) and int(s.actors[bh].get("inspired", 0)) == 0,
+		"the song gives every other hero in sight +%d on their next attack, not the bard" % int(s.cfg.song_hit_bonus))
+	check(bool(s.acted), "singing is the bard's action for the turn")
+	t.b.act({"t": "song"})
+	var sang := 0
+	for e in s.log:
+		if str(e.text).contains("plays a rousing song"):
+			sang += 1
+	check(sang == 1, "only one song a turn")
+	# The knight's next attack carries the bonus once, then it's gone.
+	var m: Dictionary = s.actors["mob_minion"]
+	var ka: Dictionary = s.actors[kh]
+	ka.x = int(m.x) - 1
+	ka.y = int(m.y)
+	s.flags.fight = true
+	s.phase = "fight"
+	s.order = [kh, bh, "mob_minion", "mob_warrior"]
+	s.turn = 0
+	s.acted = false
+	t.k.act({"t": "attack", "target": "mob_minion"})
+	var mod := -99
+	for e in s.log:
+		if e.get("roll", {}) is Dictionary and not e.roll.is_empty() and str(e.get("who", "")) == kh and str(e.roll.get("label", "")) != "LISTEN":
+			mod = int(e.roll.mod)
+	check(mod == int(ka.hit) + int(s.cfg.song_hit_bonus), "the inspired attack rolls with the song's bonus (+%d)" % int(s.cfg.song_hit_bonus))
+	check(int(ka.get("inspired", 0)) == 0, "the bonus is used up by that one attack")
+
+
+func test_rnd_only_the_bard_sings_and_only_to_someone() -> void:
+	var t := _bard_table(2304)
+	var s: Dictionary = t.rig.table.state
+	t.k.act({"t": "listen"})
+	s.flags.fight = true                                          # in a fight, where a song could go
+	t.k.act({"t": "song"})
+	check(not bool(s.acted) and int(s.actors[str(t.b.view.you)].get("inspired", 0)) == 0, "a knight can't sing")
+	t.k.act({"t": "end"})
+	s.actors[str(t.k.view.you)].alive = false
+	t.b.act({"t": "song"})
+	check(not bool(s.acted), "with nobody else standing, there's nobody to sing to")
+
+
+# ---------------------------------------------------------------- Codex review of PR #5 (82e4ffc)
+
+func test_rnd_the_song_never_costs_a_live_dm_call() -> void:
+	var fake := FakeDM.new()
+	var t := _bard_table(2401)
+	var remote := Narrator.Remote.new()
+	remote.transport = fake.ask
+	t.rig.table.narrator.use(remote)
+	var s: Dictionary = t.rig.table.state
+	t.k.act({"t": "listen"})
+	t.k.act({"t": "end"})
+	s.flags.fight = true
+	s.phase = "fight"
+	var before := fake.bodies.size()
+	var logs: int = s.log.size()
+	t.b.act({"t": "song"})
+	var beats: Array = []
+	for body in fake.bodies.slice(before):
+		beats.append(str(body.get("beat", "")))
+	check(bool(s.acted) and not "song" in beats, "the song is told from the built-in lines: no call to the paid server (%s)" % [beats])
+	var told := false
+	for e in s.log.slice(logs):
+		if str(e.kind) == "say" and not str(e.text).begins_with("(live)"):
+			told = true
+	check(told, "the table still hears a built-in line for the song")
+
+
+func test_rnd_the_song_is_for_fights_and_for_someone_who_needs_it() -> void:
+	var t := _bard_table(2402)
+	var s: Dictionary = t.rig.table.state
+	t.k.act({"t": "listen"})
+	t.k.act({"t": "end"})
+	var logs: int = s.log.size()
+	t.b.act({"t": "song"})                                       # exploring, no fight
+	check(not bool(s.acted) and s.log.size() == logs and s.beats.is_empty() and int(s.actors[str(t.k.view.you)].get("inspired", 0)) == 0,
+		"out of a fight the host refuses the song: no action spent, no log, no narration")
+	s.flags.fight = true
+	s.phase = "fight"
+	s.actors[str(t.k.view.you)].inspired = int(s.cfg.song_hit_bonus)
+	logs = s.log.size()
+	t.b.act({"t": "song"})
+	check(not bool(s.acted) and s.log.size() == logs, "a song for someone already inspired is refused, nothing spent")
+	s.actors[str(t.k.view.you)].inspired = 0
+	t.b.act({"t": "song"})
+	check(bool(s.acted), "in a fight, with someone who needs it, the song goes")
+	check(Rules.context_action(t.b.view) != "song", "and the SING button goes dark with it (host and phone agree)")
+
+
+func test_rnd_a_typed_name_that_matches_a_class_is_kept() -> void:
+	var rig := Rig.new(2403)
+	var a: RefCounted = rig.join("player", "Knight")            # a player who typed "Knight" as their name
+	var b: RefCounted = rig.join("player", "")
+	a.act({"t": "pick", "cls": "bard"})
+	b.act({"t": "pick", "cls": "rogue"})
+	check(str(rig.table.state.actors[str(a.view.you)].name) == "Knight", "a name the player typed stays, even if it is a hero's name")
+	check(str(rig.table.state.actors[str(b.view.you)].name) == "Rogue", "a name the game filled in follows the hero")
+
+
+func test_rnd_two_phones_tap_the_bard_at_once() -> void:
+	var rig := Rig.new(2404)
+	var a: RefCounted = rig.join("player", "A")
+	var b: RefCounted = rig.join("player", "B")
+	var acks: Array = []
+	rig.table.outbox.connect(func(p: int, m: Dictionary):
+		if str(m.get("t", "")) == "ack":
+			acks.append([p, bool(m.ok)]))
+	# Both taps reach the host before either phone hears back: nothing is delivered to the phones
+	# until both have been handled (the acks are only collected here).
+	rig.online[0] = false
+	rig.online[1] = false
+	rig.table.handle(1, {"t": "act", "a": {"t": "pick", "cls": "bard", "id": "b-1"}})
+	rig.table.handle(0, {"t": "act", "a": {"t": "pick", "cls": "bard", "id": "a-1"}})
+	rig.online[0] = true
+	rig.online[1] = true
+	var bards := 0
+	for id in Rules.heroes(rig.table.state):
+		bards += 1 if str(rig.table.state.actors[id].cls) == "bard" else 0
+	check(bards == 1 and str(rig.table.state.actors[str(b.view.you)].cls) == "bard", "the first tap to reach the host wins; there is one bard")
+	var wins := 0
+	var nos := 0
+	for k in acks:
+		wins += 1 if bool(k[1]) else 0
+		nos += 0 if bool(k[1]) else 1
+	check(acks.size() == 2 and wins == 1 and nos == 1 and acks[0] == [1, true] and acks[1] == [0, false],
+		"one winner, one refusal, in the order the taps arrived (%s)" % [acks])
+
+
+func test_rnd_a_missed_swing_still_uses_up_the_song() -> void:
+	var t := _bard_table(2405)
+	var s: Dictionary = t.rig.table.state
+	var kh: String = str(t.k.view.you)
+	var m: Dictionary = s.actors["mob_minion"]
+	m.ac = 999                                                    # only a natural 20 could hit
+	var ka: Dictionary = s.actors[kh]
+	ka.x = int(m.x) - 1
+	ka.y = int(m.y)
+	ka.inspired = int(s.cfg.song_hit_bonus)
+	s.flags.first_roll = true
+	s.flags.fight = true
+	s.phase = "fight"
+	s.order = [kh, str(t.b.view.you), "mob_minion", "mob_warrior"]
+	s.turn = 0
+	s.acted = false
+	t.k.act({"t": "attack", "target": "mob_minion"})
+	var swings: Array = []
+	for e in s.log:
+		if e.get("roll", {}) is Dictionary and str(e.get("who", "")) == kh and str(e.roll.get("label", "")) != "LISTEN":
+			swings.append(e.roll)
+	check(swings.size() == 1 and str(swings[0].label) == "MISS" and int(swings[0].mod) == int(ka.hit) + int(s.cfg.song_hit_bonus),
+		"the inspired swing misses with the song's bonus in its roll (%s)" % [swings])
+	check(int(ka.get("inspired", -1)) == 0, "the song's bonus is spent by the miss")
+	s.acted = false                                               # the next swing (a later turn) has no bonus
+	t.k.act({"t": "attack", "target": "mob_minion"})
+	var later: Array = []
+	for e in s.log:
+		if e.get("roll", {}) is Dictionary and str(e.get("who", "")) == kh and str(e.roll.get("label", "")) != "LISTEN":
+			later.append(e.roll)
+	check(later.size() == 2 and int(later[1].mod) == int(ka.hit), "the next attack rolls without it (%s)" % [later])
+
+
+func test_rnd_a_hero_who_changes_class_changes_body() -> void:
+	var RoomView = load("res://scripts/rnd_room_view.gd")
+	var rv: Node3D = RoomView.new()
+	root.add_child(rv)
+	await process_frame
+	var rig := Rig.new(2406)
+	var a: RefCounted = rig.join("player", "A")
+	rv.sync(a.view)
+	var me := str(a.view.you)
+	var first: Node = rv._actors[me].node
+	a.act({"t": "pick", "cls": "bard"})
+	rv.sync(a.view)
+	check(str(rv._actors[me].cls) == "bard" and rv._actors[me].node != first, "a pick in the lobby swaps the body on every screen")
+	var second: Node = rv._actors[me].node
+	a.act({"t": "pick", "cls": "knight"})
+	rv.sync(a.view)
+	check(str(rv._actors[me].cls) == "knight" and rv._actors[me].node != second, "and back again (knight, bard, knight)")
+	rv.queue_free()
+	await process_frame
+
+
 # ---------------------------------------------------------------- the browser's save (Vig's play test, Dec 23)
 
 ## Stands in for the browser's own store (save_game.gd BOX_JS): keeps what it is given, or loses it
