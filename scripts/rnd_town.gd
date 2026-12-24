@@ -35,6 +35,8 @@ static func paint(piece_name: String, shader := "town") -> ShaderMaterial:
 		m.shader = load("res://shaders/%s.gdshader" % shader)
 		for k in ["col", "orm", "nrm"]:
 			m.set_shader_parameter("t_" + k, load(file(piece_name + "_" + k, "webp")))
+		if not (load(file(piece_name + "_col", "webp")) as Texture2D).has_alpha():
+			m.set_shader_parameter("emit", 0.0)               # nothing on this piece glows, so its paint ships without that channel
 		m.set_shader_parameter("hemi", _hemi * (BODY_FILL if shader == "town_body" else 1.0))
 		_mats[key] = m
 	return _mats[key]
@@ -77,10 +79,10 @@ static func glow(size: float, power: float, tone := Color(1.0, 0.66, 0.34)) -> M
 	return n
 
 
-## What each finished body holds in its right hand. A body on this list is made in the town kit;
-## the rest still wear their KayKit stand-ins.
-const HOLDS := {"bard": "prop_rapier", "guest": "", "footman": "prop_candela"}
-const SIZE := {"guest": 1.14, "footman": 1.24}      # the dead stand over you
+## What each body holds in its right hand.
+const HOLDS := {"knight": "prop_sword", "mage": "prop_staff", "rogue": "prop_knife", "barbarian": "prop_axe",
+	"bard": "prop_rapier", "guest": "", "footman": "prop_candela"}
+const SIZE := {"guest": 1.14, "footman": 1.24, "barbarian": 1.10, "rogue": 0.96}      # the dead stand over you
 const BODY_FILL := 1.7                    # people give themselves more light than stone does, so they read in the dark
 const BACK := {"bard": "prop_lute"}       # slung across the back
 

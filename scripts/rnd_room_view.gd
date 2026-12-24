@@ -3,27 +3,23 @@ extends Node3D
 ## heroes and the drowned with their own clips, and two cameras: first person (through one hero's
 ## eyes) and the overhead table map. It only ever shows what the view holds, so a phone cannot draw
 ## what it may not know.
-## Knight, mage, rogue and barbarian still wear KayKit bodies (Kay Lousberg, CC0) until theirs are made.
 
 const Rules = preload("res://scripts/rnd_rules.gd")
 const Town = preload("res://scripts/rnd_town.gd")
 
-const MODEL := "res://assets/models/kaykit/rnddnd_%s_v1.glb"
 const EYE := 1.9
-const HIDE := ["1H_Sword_Offhand", "Badge_Shield", "Rectangle_Shield", "Spike_Shield", "2H_Sword",
-	"Spellbook", "Spellbook_open", "1H_Wand", "Knife_Offhand", "1H_Crossbow", "2H_Crossbow",
-	"Throwable", "1H_Axe_Offhand", "2H_Axe", "Mug"]
 const CLIPS := {
-	"knight": {"idle": "Idle", "walk": "Walking_A", "hit": "1H_Melee_Attack_Chop"},
-	"barbarian": {"idle": "Idle", "walk": "Walking_A", "hit": "1H_Melee_Attack_Slice_Diagonal"},
-	"rogue": {"idle": "Idle", "walk": "Walking_B", "hit": "1H_Melee_Attack_Stab"},
-	"mage": {"idle": "Idle", "walk": "Walking_A", "hit": "Spellcast_Shoot"},
+	"knight": {"idle": "Sword_Idle", "walk": "Walk", "hit": "Sword_Regular_B", "hurt": "Hit_Chest", "die": "Death01", "dead": "Dead"},
+	"barbarian": {"idle": "Idle", "walk": "Walk", "hit": "Sword_Attack", "hurt": "Hit_Chest", "die": "Death01", "dead": "Dead"},
+	"rogue": {"idle": "Sword_Idle", "walk": "Walk", "hit": "Punch_Cross", "hurt": "Hit_Head", "die": "Death01", "dead": "Dead"},
+	"mage": {"idle": "Idle", "walk": "Walk", "hit": "Spell_Simple_Shoot", "hurt": "Hit_Chest", "die": "Death01", "dead": "Dead"},
 	"bard": {"idle": "Sword_Idle", "walk": "Walk", "hit": "Sword_Regular_A", "hurt": "Hit_Chest", "die": "Death01", "dead": "Dead"},
 	"minion": {"idle": "Zombie_Idle", "walk": "Zombie_Walk_Fwd", "hit": "Zombie_Scratch", "hurt": "Hit_Head", "die": "Death01", "dead": "Dead"},
 	"warrior": {"idle": "Zombie_Idle", "walk": "Zombie_Walk_Fwd", "hit": "Sword_Regular_B", "hurt": "Hit_Chest", "die": "Death01", "dead": "Dead"},
 }
 ## Which town-kit body each class wears (scripts/rnd_town.gd). The skeleton in the red scarf is the guest.
-const BODY := {"bard": "bard", "minion": "guest", "warrior": "footman"}
+const BODY := {"knight": "knight", "mage": "mage", "rogue": "rogue", "barbarian": "barbarian", "bard": "bard",
+	"minion": "guest", "warrior": "footman"}
 ## What each class holds in its right hand in first person, glove and sleeve included (town kit).
 const WEAPON := {"knight": "hand_sword", "barbarian": "hand_axe", "rogue": "hand_knife", "mage": "hand_staff", "bard": "hand_rapier"}
 ## And the left hand, by the item in it. The same right-hand pieces, mirrored.
@@ -110,16 +106,6 @@ func _ready() -> void:
 		dm.apply_tune(self)
 
 
-func _piece(model: String, at: Vector3, yaw_deg := 0.0, parent: Node3D = null, s := 1.0) -> Node3D:
-	var ps: PackedScene = load(MODEL % model)
-	var n: Node3D = ps.instantiate()
-	n.position = at
-	n.rotation_degrees.y = yaw_deg
-	n.scale = Vector3.ONE * s
-	(parent if parent != null else self).add_child(n)
-	return n
-
-
 func _build_world() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -191,6 +177,17 @@ func _build_world() -> void:
 	var rock := StandardMaterial3D.new()
 	rock.albedo_color = Color("1b1d26")
 	rock.roughness = 1.0
+	# Packed earth under the flagstones, so a gap between two uneven tiles is dirt and not a hole.
+	var earth := MeshInstance3D.new()
+	var ground := PlaneMesh.new()
+	ground.size = Vector2(size.x - 2, size.y - 2) * Rules.CELL
+	earth.mesh = ground
+	var dirt := StandardMaterial3D.new()
+	dirt.albedo_color = Color("5a4c44")
+	dirt.roughness = 1.0
+	earth.material_override = dirt
+	earth.position = Vector3(size.x * Rules.CELL * 0.5, -0.02, size.y * Rules.CELL * 0.5)
+	add_child(earth)
 	for y in size.y:
 		for x in size.x:
 			var c := Rules.cell_center(x, y)
@@ -373,17 +370,9 @@ func sync(v: Dictionary) -> void:
 
 func _spawn(id: String, a: Dictionary) -> void:
 	var cls := str(a.cls)
-	var node: Node3D
-	if Town.has_body(str(BODY.get(cls, ""))):
-		node = Town.body(BODY[cls])
-		node.position = Rules.cell_center(int(a.x), int(a.y))
-		add_child(node)
-	else:
-		node = _piece("hero_%s" % cls, Rules.cell_center(int(a.x), int(a.y)))
-		for h in HIDE:
-			var m := node.find_child(h, true, false)
-			if m != null:
-				m.visible = false
+	var node := Town.body(str(BODY.get(cls, "knight")))
+	node.position = Rules.cell_center(int(a.x), int(a.y))
+	add_child(node)
 	var anim: AnimationPlayer = node.find_child("AnimationPlayer", true, false)
 	var e := {"node": node, "anim": anim, "cls": cls, "path": [], "yaw": 0.0, "alive": bool(a.alive),
 		"cell": Vector2i(int(a.x), int(a.y)), "busy": 0.0, "now": "", "lunge": 0.0, "lunge_dir": Vector3.ZERO, "flash": 0.0, "meshes": []}
@@ -406,12 +395,7 @@ func _spawn(id: String, a: Dictionary) -> void:
 
 
 func _clip(e: Dictionary, what: String) -> String:
-	var set: Dictionary = CLIPS.get(e.cls, CLIPS["knight"])
-	match what:
-		"hurt": return str(set.get("hurt", "Hit_A"))
-		"die": return str(set.get("die", "Death_A"))
-		"dead": return str(set.get("dead", "Death_A_Pose"))
-	return str(set.get(what, "Idle"))
+	return str((CLIPS.get(e.cls, CLIPS["knight"]) as Dictionary).get(what, "Idle"))
 
 
 func _play(e: Dictionary, what: String, quiet: bool) -> void:
@@ -670,21 +654,8 @@ func _tint(e: Dictionary) -> void:
 		var mi := m as MeshInstance3D
 		if not is_instance_valid(mi):
 			continue
-		if mi.material_override is ShaderMaterial:                # a town-kit body blinks through its own paint
-			if mi.name == "Mesh":
-				mi.set_instance_shader_parameter("flash", 0.4 * k)
-			continue
-		if k <= 0.0:
-			mi.material_overlay = null
-			continue
-		var mat := mi.material_overlay as StandardMaterial3D
-		if mat == null:
-			mat = StandardMaterial3D.new()
-			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-			mi.material_overlay = mat
-		mat.albedo_color = Color(1.0, 0.86, 0.7, 0.85 * k)
+		if mi.name == "Mesh":                                      # the body blinks through its own paint; what it holds doesn't
+			mi.set_instance_shader_parameter("flash", 0.4 * k)
 
 
 # ---------------------------------------------------------------- first-person hands
