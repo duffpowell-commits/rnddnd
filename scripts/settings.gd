@@ -22,6 +22,9 @@ const DEFAULTS := {
 	"sensitivity": 1.0,    # 0.3 .. 2.0, look/drag speed
 	"low_graphics": false, # games turn off particles, glow, shadows etc. when true (set by tier)
 	"tier": -1,            # graphics tier 0 LOW / 1 MEDIUM / 2 HIGH; -1 = pick on first launch (quality.gd)
+	"tier_by_hand": false, # the player chose the graphics themselves: the start-up test leaves it alone
+	"tier_tries": 0,       # launches whose start-up test ran out of time before it had two frames
+	"tier_test": 0,        # which version of that test this phone last took
 	"left_handed": false,  # mirror the touch controls
 	"subtitles": true,
 	"high_contrast": false,

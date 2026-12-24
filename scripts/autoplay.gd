@@ -173,9 +173,9 @@ func _run() -> void:
 	var hands: Node3D = game.rv._vm
 	var deck_top: float = game.size.y - game.deck.size.y
 	var ahead_px: Vector2 = game.rv.screen_of_cell(Vector2i(int(game.view.actors[me].x), int(game.view.actors[me].y)) + Rules.DIRS[int(game.view.actors[me].f)])
-	_check(hands != null and game.rv._vm_right.get_child_count() == 1 and (game.rv._vm_right.get_child(0) as MeshInstance3D).mesh != null
-		and game.rv._vm_left.get_child_count() >= 2,
-		"HANDS PASS (first person shows what you hold: the knight's sword in the right hand, a lit torch in the left)")
+	_check(hands != null and game.rv._vm_right.get_child_count() == 2 and (game.rv._vm_right.get_child(0) as MeshInstance3D).mesh != null
+		and (game.rv._vm_right.get_child(1) as MeshInstance3D).mesh.resource_path.contains("fist_knight") and game.rv._vm_left.get_child_count() >= 3,
+		"HANDS PASS (first person shows what you hold: the knight's own fist round the sword, and round a lit lantern on the left)")
 	var blade_px: Vector2 = game.rv.cam.unproject_position(game.rv._vm_right.global_transform * Vector3(0, 0.2, 0))
 	var eye_line: Vector2 = game.rv.cam.unproject_position(game.rv.cam.global_position + game.rv.cam.global_transform.basis * Vector3(0, 0, -10) )
 	_check(bool(game.deck.get_meta("solid")) and game.rv.deck > 0.15 and ahead_px.y < deck_top and blade_px.y < deck_top

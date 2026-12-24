@@ -8,6 +8,7 @@ const Rules = preload("res://scripts/rnd_rules.gd")
 const Town = preload("res://scripts/rnd_town.gd")
 
 const EYE := 1.9
+const EARTH_Y := -0.14                  # under the lowest point of the flagstones, or the dirt shows through as flat brown patches
 const CLIPS := {
 	"knight": {"idle": "Sword_Idle", "walk": "Walk", "hit": "Sword_Regular_B", "hurt": "Hit_Chest", "die": "Death01", "dead": "Dead"},
 	"barbarian": {"idle": "Idle", "walk": "Walk", "hit": "Sword_Attack", "hurt": "Hit_Chest", "die": "Death01", "dead": "Dead"},
@@ -20,10 +21,12 @@ const CLIPS := {
 ## Which town-kit body each class wears (scripts/rnd_town.gd). The skeleton in the red scarf is the guest.
 const BODY := {"knight": "knight", "mage": "mage", "rogue": "rogue", "barbarian": "barbarian", "bard": "bard",
 	"minion": "guest", "warrior": "footman"}
-## What each class holds in its right hand in first person, glove and sleeve included (town kit).
-const WEAPON := {"knight": "hand_sword", "barbarian": "hand_axe", "rogue": "hand_knife", "mage": "hand_staff", "bard": "hand_rapier"}
-## And the left hand, by the item in it. The same right-hand pieces, mirrored.
-const LEFT := {"torch": "hand_lamp", "blade": "hand_knife", "lockpick": "hand_key"}
+## First person: each hero's own fist (skin, glove, sleeve), closed round whatever they carry. The left hand is the
+## same fist, mirrored.
+const FIST := {"knight": "fist_knight", "barbarian": "fist_barbarian", "rogue": "fist_rogue", "mage": "fist_mage", "bard": "fist_bard"}
+## What each class holds in its right hand, and what the item in the left hand looks like.
+const WEAPON := {"knight": "prop_sword", "barbarian": "prop_axe", "rogue": "prop_knife", "mage": "prop_staff", "bard": "prop_rapier"}
+const LEFT := {"torch": "prop_lamp", "blade": "prop_blade", "lockpick": "prop_key"}
 ## Where the hands sit in front of the eye (camera space: +X right, +Y up, -Z ahead), and how a
 ## swing moves the right hand: [time 0..1, offset, turn in degrees]. The blade's grip runs off the
 ## bottom of the screen, so the fist is below the frame (Lethemoor's hands-in-view, without a glove model).
@@ -180,13 +183,14 @@ func _build_world() -> void:
 	# Packed earth under the flagstones, so a gap between two uneven tiles is dirt and not a hole.
 	var earth := MeshInstance3D.new()
 	var ground := PlaneMesh.new()
-	ground.size = Vector2(size.x - 2, size.y - 2) * Rules.CELL
+	ground.size = Vector2(size.x - 2, size.y - 2) * Rules.CELL + Vector2(1.6, 1.6)      # a little under the walls too, so no night air shows along the skirting
 	earth.mesh = ground
 	var dirt := StandardMaterial3D.new()
 	dirt.albedo_color = Color("5a4c44")
 	dirt.roughness = 1.0
 	earth.material_override = dirt
-	earth.position = Vector3(size.x * Rules.CELL * 0.5, -0.02, size.y * Rules.CELL * 0.5)
+	earth.name = "Earth"
+	earth.position = Vector3(size.x * Rules.CELL * 0.5, EARTH_Y, size.y * Rules.CELL * 0.5)
 	add_child(earth)
 	for y in size.y:
 		for x in size.x:
@@ -670,9 +674,11 @@ func _build_hands(cls: String, hand: String) -> void:
 	cam.add_child(_vm)
 	_vm_right = Node3D.new()
 	_vm.add_child(_vm_right)
-	var weapon := Town.piece(str(WEAPON.get(cls, WEAPON["knight"])), HAND_SIZE / Town.SCALE)
-	weapon.position = HAND_RAISE
-	_vm_right.add_child(weapon)
+	var fist := str(FIST.get(cls, FIST["knight"]))
+	for what in [str(WEAPON.get(cls, WEAPON["knight"])), fist]:
+		var part := Town.piece(what, HAND_SIZE / Town.SCALE)
+		part.position = HAND_RAISE
+		_vm_right.add_child(part)
 	var fill := OmniLight3D.new()                              # soft light of their own, so they read without glare
 	fill.light_color = Color("ffc48a")
 	fill.light_energy = 0.55
@@ -683,10 +689,11 @@ func _build_hands(cls: String, hand: String) -> void:
 	_vm_left = Node3D.new()
 	_vm.add_child(_vm_left)
 	if LEFT.has(hand):
-		var held := Town.piece(str(LEFT[hand]), HAND_SIZE / Town.SCALE)
-		held.position = HAND_RAISE
-		held.scale.x = -held.scale.x
-		_vm_left.add_child(held)
+		for what in [str(LEFT[hand]), fist]:
+			var held := Town.piece(what, HAND_SIZE / Town.SCALE)
+			held.position = HAND_RAISE
+			held.scale.x = -held.scale.x
+			_vm_left.add_child(held)
 		if hand == "torch":
 			var g := Town.glow(0.5, 0.5)
 			g.position = HAND_RAISE + Vector3(0.0, 0.17, 0.0)

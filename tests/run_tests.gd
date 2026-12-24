@@ -1786,7 +1786,7 @@ func _town_names() -> Array[String]:
 	for m in re.search_all(src):
 		out.append(m.get_string(1))
 	out.append_array(["floor1", "wall1", "wall2", "pillar0"])      # picked by a condition, not a literal
-	for d in [RoomView.WEAPON, RoomView.LEFT, Town.HOLDS, Town.BACK]:
+	for d in [RoomView.FIST, RoomView.WEAPON, RoomView.LEFT, Town.HOLDS, Town.BACK]:
 		for k in d:
 			if str(d[k]) != "":
 				out.append(str(d[k]))
@@ -1860,6 +1860,356 @@ func _town_posed(b: Node3D, clip: String, t: float) -> Dictionary:
 		g.append(l if sk.get_bone_parent(i) < 0 else g[sk.get_bone_parent(i)] * l)
 		out[sk.get_bone_name(i)] = g[i]
 	return out
+
+
+## How wide a piece is across, at one height (cuts the triangles, so a missing row of points can't hide a gap).
+func _town_width(v: PackedVector3Array, y: float) -> float:
+	var lo := 9.0
+	var hi := -9.0
+	for t in range(0, v.size(), 3):
+		for e in 3:
+			var p := v[t + e]
+			var q := v[t + (e + 1) % 3]
+			if (p.y - y) * (q.y - y) < 0.0:
+				var x := lerpf(p.x, q.x, (y - p.y) / (q.y - p.y)) + y * 0.10      # the kit's handles lean this much
+				lo = minf(lo, x)
+				hi = maxf(hi, x)
+	return maxf(0.0, hi - lo)
+
+
+func _town_faces(piece_name: String) -> PackedVector3Array:
+	return (load(Town.file(piece_name, "res")) as Mesh).get_faces()
+
+
+## Do two surfaces cut into each other (an edge of one goes through the other)? `near` keeps to the part of a hand that grips.
+## Worked out in millimetres: the engine calls a hit on a triangle this small "zero" in metres.
+func _town_cut(a: PackedVector3Array, b: PackedVector3Array, near := 9.0) -> bool:
+	var mm := Transform3D(Basis.from_scale(Vector3.ONE * 1000.0), Vector3.ZERO)
+	a = mm * a
+	b = mm * b
+	for pair in [[a, b], [b, a]]:
+		var skin := TriangleMesh.new()
+		skin.create_from_faces(pair[1])
+		var v: PackedVector3Array = pair[0]
+		for t in range(0, v.size(), 3):
+			for e in 3:
+				var hit := skin.intersect_segment(v[t + e], v[t + (e + 1) % 3])
+				if not hit.is_empty() and absf((hit.position as Vector3).y) < near * 1000.0:
+					return true
+	return false
+
+
+## A piece's loose parts as faces, by part.
+func _town_loose(v: PackedVector3Array) -> Array[PackedVector3Array]:
+	var parts := _town_parts(v)
+	var by := {}
+	for t in parts.of.size():
+		if not by.has(parts.of[t]):
+			by[parts.of[t]] = PackedVector3Array()
+		by[parts.of[t]].append_array([v[t * 3], v[t * 3 + 1], v[t * 3 + 2]])
+	var out: Array[PackedVector3Array] = []
+	out.assign(by.values())
+	return out
+
+
+func _town_box(v: PackedVector3Array) -> AABB:
+	var b := AABB(v[0], Vector3.ZERO)
+	for p in v:
+		b = b.expand(p)
+	return b
+
+
+## Which loose part is the handle (the thickest that crosses the middle of the grip) and which the blade (it reaches highest).
+func _town_handle(loose: Array[PackedVector3Array]) -> int:
+	var best := -1
+	for i in loose.size():
+		var b := _town_box(loose[i])
+		if b.position.y < -0.02 and b.end.y > 0.0 and b.position.x < -0.005 and b.end.x > 0.005 and (best < 0 or b.size.z > _town_box(loose[best]).size.z):
+			best = i
+	return best
+
+
+func _town_blade(loose: Array[PackedVector3Array]) -> int:
+	var best := 0
+	for i in loose.size():
+		if _town_box(loose[i]).end.y > _town_box(loose[best]).end.y:
+			best = i
+	return best
+
+
+## A blade sits in its guard: as good as full width where it leaves it, and really joined to the handle, part cutting into part, in
+## all three directions (Codex on 930bfc9 and 150685e: a width alone can't see a blade standing in front of its guard).
+func _town_blade_fault(v: PackedVector3Array, up: float) -> String:
+	var base := _town_width(v, 0.075)
+	var mid := _town_width(v, up)
+	if base <= mid * 0.7:
+		return "%.3f wide at the guard, %.3f further up" % [base, mid]
+	var loose := _town_loose(v)
+	var joined := {_town_handle(loose): true}
+	var grew := true
+	while grew:
+		grew = false
+		for i in loose.size():
+			if joined.has(i):
+				continue
+			for j in joined.keys():
+				if _town_box(loose[i]).grow(0.001).intersects(_town_box(loose[j])) and _town_cut(loose[i], loose[j]):
+					joined[i] = true
+					grew = true
+					break
+	return "" if joined.has(_town_blade(loose)) else "the blade isn't joined to the handle"
+
+
+func _town_shift(v: PackedVector3Array, part: int, by: Vector3) -> PackedVector3Array:
+	var out: PackedVector3Array = []
+	var loose := _town_loose(v)
+	for i in loose.size():
+		for p in loose[i]:
+			out.append(p + (by if i == part else Vector3.ZERO))
+	return out
+
+
+## Duff, Dec 22 2026, on his phone: blades that came to a point at the handle.
+func test_town_blades_are_wide_where_they_meet_the_guard() -> void:
+	for light in [false, true]:
+		Town.light = light
+		for w in [["prop_sword", 0.45], ["prop_rapier", 0.45], ["prop_knife", 0.20], ["prop_blade", 0.18]]:
+			var v := _town_faces(w[0])
+			check(_town_blade_fault(v, w[1]) == "", "%s: %s (light %s)" % [w[0], _town_blade_fault(v, w[1]), light])
+			# The check must say no: the same piece with its blade moved off the guard (up, sideways, toward you), or with a point for a base.
+			var blade := _town_blade(_town_loose(v))
+			for by in [Vector3(0, 0.06, 0), Vector3(0.15, 0, 0), Vector3(0, 0, 0.06), Vector3(0, 0, -0.06)]:
+				check(_town_blade_fault(_town_shift(v, blade, by), w[1]) != "", "%s with its blade %s off the guard is caught (light %s)" % [w[0], by, light])
+			var thin := v.duplicate()
+			for i in v.size():
+				if v[i].y > 0.03 and v[i].y < 0.12:
+					thin[i].x = -v[i].y * 0.10 + (v[i].x + v[i].y * 0.10) * 0.1
+			check(_town_blade_fault(thin, w[1]) != "", "%s with a point for a base is caught (light %s)" % [w[0], light])
+	Town.light = false
+
+
+## What's wrong with the dirt under a built room's floor, "" when it is there, wide enough, and under every dip.
+func _town_dirt_fault(rv: Node3D, low: float) -> String:
+	var earth := rv.get_node_or_null("Earth") as MeshInstance3D
+	if earth == null or earth.mesh == null or not earth.visible:
+		return "no dirt under the floor"
+	if earth.position.y >= low:
+		return "the floor dips to %.3f, the dirt is at %.3f" % [low, earth.position.y]
+	if earth.position.y < low - 0.12:
+		return "the dirt is at %.3f, a hole under %.3f" % [earth.position.y, low]
+	var under := earth.transform * earth.mesh.get_aabb()
+	for y in Rules.room_size().y:
+		for x in Rules.room_size().x:
+			var c := Rules.cell_center(x, y)
+			if Rules.tile(x, y) != "#" and not Rect2(under.position.x, under.position.z, under.size.x, under.size.z).encloses(Rect2(c.x, c.z, 0, 0).grow(Rules.CELL * 0.5 - 0.01)):
+				return "no dirt under tile %d,%d" % [x, y]
+	return ""
+
+
+## Same note: flat brown patches on the floor were the dirt under the flagstones, poking up through the dips.
+func test_town_the_dirt_stays_under_the_flagstones() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:
+		st.values["low_graphics"] = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		check(Town.light == light, "the room took the set it was told to")
+		var low := 9.0
+		for f in ["floor0", "floor1"]:
+			for v in _town_faces(f):
+				low = minf(low, v.y * Town.SCALE)
+		check(_town_dirt_fault(rv, low) == "", "%s (light %s)" % [_town_dirt_fault(rv, low), light])
+		var earth := rv.get_node("Earth") as MeshInstance3D          # and it must say no: too high, too far down, too small, gone
+		var at := earth.position
+		for y in [low + 0.005, low - 0.5]:
+			earth.position.y = y
+			check(_town_dirt_fault(rv, low) != "", "dirt at %.3f is caught" % y)
+		earth.position = at
+		var ground := earth.mesh
+		earth.mesh = PlaneMesh.new()
+		check(_town_dirt_fault(rv, low) != "", "a scrap of dirt in the middle is caught")
+		earth.mesh = ground
+		earth.free()
+		check(_town_dirt_fault(rv, low) != "", "no dirt is caught")
+		rv.free()
+	st.values["low_graphics"] = was
+	Town.light = false
+
+
+## A mesh's loose parts: the box round each, and which part every triangle belongs to.
+func _town_parts(v: PackedVector3Array) -> Dictionary:
+	var ids := {}
+	var up: Array[int] = []
+	var at: Array[int] = []
+	var top := func(i: int) -> int:
+		while up[i] != i:
+			i = up[i]
+		return i
+	for p in v:
+		var k := Vector3i((p * 5000.0).round())
+		if not ids.has(k):
+			ids[k] = up.size()
+			up.append(up.size())
+		at.append(ids[k])
+	for t in range(0, at.size(), 3):
+		up[top.call(at[t + 1])] = top.call(at[t])
+		up[top.call(at[t + 2])] = top.call(at[t])
+	var boxes := {}
+	var of: Array[int] = []
+	for t in range(0, v.size(), 3):
+		var r: int = top.call(at[t])
+		of.append(r)
+		for e in 3:
+			boxes[r] = (boxes[r] as AABB).expand(v[t + e]) if boxes.has(r) else AABB(v[t + e], Vector3.ZERO)
+	return {"boxes": boxes, "of": of}
+
+
+## What's wrong with the bottle alcove: eleven bottles as wide as bottles, and stone behind every one of them.
+func _town_alcove_fault(v: PackedVector3Array) -> String:
+	var parts := _town_parts(v)
+	var bottles: Array = []
+	var stone := -1
+	for r in parts.boxes:
+		var s: Vector3 = (parts.boxes[r] as AABB).size
+		if s.y > 0.2 and s.y < 0.4 and minf(s.x, s.z) > 0.05 and maxf(s.x, s.z) < 0.15:
+			bottles.append(r)
+		if stone < 0 or s.x * s.y > (parts.boxes[stone] as AABB).size.x * (parts.boxes[stone] as AABB).size.y:
+			stone = r
+	if bottles.size() != 11:
+		return "%d bottles, not 11" % bottles.size()
+	var wall: PackedVector3Array = []
+	for t in parts.of.size():
+		if parts.of[t] == stone:
+			wall.append_array([v[t * 3], v[t * 3 + 1], v[t * 3 + 2]])
+	var solid := TriangleMesh.new()
+	solid.create_from_faces(wall)
+	var deep := 0
+	for i in 29:
+		for j in 45:                                                  # a hand past the alcove on every side, up over the top of its arch
+			var x := lerpf(-0.60, 0.80, i / 28.0)
+			var y := lerpf(0.85, 2.65, j / 44.0)
+			var hit := solid.intersect_segment(Vector3(x, y, 2.0), Vector3(x, y, -2.0))
+			if hit.is_empty():
+				return "a hole in the alcove at %.2f, %.2f" % [x, y]
+			if y > 2.1 and (hit.position as Vector3).z < -0.2:
+				deep += 1
+	return "" if deep > 40 else "the arch over the bottles is filled in"
+
+
+## Duff's phone, Dec 22 2026: in the light set the alcove had no back and its bottles were splinters.
+func test_town_the_built_room_has_its_alcoves() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:
+		st.values["low_graphics"] = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		var want := "res://assets/models/%s/rnddnd_town_wall2_v1.res" % ("town_lo" if light else "town")
+		var walls := rv.find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.mesh != null and m.mesh.resource_path.contains("_wall2_"))
+		check(walls.size() == RoomView.NICHES.size(), "%d alcoves stand in the room, want %d (light %s)" % [walls.size(), RoomView.NICHES.size(), light])
+		for key: Vector3i in RoomView.NICHES:
+			var tile := Rules.cell_center(key.x, key.y)
+			var out := Rules.DIRS[key.z]
+			var at := tile + Vector3(out.x, 0, out.y) * (Rules.CELL * 0.5)
+			var here := walls.filter(func(m): return Vector2(m.global_position.x - at.x, m.global_position.z - at.z).length() < 0.05)
+			if here.size() != 1:
+				check(false, "%d alcoves at %s (light %s)" % [here.size(), key, light])
+				continue
+			var m: MeshInstance3D = here[0]
+			check(m.mesh.resource_path == want and m.is_visible_in_tree() and (m.material_override != null or m.get_active_material(0) != null), "the right wall, painted, at %s: %s" % [key, m.mesh.resource_path])
+			check((tile - m.global_position).normalized().dot(m.global_basis.z.normalized()) > 0.99 and absf(m.global_basis.get_scale().y - Town.SCALE) < 0.01, "it faces the room, full size, at %s" % key)
+			check(_town_alcove_fault(m.mesh.get_faces()) == "", "%s at %s (light %s)" % [_town_alcove_fault(m.mesh.get_faces()), key, light])
+		rv.free()
+	st.values["low_graphics"] = was
+	Town.light = false
+
+
+func test_town_the_alcove_has_a_back_and_eleven_bottles() -> void:
+	for light in [false, true]:
+		Town.light = light
+		var v := _town_faces("wall2")
+		check(_town_alcove_fault(v) == "", "%s (light %s)" % [_town_alcove_fault(v), light])
+		var open_back: PackedVector3Array = []                       # and it must say no: the back gone, a bottle squashed flat, a bottle gone
+		for t in range(0, v.size(), 3):
+			if maxf(v[t].z, maxf(v[t + 1].z, v[t + 2].z)) > -0.20:
+				open_back.append_array([v[t], v[t + 1], v[t + 2]])
+		check(_town_alcove_fault(open_back).contains("hole"), "an alcove with no back is caught: %s (light %s)" % [_town_alcove_fault(open_back), light])
+		var open_arch: PackedVector3Array = []                       # only the top of the arch open
+		var filled := v.duplicate()
+		for t in range(0, v.size(), 3):
+			if maxf(v[t].z, maxf(v[t + 1].z, v[t + 2].z)) > -0.20 or minf(v[t].y, minf(v[t + 1].y, v[t + 2].y)) < 2.05:
+				open_arch.append_array([v[t], v[t + 1], v[t + 2]])
+			for e in 3:
+				if v[t + e].y > 2.05:
+					filled[t + e].z = maxf(v[t + e].z, -0.05)
+		check(_town_alcove_fault(open_arch).contains("hole"), "an open arch is caught: %s (light %s)" % [_town_alcove_fault(open_arch), light])
+		check(_town_alcove_fault(filled).contains("filled"), "a filled arch is caught: %s (light %s)" % [_town_alcove_fault(filled), light])
+		var parts := _town_parts(v)
+		var one := -1
+		for r in parts.boxes:
+			var b: AABB = parts.boxes[r]
+			if one < 0 and b.size.y > 0.2 and b.size.y < 0.4 and b.size.x < 0.15:
+				one = r
+		var flat := v.duplicate()
+		var gone: PackedVector3Array = []
+		for t in parts.of.size():
+			for e in 3:
+				if parts.of[t] == one:
+					flat[t * 3 + e].x = (parts.boxes[one] as AABB).get_center().x + (v[t * 3 + e].x - (parts.boxes[one] as AABB).get_center().x) * 0.2
+				else:
+					gone.append(v[t * 3 + e])
+		check(_town_alcove_fault(flat).contains("10 bottles") and _town_alcove_fault(gone).contains("10 bottles"), "a splinter for a bottle, or none, is caught (light %s)" % light)
+	Town.light = false
+
+
+func _no_frames() -> Array[float]:
+	return []
+
+
+## His phone holds 120 frames a second and was still being shown the simple art: one slow frame at start-up decided it.
+func test_quality_one_hitch_does_not_make_a_fast_phone_slow() -> void:
+	var Q = preload("res://scripts/quality.gd")
+	var ms: Array[float] = [8.3, 8.4, 160.0, 8.3, 8.2, 8.3, 40.0, 8.4]
+	check(is_equal_approx(Q.middle(ms), 8.4) or Q.middle(ms) < 8.5, "the middle frame, not the mean (%.1f)" % Q.middle(ms))
+	check(Q.judge(Q.middle(ms), 120.0, 8) == 2, "a 120 Hz phone at 120 is HIGH")
+	check(Q.judge(11.1, 90.0, 8) == 2, "a 90 Hz phone at 90 is HIGH")
+	check(Q.judge(11.3, 90.0, 8) == 2 and Q.judge(11.6, 90.0, 8) == 1, "a 90 Hz screen's beat is 11.1 ms: 2 percent over still keeps it, 11.6 doesn't")
+	check(Q.judge(12.7, 90.0, 8) == 1, "a 90 Hz phone that misses its beat is not")
+	check(Q.judge(16.7, 60.0, 8) == 1, "a 60 Hz phone at 60 is MEDIUM: the screen hides how much is left")
+	check(Q.judge(30.0, 60.0, 8) == 0 and Q.judge(8.3, 120.0, 4) == 1, "a slow phone is LOW, four cores stop at MEDIUM")
+	var st: Node = preload("res://scripts/settings.gd").new()
+	check(Q.untested(st), "a new phone takes the test")
+	st.values["tier"] = 0
+	check(Q.untested(st), "a phone the old test put on LOW takes it once more")
+	st.values["tier_test"] = Q.TEST
+	check(not Q.untested(st), "LOW after the new test stays LOW")
+	st.values["tier"] = 1
+	st.values["tier_test"] = 0
+	check(not Q.untested(st), "MEDIUM and HIGH are left alone")
+	st.values["tier"] = 0
+	st.values["tier_by_hand"] = true
+	check(not Q.untested(st), "LOW picked by the player is never tested away")
+	st.free()
+	# Start-up ate the whole budget: nothing to judge, so LOW for now, and only so many launches try again.
+	st = preload("res://scripts/settings.gd").new()
+	var one: Array[float] = [30.0]
+	for none: Array[float] in [_no_frames(), one]:
+		st.values["tier"] = -1
+		st.values["tier_test"] = 0
+		st.values["tier_tries"] = 0
+		for i in Q.TRIES:
+			check(Q.untested(st), "launch %d still tries" % (i + 1))
+			st.values["tier"] = Q.settle(st, none, 120.0, 8)
+			check(int(st.values["tier"]) == 0, "LOW while nothing is known")
+		check(not Q.untested(st), "after %d launches LOW is final" % Q.TRIES)
+	st.values["tier"] = 0
+	st.values["tier_test"] = 0
+	st.values["tier_tries"] = 1
+	check(Q.settle(st, ms, 120.0, 8) == 2 and int(st.values["tier_test"]) == Q.TEST, "a later launch with frames to judge lifts it, once")
+	st.values["tier"] = 2
+	check(Q.settle(st, _no_frames(), 60.0, 8) == 2, "and a test that can't judge never lowers a phone")
+	st.free()
 
 
 ## The pick screen (Duff's pick: five heroes): each stands their own way, on the floor, holding what they carry.
@@ -2036,6 +2386,50 @@ func test_hero_tiles_say_who_has_whom() -> void:
 	st.values = was
 
 
+## Codex on 930bfc9 and 150685e: the lockpick's thin stem floated inside every fist. The part of a piece that runs through the grip must
+## cut into the hand's own skin there. A thick part somewhere else doesn't count. Fist and piece ride on one node, so what touches at
+## rest touches in a swing.
+func _town_touches(held: PackedVector3Array, fist: PackedVector3Array) -> bool:
+	var loose := _town_loose(held)
+	var grip := _town_handle(loose)
+	return grip >= 0 and _town_cut(loose[grip], fist, 0.05)
+
+
+func test_town_every_fist_touches_what_it_holds() -> void:
+	for light in [false, true]:
+		Town.light = light
+		for cls in RoomView.FIST:
+			var fist: Mesh = load(Town.file(RoomView.FIST[cls], "res"))
+			for what in [RoomView.WEAPON[cls]] + RoomView.LEFT.values():
+				check(_town_touches(_town_faces(what), fist.get_faces()), "%s touches the %s's hand (light %s)" % [what, cls, light])
+			var stem := CylinderMesh.new()                       # the old key's stem: it must not pass
+			stem.top_radius = 0.006
+			stem.bottom_radius = 0.006
+			stem.height = 0.16
+			check(not _town_touches(stem.get_faces(), fist.get_faces()), "a 12 mm stem rattles in the %s's fist, and the test says so" % cls)
+			var key := _town_faces("prop_key")                      # the real key, its handle moved out of the hand, the rest left in it
+			for by in [Vector3(0, 0, 0.12), Vector3(0.14, 0, 0)]:
+				check(not _town_touches(_town_shift(key, _town_handle(_town_loose(key)), by), fist.get_faces()), "a key whose handle is %s off isn't held by the %s" % [by, cls])
+	Town.light = false
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:                                      # and in the room: the right fist and piece, each hand, one node
+		st.values["low_graphics"] = light
+		var dir := "res://assets/models/town_lo/" if light else "res://assets/models/town/"
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		for cls in RoomView.FIST:
+			for item in RoomView.LEFT:
+				rv._build_hands(cls, item)
+				for side in [[rv._vm_right, RoomView.WEAPON[cls]], [rv._vm_left, RoomView.LEFT[item]]]:
+					var held := (side[0] as Node).get_child(0) as MeshInstance3D
+					var fist := (side[0] as Node).get_child(1) as MeshInstance3D
+					check(held.mesh.resource_path == dir + "rnddnd_town_%s_v1.res" % side[1] and fist.mesh.resource_path == dir + "rnddnd_town_%s_v1.res" % RoomView.FIST[cls]
+						and held.transform == fist.transform, "%s with %s: %s in %s (light %s)" % [cls, item, held.mesh.resource_path.get_file(), fist.mesh.resource_path.get_file(), light])
+		rv.free()
+	st.values["low_graphics"] = was
+
+
 ## Codex on bba71ad: a hero could carry one weapon on the body and another in first person. hand_axe and prop_axe are the same axe.
 func test_town_every_hero_carries_one_weapon_everywhere() -> void:
 	var want := {"knight": "sword", "barbarian": "axe", "rogue": "knife", "mage": "staff", "bard": "rapier"}
@@ -2052,7 +2446,8 @@ func test_town_every_hero_carries_one_weapon_everywhere() -> void:
 			for n in rv._vm_right.find_children("*", "MeshInstance3D", true, false):
 				got.append((n as MeshInstance3D).mesh.resource_path)
 			var dir := "res://assets/models/town_lo/" if light else "res://assets/models/town/"
-			check(got.size() == 1 and got[0].begins_with(dir) and got[0].contains("_hand_%s_" % want[h.cls]), "%s sees %s in the right hand (light %s)" % [h.cls, got, light])
+			check(got.size() == 2 and got[0].begins_with(dir) and got[1].begins_with(dir) and got[0].contains("_prop_%s_" % want[h.cls]) and got[1].contains("_fist_%s_" % h.cls),
+				"%s sees %s in the right hand (light %s)" % [h.cls, got, light])
 		rv.free()
 	st.values["low_graphics"] = was
 	for h in Rules.HEROES:

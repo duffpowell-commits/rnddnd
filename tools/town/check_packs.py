@@ -7,7 +7,7 @@ Prints the list; last line TOWN PACKS PASS, or FAIL lines and exit 1."""
 import io, os, re, struct, sys, tempfile, zipfile
 BODIES = ["knight", "mage", "rogue", "barbarian", "bard", "guest", "footman"]
 CARRIED = ["sword", "staff", "knife", "axe", "rapier"]                   # one per hero, on the body
-FIRST_PERSON = ["hand_" + h for h in CARRIED] + ["hand_lamp", "hand_key"]  # what you see in your own hands
+FIRST_PERSON = ["fist_" + b for b in BODIES[:5]] + ["prop_blade", "prop_lamp", "prop_key"]  # your own hands, and what only they hold
 NEED = ["body_" + b for b in BODIES] + ["prop_" + h for h in CARRIED] + FIRST_PERSON
 
 
@@ -104,7 +104,7 @@ def self_test():
     kk = ["assets/models/kaykit/rnddnd_hero_mage_v1.glb"]
     cases = [("a whole build", run(), []),
              ("the browser copy missing", run(inside=None), ["FAIL apk: no browser copy inside"]),
-             ("a hand gone, its prop still there", run(full=art("town", "hand_knife")), lacks("apk", "town", "hand_knife")),
+             ("a hand gone, its prop still there", run(full=art("town", "fist_knight")), lacks("apk", "town", "fist_knight")),
              ("a name that is only text in some other file of the app", run(full=art("town", "prop_axe"), more=["notes/prop_axe.txt"]), lacks("apk", "town", "prop_axe")),
              ("KayKit in the app", run(more=kk), ships("apk", "kaykit", ["assets/" + kk[0]])),
              ("KayKit in the browser copy inside", run(inside=art("town_lo") + kk), ships(IN, "kaykit", kk)),
@@ -115,7 +115,7 @@ def self_test():
         cases += [("no full " + n, run(full=art("town", n)), lacks("apk", "town", n)), ("no light " + n, run(lo=art("town_lo", n)), lacks("apk", "town_lo", n)),
                   ("no %s in the browser copy inside" % n, run(inside=art("town_lo", n)), lacks(IN, "town_lo", n)),
                   ("no %s in the browser pack" % n, run(alone=art("town_lo", n)), lacks(OUT, "town_lo", n))]
-    for n in ["hand_knife", "prop_knife", "body_mage"]:              # its path stands in the pack as file contents, not in the directory
+    for n in ["fist_knight", "prop_knife", "body_mage"]:              # its path stands in the pack as file contents, not in the directory
         words = ("res://" + file("town_lo", n) + "\0" + file("town_lo", n) + ".remap").encode()
         cases += [("%s only as words inside the nested pack" % n, run(inside=art("town_lo", n), inside_loose=words), lacks(IN, "town_lo", n)),
                   ("%s only as words inside the browser pack" % n, run(alone=art("town_lo", n), alone_loose=words), lacks(OUT, "town_lo", n))]

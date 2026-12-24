@@ -11,7 +11,11 @@ const SCALE := [0.7, 0.85, 1.0]        # 3D render scale per tier (UI always sta
 const FAST_MS := 9.0                   # test frame under this = HIGH
 const OK_MS := 18.0                    # under this = MEDIUM, else LOW
 const CUBES := 300
-const BUDGET_MS := 500.0               # the test never takes longer than this (after 2 warm-up frames)
+const WARM := 8                        # frames thrown away first: shaders compile and the phone's clocks wake up
+const TEST := 2                        # raise when the test itself changes: a phone the old test put on LOW is tried once more
+const BUDGET_MS := 500.0               # warm-up and samples together: the test ends with the first frame past this
+const TRIES := 3                       # launches that may end without two frames to judge before LOW is final
+const BEAT_SLACK := 1.02               # a frame this much over the screen's own beat still keeps it (timer jitter, nothing more)
 
 static var last_ms := 0.0              # the test's average frame time (shown in bug reports)
 
@@ -58,19 +62,54 @@ static func pick(parent: Node) -> int:
 		m.set_instance_transform(i, Transform3D(Basis(), Vector3((i % 20) - 10, 0, -(i / 20))))
 	mm.multimesh = m
 	vp.add_child(mm)
-	for i in 2:                                   # warm up (shader compile)
+	var began := Time.get_ticks_usec()
+	for i in WARM:
 		await RenderingServer.frame_post_draw
-	# Up to 12 frames, but never longer than BUDGET_MS: a slow phone is LOW anyway, and boot must
-	# stay under 10 s (standard 7).
-	var t0 := Time.get_ticks_usec()
-	var frames := 0
-	while frames < 12 and (frames < 2 or Time.get_ticks_usec() - t0 < BUDGET_MS * 1000):
+		if Time.get_ticks_usec() - began > BUDGET_MS * 1000:
+			break
+	# Up to 20 frames, warm-up and all inside BUDGET_MS: boot must stay under 10 s (standard 7).
+	var took: Array[float] = []
+	while took.size() < 20 and Time.get_ticks_usec() - began < BUDGET_MS * 1000:
+		var t1 := Time.get_ticks_usec()
 		await RenderingServer.frame_post_draw
-		frames += 1
-	last_ms = (Time.get_ticks_usec() - t0) / 1000.0 / frames
+		took.append((Time.get_ticks_usec() - t1) / 1000.0)
 	vp.queue_free()
-	var tier := 2 if last_ms < FAST_MS else (1 if last_ms < OK_MS else 0)
-	if OS.get_processor_count() <= 4:
-		tier = mini(tier, 1)
+	var tier := settle(tree.root.get_node("Settings"), took, DisplayServer.screen_get_refresh_rate(), OS.get_processor_count())
 	apply(tree, tier)
 	return tier
+
+
+## What the frames say, and what to remember. Too few to judge (start-up ate the budget): LOW for now, and the next launch tries again.
+static func settle(s: Node, took: Array[float], hz: float, cores: int) -> int:
+	var was := int(s.get_value("tier"))
+	if took.size() < 2:
+		last_ms = BUDGET_MS
+		var tries := int(s.get_value("tier_tries")) + 1
+		s.set_value("tier_tries", tries)
+		if tries >= TRIES:
+			s.set_value("tier_test", TEST)
+		return maxi(0, was)
+	last_ms = middle(took)
+	s.set_value("tier_test", TEST)
+	return maxi(judge(last_ms, hz, cores), was)               # a second try can lift a phone, never lower a choice
+
+
+## Does this phone still need the test? Never tried, or the older test (which one slow frame at start-up could fool)
+## left it on LOW.
+static func untested(s: Node) -> bool:
+	var t := int(s.get_value("tier"))
+	return t < 0 or (t == 0 and int(s.get_value("tier_test")) < TEST and not bool(s.get_value("tier_by_hand")))
+
+
+## The middle frame time. The mean let a single hitch while the game was still loading call a fast phone slow.
+static func middle(ms: Array[float]) -> float:
+	var a := ms.duplicate()
+	a.sort()
+	return a[a.size() / 2]
+
+
+static func judge(ms: float, hz: float, cores: int) -> int:
+	var tier := 2 if ms < FAST_MS else (1 if ms < OK_MS else 0)
+	if hz >= 85.0 and ms <= 1000.0 / hz * BEAT_SLACK:         # keeps up with a fast screen
+		tier = 2
+	return mini(tier, 1) if cores <= 4 else tier
