@@ -2,11 +2,13 @@ extends SceneTree
 ## A handmade body (raw mesh + weights + joints from tools/town/src) on the game's own skeleton (UAL, the same bones
 ## the rigs in assets/models/ual*.glb use), with only the clips the room plays. Paint is put on at load by rnd_town.gd.
 ## godot --headless --path . --script tools/town/pack_bodies.gd -- <raw folder> <out res:// folder> <prefix> name...
+## The heroes also get "Pose", how they stand on the pick screen (tools/town/poses.gd; add_poses.gd redoes only that).
 const KEEP := ["Idle", "Walk", "Sword_Idle", "Sword_Regular_A", "Sword_Regular_B", "Sword_Attack", "Punch_Cross", "Spell_Simple_Shoot",
 	"Hit_Chest", "Hit_Head", "Death01", "Zombie_Idle", "Zombie_Scratch", "Zombie_Walk_Fwd", "Idle_Talking"]
 const LOOPS := ["Idle", "Walk", "Sword_Idle", "Zombie_Idle", "Zombie_Walk_Fwd", "Idle_Talking"]
 ## These look at the floor. Lift neck and head (each by this much) so a player at eye height meets the face.
 const CHIN_UP := {"Zombie_Idle": 26.0, "Zombie_Walk_Fwd": 22.0, "Sword_Idle": 13.0}
+const Poses = preload("res://tools/town/poses.gd")
 var raw := ""
 
 
@@ -16,6 +18,7 @@ func _initialize() -> void:
 	for i in range(3, a.size()):
 		var b := _body(a[2] + a[i])
 		b.name = a[i]
+		Poses.add(a[i], b.get_node("Skeleton3D"), (b.get_node("AnimationPlayer") as AnimationPlayer).get_animation_library(""))
 		_own(b, b)
 		var ps := PackedScene.new()
 		ps.pack(b)

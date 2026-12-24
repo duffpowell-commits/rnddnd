@@ -81,6 +81,8 @@ def bake2(name,parts,res=1024,ao=.2,floor=None,log=True,rays=64,knn=22,aomul=1.,
             V=np.asarray(V,float); F=np.asarray(F,'i4')
             for _ in range(2): g,_s=grad(p.f,V,p.res*.5); d=ev(p.f,V); st=d[:,None]*nz(g); st*=np.minimum(1,p.res*1.5/np.maximum(ln(st),1e-9))[:,None]; V=V-st
             N=nz(grad(p.f,V,p.res*.6)[0]); S=np.zeros((len(V),3))
+            if skin and p.name=='face':      # the coarse face leans on its own triangles; the fine shape comes from the normal map. A lip vertex's true normal would smear a dark tick across the chin
+                w3=np.cross(V[F[:,1]]-V[F[:,0]],V[F[:,2]]-V[F[:,0]]); N2_=np.zeros_like(V); [np.add.at(N2_,F[:,k_],w3) for k_ in range(3)]; g_=(N2_*N).sum(1).sum(); N=nz(N2_*np.sign(g_)+1e-15)
         e1=np.cross(V[F[:,1]]-V[F[:,0]],V[F[:,2]]-V[F[:,0]]); F=F[ln(e1)>1e-11]; keep.append(p); Vs.append(V);Ns.append(N);Fs.append(F);Ss.append(S); ds.append(p.dens)
     parts=keep; vo=np.cumsum([0]+[len(v) for v in Vs]); V=np.vstack(Vs);N=np.vstack(Ns);S=np.vstack(Ss);F=np.vstack([f+o for f,o in zip(Fs,vo)]); pid=np.repeat(np.arange(len(Fs)),[len(f) for f in Fs])
     if log:
@@ -106,9 +108,9 @@ def bake2(name,parts,res=1024,ao=.2,floor=None,log=True,rays=64,knn=22,aomul=1.,
             P[m]=q; NN[m]=nn
         else:
             q=P[m]
-            for _ in range(3): g,_s=grad(p.f,q,p.de); d=ev(p.f,q); st=d[:,None]*nz(g); st*=np.minimum(1,.02/np.maximum(ln(st),1e-9))[:,None]; q=q-st
+            for _ in range(3): g,_s=grad(p.f,q,p.de); d=ev(p.f,q); st=d[:,None]*nz(g); st*=np.minimum(1,getattr(p,'pull',.02)/np.maximum(ln(st),1e-9))[:,None]; q=q-st
             g,_s=grad(p.f,q,p.de); nn=nz(g); bad=(nn*LN[m]).sum(1)<-.2; nn[bad]=LN[m][bad]; e=p.cve; g2,s6=grad(p.f,q,e); cv[m]=np.clip(s6/e,-3,3); P[m]=q; NN[m]=nn
-    HV=np.vstack([h[0] for h in hi]); ho=np.cumsum([0]+[len(h[0]) for h in hi]); HF=np.vstack([h[1]+o for h,o in zip(hi,ho)]); k=min(n,110000); sel=np.random.default_rng(1).choice(n,k,replace=False); a=occ(HV,HF,P[sel],NN[sel],rays,ao,floor); w=.03
+    HV=np.vstack([h[0] for h in hi]); ho=np.cumsum([0]+[len(h[0]) for h in hi]); HF=np.vstack([h[1]+o for h,o in zip(hi,ho)]); k=min(n,int(os.environ.get('AOK',110000))); sel=np.random.default_rng(1).choice(n,k,replace=False); a=occ(HV,HF,P[sel],NN[sel],rays,ao,floor); w=.03
     dd,ii=cKDTree(np.hstack([P[sel],NN[sel]*w])).query(np.hstack([P,NN*w]),k=knn,workers=4); ww=np.exp(-(dd/np.maximum(dd[:,8],1e-4)[:,None])**2*1.1); aot=(a[ii]*ww).sum(1)/ww.sum(1)
     if log: print(' ao',round(time.time()-t0,1),flush=True)
     for i,p in enumerate(parts):

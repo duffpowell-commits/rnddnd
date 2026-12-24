@@ -11,7 +11,7 @@ Everything here is made in code by `tools/town/src`. No bought, downloaded or ge
 | Drowned guest (red scarf) and drowned footman | `body_guest`, `body_footman` | in the game |
 | Bard | `body_bard` + lute and rapier | in the game |
 | Knight, mage, rogue, barbarian | `body_*` + sword, staff, knife, axe (`tools/town/src/party.py`) | in the game |
-| A standing pose per hero for the pick screen | | to do |
+| A standing pose per hero for the pick screen | clip `Pose` in each `body_*`, `Town.pose()` | in the game as five pictures, `assets/ui/rnddnd_ui_hero_*` |
 
 ## How it loads
 `scripts/rnd_town.gd` hands out pieces (`Town.piece`), bodies (`Town.body`) and glows. One material per piece.
@@ -31,13 +31,27 @@ A browser, or LOW graphics, gets `assets/models/town_lo/`: the same pieces, ligh
 - Everything you hold draws on `HANDS_LAYER`, with one soft light of its own; only the lamp's bloom stays with the room. A rule
   test looks at the real layers. `tools/town/review_views.gd` takes the pictures reviewers ask for (`docs/renders/town_review.jpg`).
 
+## Faces and poses (Dec 22 2026)
+- `tools/town/src/people.py` builds a head on bone: brow ridge, cheek arch, jaw corner, a wedge nose, lids round a real
+  eyeball. All five heroes use it. The older face (`mk.Face`) is only on the bard's unused rags version.
+  Shape first, paint later: `python3 clay.py knight` draws it in grey in about 20 seconds.
+- `Town.pose("knight")` hands back a hero standing their own way and breathing, with sword, staff, axe or lute where the
+  pose wants it. Turn them to the camera; nothing else to set.
+- A pose is a few lines in `tools/town/poses.gd` (where hips, feet and hands go; the limbs are solved to reach). Look with
+  `pose_shots.gd -- out.png live knight`, then `add_poses.gd` writes it into both sets.
+
+- **Hero buttons** (lobby, `game.gd` `_hero_pick`): one 264 x 300 picture per hero, the same for phones and browsers. Still pictures,
+  not live 3D, so the lobby costs an old phone nothing. After changing a body or a pose, run
+  `pick_pictures.gd -- /tmp`, shrink each `pick_<hero>.png` to 264 x 300 and save it as `assets/ui/rnddnd_ui_hero_<hero>_v1.webp`.
+
 ## Rebuild a piece
 pip: numpy scipy scikit-image numba trimesh embreex fast-simplification xatlas pillow. `export TOWN_OUT=/some/folder/`
 1. `cd tools/town/src && python3 cellar.py wall0 1024` (also `held.py`, `drown.py`, `bard.py`; bodies then need `skin.py`).
 2. `python3 tools/town/pack_paint.py $TOWN_OUT assets/models/town c_ 1024 wall0` (prefix `c_` room, `h_` hands, `bd_` bodies)
 3. `godot --headless --path . --script tools/town/pack_meshes.gd -- $TOWN_OUT res://assets/models/town c_ wall0`,
    or `pack_bodies.gd` for a body.
-4. Look at it: `tools/town/room_shots.gd` (first person from any tile, or the map), or `lineup.gd` (the five heroes).
+4. Look at it: `tools/town/room_shots.gd` (first person from any tile, or the map), `lineup.gd` (the five heroes; add `pose`), or
+   `heads.gd` (faces up close).
 The light set: `tools/town/src/lowtown.sh`.
 
 ## Limits the tests hold

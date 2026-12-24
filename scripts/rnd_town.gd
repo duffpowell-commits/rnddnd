@@ -112,3 +112,43 @@ static func body(body_name: String) -> Node3D:
 		l.transform = chest.affine_inverse() * Transform3D(Basis(Vector3.BACK, deg_to_rad(-32.0)) * Basis(Vector3.UP, PI), chest.origin + Vector3(0.03, 0.025, -0.215))
 		b.find_child("At_spine_03", true, false).add_child(l)
 	return root
+
+
+## The pick screen's hero: the same person in their own standing pose (clip "Pose", made by tools/town/poses.gd), with
+## what they hold set where the pose wants it. Face them at the camera; they breathe on their own.
+static func pose(body_name: String) -> Node3D:
+	var root := body(body_name)
+	var p := pose_prop(body_name)
+	if not p.is_empty():
+		for at in ["At_hand_r", "At_spine_03"]:
+			for c in root.find_child(at, true, false).get_children():
+				c.visible = false
+		var n := piece(str(p[0]), 1.0 / SCALE)
+		n.name = "PoseProp"
+		n.transform = p[1]
+		root.get_child(0).add_child(n)
+	var ap: AnimationPlayer = root.find_child("AnimationPlayer", true, false)
+	if ap.has_animation("Pose"):
+		ap.play("Pose")
+	return root
+
+
+## What stands on its own in a pose: [piece, where in the body's space]. Kit grips are at the origin and point up +Y.
+static func pose_prop(body_name: String) -> Array:
+	match body_name:
+		"knight":                             # point on the floor, both hands on the pommel
+			return ["prop_sword", Transform3D(Basis(Vector3.RIGHT, PI) * Basis(Vector3.UP, 0.25), Vector3(0.0, 0.858, 0.285))]
+		"mage":
+			return ["prop_staff", Transform3D(Basis(Vector3.BACK, 0.05).scaled(Vector3.ONE * 1.30), Vector3(-0.285, 0.545, 0.235))]
+		"barbarian":                          # across the shoulders, edge up
+			return ["prop_axe", Transform3D(Basis(Vector3.DOWN, Vector3.RIGHT, Vector3.BACK), Vector3(-0.06, 1.345, -0.075))]
+		"bard":
+			var neck := Vector3(0.80, 0.56, 0.10).normalized()
+			var face := (Vector3(0.05, 0.16, 1.0) - neck * neck.dot(Vector3(0.05, 0.16, 1.0))).normalized()
+			return ["prop_lute", Transform3D(Basis(neck.cross(face), neck, face), Vector3(0.0, 1.045, 0.250))]
+	return []
+
+
+## A hero's small picture, for buttons (tools/town/pick_pictures.gd). The same for phones and browsers.
+static func portrait(cls: String) -> String:
+	return "res://assets/ui/rnddnd_ui_hero_%s_v1.webp" % cls

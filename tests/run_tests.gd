@@ -1845,6 +1845,97 @@ func _town_bodies(light: bool, limit: int) -> void:
 		b.free()
 
 
+## Where a clip puts every bone at time t, in the body's own space (no scene tree needed).
+func _town_posed(b: Node3D, clip: String, t: float) -> Dictionary:
+	var a: Animation = (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).get_animation(clip)
+	var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+	var g: Array[Transform3D] = []
+	var out := {}
+	for i in sk.get_bone_count():
+		var l := sk.get_bone_rest(i)
+		var path := NodePath("Skeleton3D:" + sk.get_bone_name(i))
+		var r := a.find_track(path, Animation.TYPE_ROTATION_3D)
+		var o := a.find_track(path, Animation.TYPE_POSITION_3D)
+		l = Transform3D(Basis(a.rotation_track_interpolate(r, t)) if r >= 0 else l.basis, a.position_track_interpolate(o, t) if o >= 0 else l.origin)
+		g.append(l if sk.get_bone_parent(i) < 0 else g[sk.get_bone_parent(i)] * l)
+		out[sk.get_bone_name(i)] = g[i]
+	return out
+
+
+## The pick screen (Duff's pick: five heroes): each stands their own way, on the floor, holding what they carry.
+func test_town_every_hero_stands_their_own_way() -> void:
+	for light in [false, true]:
+		Town.light = light
+		var stands := {}
+		for h in Rules.HEROES:
+			var b := Town.body(h.cls)
+			if not (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).has_animation("Pose"):
+				check(false, "%s has no pose (light %s)" % [h.cls, light])
+				b.free()
+				continue
+			var now := _town_posed(b, "Pose", 0.0)
+			var later := _town_posed(b, "Pose", 1.8)
+			for f in ["foot_r", "foot_l"]:
+				check(absf(now[f].origin.y - 0.082) < 0.015, "%s's %s is on the floor (%.3f)" % [h.cls, f, now[f].origin.y])
+				check(now[f].origin.distance_to(later[f].origin) < 0.004, "%s's %s stays put" % [h.cls, f])
+			check(now.Head.origin.distance_to(later.Head.origin) > 0.0005, "%s breathes" % h.cls)
+			var prop := Town.pose_prop(h.cls)
+			if not prop.is_empty():
+				check(Town.has(str(prop[0])), "%s's %s exists" % [h.cls, prop[0]])
+				var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+				for s in ["r", "l"]:
+					if h.cls == "mage" and s == "l":
+						continue                                     # her other hand is open
+					# Through the whole breath, and on the piece itself: its axis goes on for ever, the wood doesn't.
+					var box := (load(Town.file(str(prop[0]), "res")) as Mesh).get_aabb()
+					var long: float = (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).get_animation("Pose").length
+					for k in 9:
+						var hand: Transform3D = _town_posed(b, "Pose", long * k / 8.0)["hand_" + s]
+						var palm := hand * (sk.get_bone_global_rest(sk.find_bone("hand_" + s)).basis.inverse() * Vector3(-0.078 if s == "r" else 0.078, -0.030, 0))
+						var off := 9.0
+						for q in [palm, hand.origin]:                # held in the palm, or hung over at the wrist
+							var at: Vector3 = (prop[1] as Transform3D).affine_inverse() * q
+							at.y -= clampf(at.y, box.position.y, box.end.y)      # 0 along the piece, else how far past its end
+							off = minf(off, at.length())
+						check(off < 0.075, "%s's %s hand is on the %s at %.1f s (%.3f off)" % [h.cls, s, prop[0], long * k / 8.0, off])
+			stands[h.cls] = [now.hand_r.origin, now.hand_l.origin, now.Head.origin, now.pelvis.origin, now.foot_r.origin, now.foot_l.origin]
+			b.free()
+		var names := stands.keys()
+		for i in names.size():
+			for j in range(i + 1, names.size()):
+				var far := 0.0
+				for k in 6:
+					far += (stands[names[i]][k] as Vector3).distance_to(stands[names[j]][k])
+				check(far > 0.45, "%s and %s stand differently (%.2f)" % [names[i], names[j], far])
+	Town.light = false
+
+
+func test_town_pose_puts_the_carried_thing_where_the_pose_wants_it() -> void:
+	for h in Rules.HEROES:
+		var b := Town.pose(h.cls)
+		var own := not Town.pose_prop(h.cls).is_empty()
+		check((b.find_child("PoseProp", true, false) != null) == own, "%s's own prop" % h.cls)
+		var shown := 0
+		for at in ["At_hand_r", "At_spine_03"]:
+			for c in b.find_child(at, true, false).get_children():
+				shown += 1 if c.visible else 0
+		check(shown == (0 if own else 1), "%s doesn't carry it twice (%d)" % [h.cls, shown])
+		b.free()
+
+
+## The lobby's hero buttons show who you are picking.
+func test_town_every_hero_has_a_picture_for_the_pick_screen() -> void:
+	var seen := {}
+	for h in Rules.HEROES:
+		var f: String = Town.portrait(h.cls)
+		check(ResourceLoader.exists(f), "no picture of the " + str(h.cls))
+		if ResourceLoader.exists(f):
+			var t: Texture2D = load(f)
+			check(t.get_size() == Vector2(264, 300), "%s's picture is %s" % [h.cls, t.get_size()])
+			check(not seen.has(t.get_image().get_data().hex_encode().md5_text()), "%s has their own picture" % h.cls)
+			seen[t.get_image().get_data().hex_encode().md5_text()] = true
+
+
 ## Codex on b635acf: the things in your hands stayed on the room's render layer, so they missed their own soft light
 ## and the lamp beside them whited them out. Looks at the real meshes, every hero, every item, both sets.
 func test_town_what_you_hold_draws_on_the_hands_layer() -> void:
@@ -1887,6 +1978,62 @@ func test_town_no_kaykit_left_in_the_room() -> void:
 	for h in Rules.HEROES:
 		check(RoomView.BODY.has(h.cls) and RoomView.WEAPON.has(h.cls), "%s has a body and a weapon" % h.cls)
 
+
+
+## Codex on 12d1e0d: a taken hero's name was 3.4:1, high contrast didn't show which hero was yours, and big text ran out of
+## the button. Every text size, both contrasts, three phone widths, with the longest name the table allows.
+func test_hero_tiles_say_who_has_whom() -> void:
+	var HeroTile = preload("res://scripts/hero_tile.gd")
+	var st: Node = root.get_node("Settings")
+	var was: Dictionary = st.values.duplicate()
+	var long := "Bartholomew-Jo"
+	check(long.length() == 14, "14 letters is what the table keeps")
+	for hc in [false, true]:
+		for ts in st.TEXT_SCALES.size():
+			for w in [104.0, 146.0, 200.0]:
+				st.values["high_contrast"] = hc
+				st.values["text_size"] = ts
+				var row := HFlowContainer.new()
+				row.theme = UI.theme()
+				row.size = Vector2(w * 5.0 + 60.0, 900.0)
+				root.add_child(row)
+				for h in Rules.HEROES:
+					var b: Button = HeroTile.make(h, {"mage": long, "rogue": "WWWWWWWWWWWWWW", "knight": "YOU", "barbarian": "FREE"}.get(h.cls, "") if hc or ts != 1 else {"mage": long, "rogue": "WWWWWWWWWWWWWW"}.get(h.cls, ""), h.cls == "bard", func(): pass)
+					b.custom_minimum_size.x = w
+					HeroTile.fit(b, w)
+					row.add_child(b)
+				await process_frame
+				await process_frame
+				for b: Button in row.get_children():
+					for f in HeroTile.faults(b):
+						check(false, "%s (text size %d, high contrast %s, %d wide)" % [f, ts, hc, w])
+					if str(b.get_meta("holder")) == long and w >= 146.0:
+						check((b.get_node("Col/Holder") as Label).get_line_count() == 1, "a 14-letter name isn't split on a phone's tile (text size %d, %d wide)" % [ts, w])
+				check(row.get_child_count() == 5 and row.get_children().filter(func(b): return b.get_node("Col/Who").text == "YOU").size() == 1, "five heroes, one of them yours")
+				if row.get_node("Hero_knight").disabled:              # two players who named themselves YOU and FREE
+					check(row.get_node("Hero_knight/Col/Who").text == "TAKEN" and row.get_node("Hero_knight/Col/Holder").text == "YOU"
+						and row.get_node("Hero_barbarian/Col/Who").text == "TAKEN" and row.get_node("Hero_barbarian/Col/Holder").text == "FREE", "a player's name never passes for the tile's own word")
+				row.free()
+	# Codex on 3ebf0a9: the check itself must say no. A guest called FREE (or YOU) whose tile was drawn as a free tile (or as yours).
+	var h: Dictionary = Rules.HEROES[0]
+	var none := func(): pass
+	var cases := [["a guest called FREE, drawn right", HeroTile.make(h, "FREE", false, none), true, false, "FREE", true],
+		["a guest called FREE, drawn as a free tile", HeroTile.make(h, "", false, none), true, false, "FREE", false],
+		["a guest called YOU, drawn as your own", HeroTile.make(h, "", true, none), true, false, "YOU", false],
+		["yours, drawn right", HeroTile.make(h, "", true, none), true, true, "Duff", true],
+		["yours, drawn as somebody called YOU", HeroTile.make(h, "YOU", false, none), true, true, "Duff", false],
+		["free, drawn right", HeroTile.make(h, "", false, none), false, false, "", true],
+		["free, drawn as held by somebody called FREE", HeroTile.make(h, "FREE", false, none), false, false, "", false],
+		["the wrong name", HeroTile.make(h, "Cy", false, none), true, false, "Cyd", false]]
+	for c in cases:
+		var said: PackedStringArray = HeroTile.disagrees(c[1], c[2], c[3], c[4])
+		check(said.is_empty() == c[5], "%s: %s" % [c[0], ", ".join(said) if not said.is_empty() else "nothing said"])
+		c[1].free()
+	var open_tile: Button = HeroTile.make(h, "FREE", false, none)
+	open_tile.disabled = false
+	check(not HeroTile.disagrees(open_tile, true, false, "FREE").is_empty(), "a taken tile that can still be pressed")
+	open_tile.free()
+	st.values = was
 
 
 ## Codex on bba71ad: a hero could carry one weapon on the body and another in first person. hand_axe and prop_axe are the same axe.

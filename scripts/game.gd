@@ -14,6 +14,8 @@ const UI = preload("res://scripts/ui.gd")
 const SettingsSheet = preload("res://scripts/settings_sheet.gd")
 const BugReport = preload("res://scripts/bug_report.gd")
 const ControlsLegend = preload("res://scripts/controls_legend.gd")
+const Town = preload("res://scripts/rnd_town.gd")
+const HeroTile = preload("res://scripts/hero_tile.gd")
 const Rules = preload("res://scripts/rnd_rules.gd")
 const RoomView = preload("res://scripts/rnd_room_view.gd")
 const QR = preload("res://scripts/rnd_qr.gd")
@@ -642,9 +644,15 @@ func _hero_classes() -> String:
 func _hero_pick(box: VBoxContainer) -> void:
 	var mine := str(view.actors[me()].cls)
 	box.add_child(UI.label("YOUR HERO", 19, UI.ACCENT))
-	var grid := GridContainer.new()
+	var grid := HFlowContainer.new()                                 # three to a row, the last two in the middle
 	grid.name = "HeroPick"
-	grid.columns = 3
+	grid.alignment = FlowContainer.ALIGNMENT_CENTER
+	grid.resized.connect(func():
+		var w := floorf((grid.size.x - 16.0) / 3.0)
+		for c: Control in grid.get_children():
+			if absf(c.custom_minimum_size.x - w) > 0.5:
+				c.custom_minimum_size.x = w
+				HeroTile.fit(c, w))
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	for h in Rules.HEROES:
@@ -654,14 +662,7 @@ func _hero_pick(box: VBoxContainer) -> void:
 			var a: Dictionary = view.actors[id]
 			if id != me() and str(a.get("kind", "")) == "pc" and str(a.cls) == cls:
 				holder = str(a.name)
-		var b := UI.button(str(h.name).to_upper() if holder == "" else "%s\n%s" % [str(h.name).to_upper(), holder],
-			func(): _net.client.act({"t": "pick", "cls": cls}))
-		b.name = "Hero_" + cls
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", UI.font_size(15))
-		b.disabled = holder != ""
-		if cls == mine:
-			UI.lit(b)
+		var b := HeroTile.make(h, holder, cls == mine, func(): _net.client.act({"t": "pick", "cls": cls}))
 		grid.add_child(b)
 	box.add_child(grid)
 	var line := UI.label("%s: %s" % [str(Rules.hero_info(mine).get("name", "")).to_upper(), str(Rules.hero_info(mine).get("line", ""))], 17, UI.DIM)

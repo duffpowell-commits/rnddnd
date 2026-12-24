@@ -2,6 +2,7 @@
 python3 party.py knight|mage|rogue|barbarian <res>, then skin.py <name>"""
 from bard import *
 import bard
+from people import knight_head, rogue_head, mage_head, barbarian_head
 WET_='4d5a34'
 TR=dict(knight=dict(),mage=dict(),rogue=dict(sh=.148,hipw=.080),barbarian=dict(sh=.205,hipw=.098,arm=(.250,.238),neck=.060,tor=.452))
 def trig_(n):
@@ -42,13 +43,12 @@ def boots(F,P,c1,c2,sole='2a201e',fold=None,size=1.0,cuff=.62,strap=(.36,),sc='2
 def legs(P,J,col,r=(.062,.080,.070,.061,.048),up=.5,wr=((.62,4,.009,.055),(.90,3,.008,.05))):
     for k,sd_ in(('R',1),('L',2)): h,kn,an=J['hip'+k],J['kn'+k],J['an'+k]; P.append(armP('leg'+k,[h+A([0,0,.03]),h+(kn-h)*.5,kn+(h-kn)*.10,kn+(an-kn)*.22,kn+(an-kn)*up],list(r),col(sd_),wr=wr,seg=15,nt=22,seed=sd_,up=(0,-1,0)))
 def knight():
-    J=trig_('knight'); F=Fig(J); n,pl=F.n,F.pl; P=[]; S1,S2='d09a78','9c5c48'; sk=Sk(S1,S2); hc=J['head']+A([0,-.036,.125])
-    f=face2(hc,S1,S2,'bc5242',lines=.45,scar=[(-.62,.22),(-.50,-.02),(-.56,-.34)],jaw=.500,jawz=-.60,cheek=.640,chin=(0,-.68,-.950),chinr=(.150,.135,.120),nl=.185,nw=.058,nup=.012,ew=.365,hu=(.124,.128),iris='7a8a4a',iris2='3a3a1a',lip='a8544c',lu=.044,ll=.060,mx=(-.185,.195),mz=(-.655,-.668,-.658,-.652,-.640),lashw=.028,wing=.06,brow='5a2c1c',browp=[(.10,.130),(.28,.200),(.48,.205),(.66,.135)],scalp='4a2216')
-    P+=[f.part(5000),f.balls(),f.brows((.022,.036,.028,.006),h=.040)]+hair(f,False,.35,33,base='7a3a20',root='34140c',tip='c07a48',px=-.16)
-    bod=F.torso((.136,.104),(.114,.096),(.120,.102),sl=.050,zc=.70); neck(F,.050,sk.p); P+=F.P; F.P=[]
+    J=trig_('knight'); F=Fig(J); n,pl=F.n,F.pl; P=[]; S1,S2='c88f6e','8a5242'; sk=Sk(S1,S2); hc=J['head']+A([0,-.036,.125])
+    f,Q=knight_head(hc); P+=Q
+    bod=F.torso((.136,.104),(.114,.096),(.120,.102),sl=.050,zc=.70); neck(F,.050,sk.p); o_=F.P[-1].f; F.P[-1].f=lambda p: np.maximum(o_(p),n[2]-.004-p[:,2]); P+=F.P; F.P=[]      # her neck stops at the collar; the quilted coat covers the rest
     qu=lambda c,col: (lambda k: mix(mix(col,col*.50,sst(.42,.5,np.abs((np.arctan2(k[:,0],-k[:,1])*2.2)%1-.5))),H('8a6a40'),(np.abs(k[:,2]+.0)<.0)*1.))(c.P-pl)
     P.append(skirtP('tails',pl+A([0,0,.070]),-np.pi*.985,np.pi*.985,[(0,.132),(.12,.150),(.5,.182),(1,.212)],.36,cloth(*WINE,seed=3,extra=lambda c,col: wetcol(.42,.7)(c,mix(mix(col,col*.5,sst(.40,.5,np.abs((c.S[:,0]*16)%1-.5))),H('8a6a40'),(np.abs(c.S[:,1]-.955)<.014)*.8))),n=9,amp=.014,seed=4,ns=48,nt=8,sharp=.7,hem=lambda a: .05*np.abs(np.sin(a*5))))
-    F.add('vest',lambda p: np.maximum(bod(p)-.012,np.maximum((p-n)[:,2]-.004,-(p-pl)[:,2]+.02)),pl-A([.22,.20,.0]),n+A([.22,.18,.03]),.0050,cloth(*WINE,seed=12,extra=lambda c,col: mix(col,col*.5,sst(.40,.5,np.abs(((c.P[:,0]+c.P[:,2])*24)%1-.5)))),900); P+=F.P; F.P=[]
+    F.add('vest',lambda p: np.maximum(bod(p)-.012,np.maximum((p-n)[:,2]-.034,-(p-pl)[:,2]+.02)),pl-A([.22,.20,.0]),n+A([.22,.18,.06]),.0050,cloth(*WINE,seed=12,extra=lambda c,col: mix(col,col*.5,sst(.40,.5,np.abs(((c.P[:,0]+c.P[:,2])*24)%1-.5)))),900); P+=F.P; F.P=[]
     # breastplate with a keel, a dent, and the old lantern crest
     dent=n+A([.066,-.12,-.185])
     def bp(p): k=p-pl; keel=.018*np.exp(-(k[:,0]/.045)**2)*sst(.04,.22,k[:,2])*(k[:,1]<0); d=bod(p)-.030-keel+.016*np.exp(-(ln((p-dent)*A([1,.5,1]))/.034)**2); return np.maximum(np.maximum(d,-(d+.010)),np.maximum(np.maximum(k[:,2]-.375+.22*np.clip(.085-np.abs(k[:,0]),0,1)*(k[:,1]<0),.090-k[:,2]),np.abs(k[:,0])-.150+.35*np.clip(k[:,2]-.26,0,1)))
@@ -69,10 +69,9 @@ def knight():
     hands(F,sk,'3a261e',P,.052); return P
 def mage():
     J=trig_('mage'); F=Fig(J); n,pl=F.n,F.pl; P=[]; S1,S2='8a5a40','4e2c24'; sk=Sk(S1,S2); hc=J['head']+A([0,-.036,.125])
-    f=face2(hc,S1,S2,'8a3c30',lines=.75,fold=.6,jaw=.480,cheek=.665,chin=(0,-.68,-.970),chinr=(.145,.13,.12),nl=.205,nw=.078,nup=.0,ew=.355,hu=(.102,.106),iris='b0803a',iris2='4a2a12',lip='7a3a34',lu=.048,ll=.066,mx=(-.20,.215),mz=(-.650,-.665,-.655,-.642,-.618),lashw=.026,wing=.05,brow='8a8078',browp=[(.10,.150),(.28,.215),(.48,.215),(.66,.130)],scalp='4a4240')
-    P+=[f.part(5000),f.balls(),f.brows((.022,.036,.028,.006),h=.040)]+hair(f,True,0.,12,base='8e867e',root='4a423e',tip='d8d2c8')
+    f,Q,cap=mage_head(hc); P+=Q
     # a wide hat woven from reeds, dented, tipped back so the face stays in the light
-    T=ry(-.07)@rx(-.20); o=f.w((0,.12,.80)); S=f.S
+    T=ry(-.07)@rx(-.20); o=cap.w((0,.12,.80)); S=cap.S
     def rf(s,t): a=2*np.pi*s; r=np.interp(t,[0,.12,.26,.36,1],[.04,.55,.86,1.02,2.75])*S; z=np.interp(t,[0,.12,.26,.36,1],[.92,.86,.52,.16,-.34])*S; w=sst(.36,1.,t); z=z+w*S*(.16*np.sin(a*2+.6)+.07*np.sin(a*5)-.10*(np.cos(a)>9)); return o+np.stack([r*np.sin(a),-r*np.cos(a),z],1)@T.T
     def rc(c,col): a,t=c.S[:,0],c.S[:,1]; w1=.5+.5*np.sin(a*2*np.pi*64); w2=.5+.5*np.sin(t*150+np.pi*(np.floor(a*64)%2)); b=mix(H('8a7a46'),H('b09a5c'),w2)*(.62+.48*w1)[:,None]; b=mix(b,H('4e5a34'),sst(.52,.70,fbm(c.P,9,3,5))*.55); b=mix(b,H('57304a'),((t>.27)&(t<.35))*.95); return mix(b,b*.55,(c.S[:,2]<0)*.6)
     h_=SP('hat',rf,40,16,cloth('9a8a52','5a5030',seed=2,weave=0,extra=rc),thick=.009); q,N=h_.PN(A([.3]),A([.8]),1.); h_.flip=1 if N[0,2]>0 else -1; P.append(h_)
@@ -98,12 +97,11 @@ def strands_(b,r,t,i):
     from hair import strands
     return strands(b,r,t,i)
 def rogue():
-    J=trig_('rogue'); F=Fig(J); n,pl=F.n,F.pl; P=[]; S1,S2='c8966c','8c5642'; sk=Sk(S1,S2); hc=J['head']+A([0,-.036,.125])
-    f=face2(hc,S1,S2,'b04c3c',grime=.25,jaw=.470,cheek=.635,chin=(0,-.67,-.950),chinr=(.135,.125,.115),nl=.165,nw=.056,nup=.035,ew=.375,hu=(.128,.140),tilt=(.040,.045),iris='6a5a8a',iris2='2a1e3e',lip='9c4a48',lu=.044,ll=.060,mx=(-.18,.22),mz=(-.662,-.672,-.660,-.640,-.600),lashw=.028,wing=.075,brow='241a1c',browlift=(-.03,.03),browp=[(.10,.140),(.28,.215),(.48,.225),(.66,.145)],scalp='1c1518')
-    P+=[f.part(5000),f.balls(),f.brows((.022,.038,.028,.006),h=.040)]+hair(f,False,.9,57,base='342830',root='120c12',tip='6a5a68',px=.22)
+    J=trig_('rogue'); F=Fig(J); n,pl=F.n,F.pl; P=[]; S1,S2='b98458','74452f'; sk=Sk(S1,S2); hc=J['head']+A([0,-.036,.125])
+    f,Q=rogue_head(hc); P+=Q
     # tonight's best mask, pushed up on the brow
-    P+=ren([p for p in halfmask(f.w((-.10,-.62,.98)),rx(-.95)@ry(-.12),.112,'mk','ece4da')],'Head')
-    bod=F.torso((.120,.092),(.100,.086),(.108,.092),sl=.042,zc=.70); neck(F,.044,sk.p); F.add('tunic',lambda p: np.maximum(bod(p)-.009,np.maximum((p-n)[:,2]+.010+.45*np.clip(.050-np.abs(p[:,0]),0,1)*(p[:,1]<0),-(p-pl)[:,2]-.04)),pl-A([.2,.18,.08]),n+A([.2,.16,.03]),.0046,cloth('b8ac94','746a58',seed=2),900); F.add('chest',lambda p: np.maximum(bod(p)-.002,-(p-n)[:,2]-.10),n-A([.12,.14,.11]),n+A([.12,.05,.03]),.0050,sk.p,220)
+    P+=ren([p for p in halfmask(f.w((-.08,-.50,.93)),rx(-.92)@ry(-.12),.104,'mk','ece4da')],'Head')
+    bod=F.torso((.120,.092),(.100,.086),(.108,.092),sl=.042,zc=.70); neck(F,.050,sk.p); F.add('tunic',lambda p: np.maximum(bod(p)-.009,np.maximum((p-n)[:,2]+.010+.45*np.clip(.050-np.abs(p[:,0]),0,1)*(p[:,1]<0),-(p-pl)[:,2]-.04)),pl-A([.2,.18,.08]),n+A([.2,.16,.03]),.0046,cloth('b8ac94','746a58',seed=2),900); F.add('chest',lambda p: np.maximum(bod(p)-.002,-(p-n)[:,2]-.10),n-A([.12,.14,.11]),n+A([.12,.05,.03]),.0050,sk.p,220)
     fr=lambda z: .040+.075*sst(.12,.40,z); JK=cloth('4e2a46','28162a',seed=3,extra=lambda c,col: (lambda k: mix(mix(col,H('a07c44'),sst(.0050,.003,np.where(k[:,1]<0,np.abs(np.abs(bod.x(k))-fr(k[:,2])-.010),1))*.8),H('a07c44'),(np.abs(k[:,2]-.055)<.004)*.7))(c.P-pl))
     F.add('bodice',lambda p: (lambda k: np.maximum(np.maximum(np.abs(bod(p)-.022)-.0065,np.maximum(.045-k[:,2],(p-n)[:,2]+.002)),np.where(k[:,1]<0,(fr(k[:,2])-np.abs(bod.x(k)))*.8,-1)))(p-pl),pl-A([.24,.22,-.03]),n+A([.24,.20,.03]),.0044,JK,1700); P+=F.P; F.P=[]
     col_=SP('b:spine_03#clr',lambda s,t: (lambda a,r: n+np.stack([np.sin(a)*r,-np.cos(a)*r*.92,.006+.075*t-.030*t*np.cos(a)],1))((.55+(2*np.pi-1.10)*s),.066+.030*t),22,4,cloth('4e2a46','28162a',seed=5,extra=lambda c,cl: mix(cl,H('7c2230'),(c.S[:,2]<0)*1.)),thick=.007); q,N=col_.PN(A([.5]),A([.5]),1.); col_.flip=1 if ((q-n)*A([1,1,0])*N).sum()>0 else -1; P.append(col_)
@@ -120,17 +118,16 @@ def ren(P,to):
     return P
 def barbarian():
     J=trig_('barbarian'); F=Fig(J); n,pl=F.n,F.pl; P=[]; S1,S2='c28a66','8a5040'; sk=Sk(S1,S2); hc=J['head']+A([0,-.036,.128]); HC=('6a4226','2a140c','b4824e')
-    f=face2(hc,S1,S2,'b04838',S=.118,lines=.55,fold=.4,grime=.45,jaw=.600,jawz=-.60,cheek=.710,chin=(0,-.70,-.970),chinr=(.20,.16,.14),nl=.195,nw=.086,nup=.0,ew=.330,hu=(.100,.104),iris='5a7a9a',iris2='1e3040',lip='94504a',mx=(-.20,.20),mz=(-.665,-.668,-.664,-.664,-.655),brow='4a2814',browp=[(.09,.115),(.26,.175),(.48,.190),(.68,.120)],browa=(-.05,-.05),scalp='3a2014')
-    P+=[f.part(4800),f.balls(),f.brows((.036,.060,.048,.010),h=.052)]+hair(f,False,.5,41,base=HC[0],root=HC[1],tip=HC[2],px=.02)
+    f,Q,w=barbarian_head(hc); P+=Q
     # beard: a full one, two braids
     rg=np.random.default_rng(4); from hair import strands
     for k in range(17):
-        a=(k-8)/8*1.45; x=np.sin(a)*.60; y=-.46-.46*np.cos(a); z=-.66-.12*np.cos(a); L=.52*(1-.30*abs(a)/1.45)*rg.uniform(.9,1.1); P.append(lock('hbd%d'%k,[f.w(p) for p in((x,y+.06,z+.14),(x*1.06,y-.10,z-.04),(x*.98,y-.14,z-.04-L*.55),(x*.72,y-.08,z-.04-L))],.150*f.S,strands(*HC,k+3),.55,up=(np.sin(a),-np.cos(a),0),seg=6,sub=4,prof=((0,.4),(.2,1),(.6,.85),(1,.06))))
+        a=(k-8)/8*1.45; x=np.sin(a)*.60; y=-.46-.46*np.cos(a); z=-.66-.12*np.cos(a); L=.52*(1-.30*abs(a)/1.45)*rg.uniform(.9,1.1); P.append(lock('hbd%d'%k,[w.w(p) for p in((x,y+.06,z+.14),(x*1.06,y-.10,z-.04),(x*.98,y-.14,z-.04-L*.55),(x*.72,y-.08,z-.04-L))],.150*f.S,strands(*HC,k+3),.55,up=(np.sin(a),-np.cos(a),0),seg=6,sub=4,prof=((0,.4),(.2,1),(.6,.85),(1,.06))))
     for m in(-1,1):
-        for k in range(3): x0=.02+.05*k; P.append(lock('hbdm%d%d'%(m,k),[f.w(p) for p in((m*x0,-1.03+.04*k,-.53),(m*(x0+.14),-1.0+.05*k,-.60),(m*(x0+.26),-.88+.05*k,-.72),(m*(x0+.32),-.80+.04*k,-.90))],.085*f.S,strands(*HC,k),.5,up=(0,-1,.2),seg=6,sub=3))
-        P.append(tubeP('hbdb%d'%m,[f.w((m*.20,-.96,-1.10)),f.w((m*.21,-1.00,-1.34)),f.w((m*.19,-.98,-1.56))],[.022,.019,.010],strands(*HC,9),7,4)); P.append(ringP('hbdr%d'%m,f.w((m*.205,-.99,-1.40)),(0,0,1),.018,.020,.005,BRASS(2),seg=9))
+        for k in range(3): x0=.02+.05*k; P.append(lock('hbdm%d%d'%(m,k),[w.w(p) for p in((m*x0,-1.03+.04*k,-.53),(m*(x0+.14),-1.0+.05*k,-.60),(m*(x0+.26),-.88+.05*k,-.72),(m*(x0+.32),-.80+.04*k,-.90))],.085*f.S,strands(*HC,k),.5,up=(0,-1,.2),seg=6,sub=3))
+        P.append(tubeP('hbdb%d'%m,[w.w((m*.20,-.96,-1.10)),w.w((m*.21,-1.00,-1.34)),w.w((m*.19,-.98,-1.56))],[.022,.019,.010],strands(*HC,9),7,4)); P.append(ringP('hbdr%d'%m,w.w((m*.205,-.99,-1.40)),(0,0,1),.018,.020,.005,BRASS(2),seg=9))
     bod=F.torso((.182,.132),(.150,.120),(.146,.118),sl=.064,zc=.70); neck(F,.064,sk.p)
-    F.add('chest',lambda p: np.maximum(bod(p)-.002,np.maximum((p-n)[:,2]-.02,-(p-pl)[:,2]+.16)),pl-A([.28,.22,-.12]),n+A([.28,.20,.04]),.0056,paint(S1,S2,.62,extra=lambda c,col: (lambda k: mix(col,H('5a3422'),sst(.62,.80,fbm(k*A([90,90,26]),1.,2,3))*sst(.12,.02,np.abs(k[:,0]))*sst(.20,.30,k[:,2])*(k[:,1]<0)*.5))(c.P-pl),ao=.95),1300)
+    F.add('chest',lambda p: np.maximum(bod(p)-.002,np.maximum((p-n)[:,2]-.02,-(p-pl)[:,2]+.01)),pl-A([.28,.22,.02]),n+A([.28,.20,.04]),.0056,paint(S1,S2,.62,extra=lambda c,col: (lambda k: mix(col,H('5a3422'),sst(.62,.80,fbm(k*A([90,90,26]),1.,2,3))*sst(.12,.02,np.abs(k[:,0]))*sst(.20,.30,k[:,2])*(k[:,1]<0)*.5))(c.P-pl),ao=.95),1300)
     F.add('vest',lambda p: (lambda k: np.maximum(np.maximum(np.abs(bod(p)-.014)-.008,np.maximum(-k[:,2]-.02,(p-n)[:,2]+.02)),np.where(k[:,1]<0,(.075+.10*sst(.10,.36,k[:,2])-np.abs(k[:,0]))*.8,-1)))(p-pl),pl-A([.28,.24,.04]),n+A([.28,.22,.02]),.0056,leath('5a4030',seed=6),1200); P+=F.P; F.P=[]
     P.append(armP('belt',[pl+A([np.sin(a)*.172,-np.cos(a)*.140,.045+.006*np.sin(a*3)]) for a in np.linspace(0,2*np.pi,15)],[.034]*15,cloth(*WINE,seed=5),wr=((.5,12,.007,.07),),seg=9,nt=32,seed=2)); P.append(tubeP('ropeb',[pl+A([np.sin(a)*.196,-np.cos(a)*.166,.046]) for a in np.linspace(0,2*np.pi,15)],[.0125]*15,paint('a88c62','6a5438',.95,extra=lambda c,col: col*(.62+.55*(.5+.5*np.sin(c.S[:,1]*330+c.S[:,0]*6.28)))[:,None]),7,2))
     P.append(skirtP('skrt',pl+A([0,0,.030]),-np.pi*.985,np.pi*.985,[(0,.156),(.2,.186),(1,.250)],.42,cloth('5c4c3a','2e2822',seed=3,extra=lambda c,col: wetcol(.44,.8)(c,mix(mix(col,H('7a6a44'),(np.abs((c.S[:,0]*13)%1-.5)<.05)*.45),H('4a2430'),(np.abs((c.S[:,1]*4)%1-.5)<.07)*.55))),n=10,amp=.022,seed=8,ns=50,nt=9,sharp=.9,hem=lambda a: .05*np.sin(a*9)+.04*np.sin(a*17)))
