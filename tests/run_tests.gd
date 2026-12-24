@@ -2603,6 +2603,29 @@ func test_town_every_fist_touches_what_it_holds() -> void:
 
 
 ## Heroes grow: what you've earned is what everyone sees, on the body, on your own hands, in the lobby and on the night's card.
+## Dec 24 2026: fifteen painted bodies made the app 160 MB bigger, so a build carries its paint squeezed (scripts/small_paint.gd).
+## Not a pixel may change, nor what glows, and a broken file is no picture.
+func test_town_paint_is_small_and_unchanged() -> void:
+	const Small = preload("res://scripts/small_paint.gd")
+	for one: String in ["body_mage3_col", "body_mage3_nrm", "fist_knight1_col", "wall0_col"]:
+		var path := "res://assets/models/town/rnddnd_town_%s_v1.webp" % one
+		var was := (load(path) as Texture2D).get_image()
+		var b := Small.pack(was)
+		var now := Small.unpack(b)
+		check(now.get_data() == was.get_data() and now.get_size() == was.get_size() and now.get_format() == was.get_format() and now.has_mipmaps() and was.has_mipmaps(), "%s comes back the same" % one)
+		check(b.size() < was.get_data_size() * 0.85, "%s is smaller: %d of %d" % [one, b.size(), was.get_data_size()])
+		check(ImageTexture.create_from_image(now).has_alpha() == (load(path) as Texture2D).has_alpha(), "%s glows as much as it did (Town.paint)" % one)
+		check(Small.open(path) == load(path), "nothing squeezed here: the ordinary file")
+	check(Small.unpack(PackedByteArray([1, 2, 3])) == null, "a cut-off file is no picture")
+	var f := FileAccess.open("user://t.webp" + Small.EXT, FileAccess.WRITE)
+	var src := (load("res://assets/models/town/rnddnd_town_fist_mage_col_v1.webp") as Texture2D).get_image()
+	f.store_buffer(Small.pack(src))
+	f.close()
+	check(Small.open("user://t.webp").get_image().get_data() == src.get_data(), "and a squeezed one opens by its ordinary name")
+	DirAccess.remove_absolute("user://t.webp" + Small.EXT)
+	check(str(ProjectSettings.get_setting("editor_plugins/enabled", [])).contains("small_paint"), "the squeezer is on for exports")
+
+
 ## Dec 24 2026: thinned for browsers, a boot came apart and its sole stood alone on the floor. From the sole to the shin there must be a
 ## leg at every height, both feet: how wide it is there, in metres, smallest first.
 func _town_thinnest_leg(b: Node3D, side: String) -> float:

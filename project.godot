@@ -59,6 +59,10 @@ pointing/emulate_touch_from_mouse=false
 
 quit_on_go_back=false
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/small_paint/plugin.cfg")
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"

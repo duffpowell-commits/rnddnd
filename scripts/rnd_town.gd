@@ -8,6 +8,7 @@ extends RefCounted
 const SCALE := 1.2
 const WALL := 4.0                       # a wall's height in game units
 
+const Small = preload("res://scripts/small_paint.gd")
 static var _mats := {}
 static var _hemi := 0.22
 
@@ -34,8 +35,8 @@ static func paint(piece_name: String, shader := "town") -> ShaderMaterial:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/%s.gdshader" % shader)
 		for k in ["col", "orm", "nrm"]:
-			m.set_shader_parameter("t_" + k, load(file(piece_name + "_" + k, "webp")))
-		if not (load(file(piece_name + "_col", "webp")) as Texture2D).has_alpha():
+			m.set_shader_parameter("t_" + k, Small.open(file(piece_name + "_" + k, "webp")))
+		if not (m.get_shader_parameter("t_col") as Texture2D).has_alpha():      # Dec 24 2026: the engine says no for every phone-packed file, so nothing glows by its paint. That is the look Duff approved; a true yes turns the mage's green gem white
 			m.set_shader_parameter("emit", 0.0)               # nothing on this piece glows, so its paint ships without that channel
 		m.set_shader_parameter("hemi", _hemi * (BODY_FILL if shader == "town_body" else 1.0))
 		_mats[key] = m

@@ -28,6 +28,10 @@ MUTS = [
  ("the song re-inspires someone already inspired", "scripts/rnd_rules.gd", '		if id != me and str(o.kind) == "pc" and bool(o.alive) and int(o.get("inspired", 0)) == 0', '		if id != me and str(o.kind) == "pc" and bool(o.alive)'),
  ("a typed name is renamed on pick", "scripts/rnd_rules.gd", '	if bool(a.get("auto_name", false)):', '	if true:'),
  ("a picked hero keeps the old body", "scripts/rnd_room_view.gd", "(str(_actors[id].cls) != str(a.cls) or int(_actors[id].look) != Growth.look_of(a)):", "false:"),
+ # Squeezed paint in a finished build (Dec 24 2026)
+ ("a squeezed file is never opened", "scripts/small_paint.gd", 'if not FileAccess.file_exists(path + EXT):', 'if true:'),
+ ("the paint is stored raw after all", "scripts/small_paint.gd", 'raw.compress(FileAccess.COMPRESSION_ZSTD)', 'raw'),
+ ("a cut-off paint file is opened anyway", "scripts/small_paint.gd", 'if b.size() < 17:', 'if false:'),
  # The outfit follows the look you earned (Dec 24 2026)
  ("every hero wears the middle outfit forever", "scripts/rnd_town.gd", '["1", "", "3"][clampi(look, 1, 3) - 1]', '["", "", ""][clampi(look, 1, 3) - 1]'),
  ("a look out of range has no body", "scripts/rnd_town.gd", '[clampi(look, 1, 3) - 1]', '[look - 1]'),

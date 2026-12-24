@@ -6,6 +6,8 @@ over his arms) and said "Yes, put them in". Builder's calls inside that:
 - The outfit follows the look, which follows ranks, not a count of nights. "Night 3" and "night 8" are what the simulation shows.
 - Your first-person sleeves change too: you mostly see your own hands, so that is where you'd notice.
 - In the lobby a free hero is shown the way this phone has grown them, a taken one the way their player has.
+- Paint is squeezed at export instead of being drawn smaller: the first build with the outfits was 385 MB against 225, over the locked 40 MB.
+- The paint has a glow channel that has never shown: the engine reports none for packed files. Left off, because the look was approved like that.
 - Cloaks hang from the back and don't follow the arms: a shawl tied to the arms flew up when he shouldered the axe.
 
 ## 2026-12-24: heroes grow between nights

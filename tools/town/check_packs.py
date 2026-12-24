@@ -2,7 +2,7 @@
 """What art a finished build really carries (Codex on bba71ad: the source check can't see the packages).
 Usage: python3 tools/town/check_packs.py build/android/rnddnd.apk [build/web/index.pck]      (or --self-test)
 A phone build must hold the full set and the light one, plus the browser copy it serves; a browser build only the light one.
-KayKit must be in neither. Reads the packages' own file lists (zip, and the Godot pack's directory), not loose text.
+KayKit must be in neither. Paint must be there and squeezed (addons/small_paint): raw, the outfits alone made the app 160 MB bigger. Reads the packages' own file lists (zip, and the Godot pack's directory), not loose text.
 Prints the list; last line TOWN PACKS PASS, or FAIL lines and exit 1."""
 import io, os, re, struct, sys, tempfile, zipfile
 BODIES = ["knight", "mage", "rogue", "barbarian", "bard", "guest", "footman"]
@@ -41,7 +41,11 @@ def judge(label, names, want, ban):
     for d in want:
         have = {m.group(1) for n in names for m in [re.search(r"assets/models/%s/rnddnd_town_(\w+)_v1\.(?:res|scn)(?:\.remap)?$" % d, n)] if m}
         bad += ["FAIL %s: %s has no %s" % (label, d, x) for x in NEED if x not in have]
+        paint = {m.groups() for n in names for m in [re.search(r"assets/models/%s/rnddnd_town_(\w+)_(col|orm|nrm)_v1\.webp\.paint$" % d, n)] if m}
+        bad += ["FAIL %s: %s has no %s paint for %s" % (label, d, k, x) for x in NEED for k in ("col", "orm", "nrm") if (x, k) not in paint]
         print("%s: %s holds %d pieces and bodies: %s" % (label, d, len(have), " ".join(sorted(have))))
+    raw = [n for n in names if re.search(r"rnddnd_town_\w+\.webp-\w+(\.\w+)?\.ctex$", n)]
+    bad += ["FAIL %s: %d paint files are raw, first %s" % (label, len(raw), raw[0])] if raw else []
     for d in ban:
         n = [x for x in names if "assets/models/%s/" % d in x]
         bad += ["FAIL %s: %d files of %s shipped, first %s" % (label, len(n), d, n[0])] if n else []
@@ -80,7 +84,10 @@ def self_test():
         return "assets/models/%s/rnddnd_town_%s_v1.%s" % (d, n, "scn" if n.startswith("body_") else "res")
 
     def art(d, skip=None):
-        return [file(d, n) for n in NEED if n != skip]
+        return [file(d, n) for n in NEED if n != skip] + paint(d)
+
+    def paint(d, skip=None):
+        return ["assets/models/%s/rnddnd_town_%s_%s_v1.webp.paint" % (d, n, k) for n in NEED for k in ("col", "orm", "nrm") if (n, k) != skip]
 
     def run(full=art("town"), lo=art("town_lo"), more=(), inside=art("town_lo"), inside_loose=b"", alone=art("town_lo"), alone_loose=b""):
         with tempfile.TemporaryDirectory() as t:
@@ -102,6 +109,7 @@ def self_test():
     def ships(where, d, files):
         return ["FAIL %s: %d files of %s shipped, first %s" % (where, len(files), d, files[0])]
     IN, OUT = "browser copy in the apk", "web"
+    raw = ".godot/imported/rnddnd_town_body_mage3_col_v1.webp-0a1b2c.etc2.ctex"
     kk = ["assets/models/kaykit/rnddnd_hero_mage_v1.glb"]
     cases = [("a whole build", run(), []),
              ("the browser copy missing", run(inside=None), ["FAIL apk: no browser copy inside"]),
@@ -112,6 +120,11 @@ def self_test():
              ("KayKit in the browser pack", run(alone=art("town_lo") + kk), ships(OUT, "kaykit", kk)),
              ("the full set in the browser copy inside", run(inside=art("town_lo") + art("town")), ships(IN, "town", art("town"))),
              ("the full set in the browser pack", run(alone=art("town_lo") + art("town")), ships(OUT, "town", art("town")))]
+    whole = [file("town", n) for n in NEED]
+    cases += [("raw paint in the app", run(more=[raw]), ["FAIL apk: 1 paint files are raw, first assets/" + raw]),
+              ("raw paint in the browser copy inside", run(inside=art("town_lo") + [raw]), ["FAIL %s: 1 paint files are raw, first %s" % (IN, raw)]),
+              ("raw paint in the browser pack", run(alone=art("town_lo") + [raw]), ["FAIL %s: 1 paint files are raw, first %s" % (OUT, raw)]),
+              ("one paint file gone", run(full=whole + paint("town", ("body_bard1", "nrm"))), ["FAIL apk: town has no nrm paint for body_bard1"])]
     for n in NEED:                                                   # every piece, in each of the four places
         cases += [("no full " + n, run(full=art("town", n)), lacks("apk", "town", n)), ("no light " + n, run(lo=art("town_lo", n)), lacks("apk", "town_lo", n)),
                   ("no %s in the browser copy inside" % n, run(inside=art("town_lo", n)), lacks(IN, "town_lo", n)),

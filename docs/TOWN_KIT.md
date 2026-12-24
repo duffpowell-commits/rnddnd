@@ -75,6 +75,12 @@ are one skin (`bare`), or his shoulders open when he lifts them. In the light se
 hats finer than the rest (`keep`): thinned like a cloak, fingers sink into a staff, a boot comes off its sole and a beret folds up.
 All fifteen on the pick screen: `docs/renders/town_outfits.jpg`.
 
+## Size of a build
+A phone build keeps the graphics chip's own format as it is, so paint is most of the app. `addons/small_paint` squeezes every town paint file at
+export (lossless) and `scripts/small_paint.gd` opens it again when it's first needed (about 10 ms for a whole body). In the editor and the tests the plain
+`.webp` loads. `check_packs.py` fails a build that carries raw paint or misses a file. The outfits first made the app 161 MB bigger; squeezed, the
+whole set is about 5 MB more than before them.
+
 ## Limits the tests hold
 A piece at most 8,000 triangles (light 2,600), a body at most 50,000 (light 16,000), every piece has its mesh and three paint files, and every
 body has every clip the room asks it to play (`test_town_*`).
