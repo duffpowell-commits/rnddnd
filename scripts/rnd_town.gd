@@ -82,6 +82,18 @@ static func glow(size: float, power: float, tone := Color(1.0, 0.66, 0.34)) -> M
 ## What each body holds in its right hand.
 const HOLDS := {"knight": "prop_sword", "mage": "prop_staff", "rogue": "prop_knife", "barbarian": "prop_axe",
 	"bard": "prop_rapier", "guest": "", "footman": "prop_candela"}
+## Where the middle of a held piece sits, from the right wrist, in the rest pose: under the knuckles, and as far below the palm as the
+## piece is thick, so the palm rests on it and doesn't sink in. The fingers are closed to match by tools/town/grip.gd.
+const GRIP_X := -0.068
+const PALM := 0.016
+const THICK := {"prop_axe": 0.016, "prop_rapier": 0.012, "prop_candela": 0.007}      # half a handle, where it isn't 14 mm; the footman's own palm is only bone
+const SLIDE := {"prop_sword": 0.028, "prop_knife": 0.030, "prop_rapier": 0.030}      # held this far down from the guard, or the first finger is in it
+
+
+static func grip_at(piece_name: String, s := 1.0) -> Vector3:
+	return Vector3(GRIP_X, -PALM - float(THICK.get(piece_name, 0.014)) * s, float(SLIDE.get(piece_name, 0.0)) * s)
+
+
 const SIZE := {"guest": 1.14, "footman": 1.24, "barbarian": 1.10, "rogue": 0.96}      # the dead stand over you
 const BODY_FILL := 1.7                    # people give themselves more light than stone does, so they read in the dark
 const BACK := {"bard": "prop_lute"}       # slung across the back
@@ -103,7 +115,7 @@ static func body(body_name: String) -> Node3D:
 		var rest := sk.get_bone_global_rest(sk.find_bone("hand_r"))
 		var p := piece(str(HOLDS[body_name]), 1.0 / SCALE)
 		# the kit's grips point up +Y; in the hand they point toward the thumb
-		p.transform = rest.affine_inverse() * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), rest.origin + Vector3(-0.078, -0.030, 0.0))
+		p.transform = rest.affine_inverse() * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), rest.origin + grip_at(str(HOLDS[body_name])))
 		b.find_child("At_hand_r", true, false).add_child(p)
 	if BACK.has(body_name):
 		var sp: Skeleton3D = b.find_child("Skeleton3D", true, false)
@@ -137,7 +149,7 @@ static func pose(body_name: String) -> Node3D:
 static func pose_prop(body_name: String) -> Array:
 	match body_name:
 		"knight":                             # point on the floor, both hands on the pommel
-			return ["prop_sword", Transform3D(Basis(Vector3.RIGHT, PI) * Basis(Vector3.UP, 0.25), Vector3(0.0, 0.858, 0.285))]
+			return ["prop_sword", Transform3D(Basis(Vector3.RIGHT, PI) * Basis(Vector3.UP, 0.25), Vector3(0.0, 0.868, 0.254))]
 		"mage":
 			return ["prop_staff", Transform3D(Basis(Vector3.BACK, 0.05).scaled(Vector3.ONE * 1.30), Vector3(-0.285, 0.545, 0.235))]
 		"barbarian":                          # across the shoulders, edge up

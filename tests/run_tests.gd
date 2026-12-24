@@ -2239,6 +2239,7 @@ func test_town_every_hero_stands_their_own_way() -> void:
 					# Through the whole breath, and on the piece itself: its axis goes on for ever, the wood doesn't.
 					var box := (load(Town.file(str(prop[0]), "res")) as Mesh).get_aabb()
 					var long: float = (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).get_animation("Pose").length
+					var held: Grip.Held = null if h.cls == "bard" else (Grip.pommel(prop[0]) if h.cls == "knight" and s == "l" else Grip.shaft(prop[0]))
 					for k in 9:
 						var hand: Transform3D = _town_posed(b, "Pose", long * k / 8.0)["hand_" + s]
 						var palm := hand * (sk.get_bone_global_rest(sk.find_bone("hand_" + s)).basis.inverse() * Vector3(-0.078 if s == "r" else 0.078, -0.030, 0))
@@ -2247,7 +2248,10 @@ func test_town_every_hero_stands_their_own_way() -> void:
 							var at: Vector3 = (prop[1] as Transform3D).affine_inverse() * q
 							at.y -= clampf(at.y, box.position.y, box.end.y)      # 0 along the piece, else how far past its end
 							off = minf(off, at.length())
-						check(off < 0.075, "%s's %s hand is on the %s at %.1f s (%.3f off)" % [h.cls, s, prop[0], long * k / 8.0, off])
+						if held != null:                               # a shaft or a knob: from its own middle, and the palm alone
+							var there: Vector3 = (prop[1] as Transform3D).affine_inverse() * palm
+							off = there.distance_to(held.middle(there * Grip.MM) / Grip.MM) * (prop[1] as Transform3D).basis.get_scale().x
+						check(off < (0.075 if h.cls == "bard" else 0.025), "%s's %s hand is on the %s at %.1f s (%.3f off)" % [h.cls, s, prop[0], long * k / 8.0, off])
 			stands[h.cls] = [now.hand_r.origin, now.hand_l.origin, now.Head.origin, now.pelvis.origin, now.foot_r.origin, now.foot_l.origin]
 			b.free()
 		var names := stands.keys()
@@ -2328,6 +2332,103 @@ func test_town_no_kaykit_left_in_the_room() -> void:
 	for h in Rules.HEROES:
 		check(RoomView.BODY.has(h.cls) and RoomView.WEAPON.has(h.cls), "%s has a body and a weapon" % h.cls)
 
+
+
+## Vig, Dec 22 2026: "awkward weapon grips", then on de8b10f: fingers 10 to 17 mm inside the axe and the sword, and a left hand that
+## hung beside the pommel. So the hand's own skin is measured, bent as the game bends it, against the piece's own surface.
+const Grip = preload("res://tools/town/grip.gd")
+const SINKS := 3.0                                     # mm a finger may press in
+const NEAR := 2.5                                      # mm it may stay off
+
+
+## What's wrong with a hand on a piece. A shaft wants the palm and all five round it; a knob wants the palm on top, the thumb and the
+## two middle fingers against it. at: the piece in the body's space; g: the bones.
+func _town_hold_fault(b: Node3D, skin: Array, held: Grip.Held, at: Transform3D, g: Array[Transform3D]) -> String:
+	var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+	var now := Grip.bent(skin, sk, g, at.affine_inverse())
+	var mm := at.basis.get_scale().x                                  # a piece drawn bigger: its millimetres are bigger too
+	var r := Grip.read(skin, now, held)
+	var knob := held.knob != Vector3.INF
+	for f: String in Grip.FINGERS + ["hand"]:
+		if r[f] * mm < -SINKS:
+			return "%s is %.1f mm inside it" % [f, -r[f] * mm]
+		if r[f] * mm > NEAR and not (knob and f in ["index", "pinky"]):
+			return "%s is %.1f mm off it" % [f, r[f] * mm]
+	var folded := Grip.thumb_in_palm(b, "r" if str(skin[0][3]).ends_with("_r") else "l", g)
+	if folded > 0:
+		return "the thumb is folded into the palm (%d points)" % folded
+	if r.round < (90 if knob else 150):
+		return "the hand is only %d degrees round it" % r.round
+	return ""
+
+
+func test_town_every_hand_closes_on_what_it_holds() -> void:
+	for light in [false, true]:
+		Town.light = light
+		var shafts := {}
+		for cls in RoomView.BODY:
+			var name: String = RoomView.BODY[cls]
+			var piece := str(Town.HOLDS.get(name, ""))
+			if piece == "":
+				continue
+			var b := Town.body(name)
+			var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+			var right := Grip.skin_of(b, "r")
+			var held := Grip.shaft(piece)
+			shafts[piece] = held
+			var on: Transform3D = (b.find_child("At_hand_r", true, false).get_child(0) as MeshInstance3D).transform
+			var ap: AnimationPlayer = b.find_child("AnimationPlayer", true, false)
+			for what in ["idle", "walk", "hit", "hurt"]:                # in play, every move
+				var clip := str(RoomView.CLIPS[cls][what])
+				for k in 2:
+					var g := Grip.bones(b, clip, ap.get_animation(clip).length * (0.1 + 0.4 * k))
+					var bad := _town_hold_fault(b, right, held, g[sk.find_bone("hand_r")] * on, g)
+					check(bad == "", "%s, %s, %s: %s (light %s)" % [name, piece, what, bad, light])
+			var g0 := Grip.bones(b, str(RoomView.CLIPS[cls].idle), 0.0)
+			var hand: Transform3D = g0[sk.find_bone("hand_r")]
+			var rest := sk.get_bone_global_rest(sk.find_bone("hand_r"))
+			var old := rest.affine_inverse() * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), rest.origin + Vector3(-0.066, -0.021, 0.0))
+			if name != "footman":                                      # his palm is bare bone: the old offset only grazed it
+				check(_town_hold_fault(b, right, held, hand * old, g0) != "", "%s: the old offset, piece in the palm, is caught (light %s)" % [name, light])
+			var through: Array[Transform3D] = g0.duplicate()           # the thumb swung across, through its own palm
+			var root := sk.find_bone("thumb_01_r")
+			var across := rest.basis.inverse() * Basis(Vector3.UP, deg_to_rad(-60.0)) * rest.basis
+			for q in 3:
+				var i := sk.find_bone("thumb_0%d_r" % (q + 1))
+				through[i] = (hand * Transform3D(across, Vector3.ZERO) * sk.get_bone_rest(root)) if q == 0 else through[sk.find_bone("thumb_0%d_r" % q)] * sk.get_bone_rest(i)
+			check(Grip.thumb_in_palm(b, "r", through) > 0, "%s: a thumb through the palm is caught (light %s)" % [name, light])
+			for by in [Vector3(0, 0.010, 0), Vector3(0, -0.010, 0), Vector3(0.012, 0, 0), Vector3(-0.012, 0, 0)]:
+				var moved := rest.affine_inverse() * Transform3D(Basis(), by) * rest * on
+				check(_town_hold_fault(b, right, held, hand * moved, g0) != "", "%s with the piece moved %s in the hand is caught (light %s)" % [name, by, light])
+			b.free()
+		for h in Rules.HEROES:                                         # and on the pick screen, through a whole breath
+			var prop := Town.pose_prop(h.cls)
+			if h.cls == "bard":
+				continue                                             # a lute isn't gripped
+			var b := Town.pose(h.cls)
+			var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+			var long: float = (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).get_animation("Pose").length
+			for side in {"knight": ["r", "l"], "barbarian": ["r", "l"]}.get(h.cls, ["r"]):
+				var skin := Grip.skin_of(b, side)
+				var held: Grip.Held = Grip.pommel(prop[0]) if h.cls == "knight" and side == "l" else shafts[str(Town.HOLDS[h.cls])]
+				for k in 5:
+					var g := Grip.bones(b, "Pose", long * k / 5.0)
+					var at: Transform3D = prop[1] if not prop.is_empty() else g[sk.find_bone("hand_r")] * (b.find_child("At_hand_r", true, false).get_child(0) as MeshInstance3D).transform
+					var bad := _town_hold_fault(b, skin, held, at, g)
+					check(bad == "", "%s's %s hand at %.1f s of the pose: %s (light %s)" % [h.cls, side, long * k / 5.0, bad, light])
+					if k == 2 and not prop.is_empty():                 # it must say no: the piece a finger's width off, either way
+						for by in [Vector3(0, 0.012, 0), Vector3(0, -0.012, 0)] if held.knob != Vector3.INF else [Vector3(0, 0, 0.012), Vector3(0, 0, -0.012)]:
+							check(_town_hold_fault(b, skin, held, at.translated(by), g) != "", "%s's %s hand with the piece %s away is caught (light %s)" % [h.cls, side, by, light])
+						var flat: Array[Transform3D] = g.duplicate()       # and an open hand, laid along it
+						for f in Grip.FINGERS:
+							var up := sk.find_bone("hand_" + side)
+							for q in 3:
+								var i := sk.find_bone("%s_0%d_%s" % [f, q + 1, side])
+								flat[i] = flat[up] * sk.get_bone_rest(i)
+								up = i
+						check(_town_hold_fault(b, skin, held, at, flat) != "", "%s's %s hand left open is caught (light %s)" % [h.cls, side, light])
+			b.free()
+	Town.light = false
 
 
 ## Codex on 12d1e0d: a taken hero's name was 3.4:1, high contrast didn't show which hero was yours, and big text ran out of

@@ -49,6 +49,14 @@ A browser, or LOW graphics, gets `assets/models/town_lo/`: the same pieces, ligh
   not live 3D, so the lobby costs an old phone nothing. After changing a body or a pose, run
   `pick_pictures.gd -- /tmp`, shrink each `pick_<hero>.png` to 264 x 300 and save it as `assets/ui/rnddnd_ui_hero_<hero>_v1.webp`.
 
+- A face is one row of numbers in `tools/town/src/people.py` (jaw, chin, cheek, nose, brow, mouth) plus `fit` (wider, longer). Look at
+  all five side by side before changing one: `tools/town/heads.gd` (`LOW=1` for the light set).
+- A hand closes on what it holds by touch: `tools/town/grip.gd` bends each finger, joint by joint, until its own skin meets the piece, and
+  sends the thumb round the near side. `poses.gd` bakes the result into every clip and the pick-screen pose, once per set, because skin and
+  handles differ a little between the two. After changing a body or a piece run `tools/town/add_poses.gd` (a minute or two; name heroes to do
+  only those). Where a piece sits in a hand is `Town.grip_at()`. A pose says "shaft" and a height, or "knob"; the hand sets itself down there.
+  `tools/town/grip_shots.gd` shows every hand up close (`LOW=1` for the light set, `FOV=5` for closer).
+
 ## Rebuild a piece
 pip: numpy scipy scikit-image numba trimesh embreex fast-simplification xatlas pillow. `export TOWN_OUT=/some/folder/`
 1. `cd tools/town/src && python3 cellar.py wall0 1024` (also `held.py`, `hands.py`, `drown.py`, `bard.py`; bodies then need `skin.py`).

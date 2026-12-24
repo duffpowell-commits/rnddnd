@@ -15,10 +15,12 @@ var raw := ""
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
 	raw = a[0]
+	Poses.Town.light = a[1].contains("town_lo")                     # the grips close on this set's own pieces
 	for i in range(3, a.size()):
 		var b := _body(a[2] + a[i])
 		b.name = a[i]
 		Poses.add(a[i], b.get_node("Skeleton3D"), (b.get_node("AnimationPlayer") as AnimationPlayer).get_animation_library(""))
+		Poses.close_grip(a[i], b.get_node("Skeleton3D"), (b.get_node("AnimationPlayer") as AnimationPlayer).get_animation_library(""))
 		_own(b, b)
 		var ps := PackedScene.new()
 		ps.pack(b)

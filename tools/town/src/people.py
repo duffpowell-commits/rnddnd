@@ -10,9 +10,13 @@ class Head(Face):
         o=dict(ex=.325,ez=-.015,ew=.300,hu=(.066,.066),hl=(.046,.046),tilt=(.006,.006),ir=.098,pup=.036,lashw=.013,wing=.0,white='d9cec2',lash='2a1a18',look=(0,-.006),
             skull=(.80,.97,.81),temple=.06,full=.0,brow_r=(.050,.068,.058,.040),brow_y=.0,brow_z=.0,cheek_x=.0,cheek_r=1.,cheek_z=0.,hollow=.0,jx=.60,jz=-.70,jr=.115,jy=.02,chinw=.10,chiny=-.80,chinz=-1.02,chinh=.115,cleft=0.,
             br=.066,hump=.0,bend=0.,tipy=-1.10,tipz=-.375,tipr=.082,ala=.128,alar=1.,mzl=.27,mzy=-.635,
-            mx=(-.200,.205),mz=(-.700,-.702,-.698,-.700,-.698),lu=.034,ll=.050,creases=(),nlf=.5,stub=0.,stubc='3a2e2c',freckle=0.,grime=0.,scars=(),ruddy=.5,hl_=None,scalpc=None,browpaint=1.)
-        o.update(k); super().__init__(c,S,R,**o)
+            mx=(-.200,.205),mz=(-.700,-.702,-.698,-.700,-.698),lu=.034,ll=.050,creases=(),fit=(1.,1.),nlf=.5,stub=0.,stubc='3a2e2c',freckle=0.,grime=0.,scars=(),ruddy=.5,hl_=None,scalpc=None,browpaint=1.)
+        o.update(k); s.K=A([o['fit'][0],1.,o['fit'][1]]); super().__init__(c,S,R,**o)
         s.shade=o.get('shade',1.0)
+    # fit = (wider, longer): the whole head, hair and brows with it, so two people never share one oval
+    def q(s,p): return ((p-s.c)@s.R)/s.S/s.K
+    def w(s,v): return s.c+s.R@(A(v,float)*s.K*s.S)
+    def sdf_(s,p): return super().sdf_(p)*min(1.,s.K.min())
     def nose_(s,q,m):
         """a wedge from the bridge to the tip: ridge line in profile, side planes that widen toward the cheeks, wings and nostrils"""
         z=q[:,2]; hy=s.hump; tz,ty=s.tipz,s.tipy; yr=pc([tz-.14,tz-.03,tz+.06,-.17,-.02,.10,.22,.34],[ty+.05,ty,ty+.022,(ty+.022)*.50-.86*.50-hy,-.872-hy*.55,-.838,-.80,-.72])(np.clip(z,tz-.14,.34))
@@ -28,10 +32,10 @@ class Head(Face):
         d=d+s.temple*bump((sk[0]-.10,-.52,.26),(.20,.34,.24))
         cx=s.cheek_x; cz=s.cheek_z; r=s.cheek_r
         d=su(d,chain(m,[(.33,-.655,-.29+cz),(.485+cx,-.555,-.215+cz),(.655+cx,-.25,-.12+cz),(sk[0]-.06,.06,-.08)],[.110*r,.125*r,.090*r,.055],.10),.22)
-        d=su(d,chain(m,[(sk[0]-.10,.10,-.25),(s.jx,s.jy,s.jz),(s.jx*.62,-.44,-.965),(.02,s.chiny+.13,s.chinz)],[.105,s.jr,s.jr*.95,s.jr],.12),.25)
+        d=su(d,chain(m,[(sk[0]-.10,.10,-.25),(s.jx,s.jy,s.jz),(s.jx*.62,-.44+min(0,s.chiny+.78)*.5,-.965+(s.chinz+1.)*.75),(.02,s.chiny+.13,s.chinz)],[.105,s.jr,s.jr*.95,s.jr],.12),.25)
         if s.hollow: d=d+s.hollow*bump((.60,-.52,-.52),(.20,.34,.24))
         d=d-s.full*bump((.50,-.62,-.42),(.24,.40,.22))
-        d=su(d,ell(q,(0,s.chiny+.02,s.chinz+.01),(s.chinw+.105,.095,s.chinh)),.26); d=su(d,ell(m,(s.chinw,s.chiny+.03,s.chinz-.02),(.070,.070,s.chinh*.6)),.22)
+        d=su(d,ell(q,(0,s.chiny+.05,s.chinz+.03),(s.chinw+.120,.110,s.chinh+.03)),.30); d=su(d,ell(m,(s.chinw,s.chiny+.03,s.chinz-.02),(.070,.070,s.chinh*.6)),.22)
         if s.cleft: d=ss(d,ell(q,(0,s.chiny-.105,s.chinz),(.012,.030,.05)),s.cleft)
         d=su(d,ell(q,(0,s.mzy,-.675),(s.mzl,.258,.235)),.18)
         d=ss(d,ell(q,(0,-.985,-.868),(.17,.070,.045)),.12)                                                  # crease over the chin
@@ -106,13 +110,13 @@ def brows2(f,w=(.018,.034,.026,.004),h=.020,tris=520):
     p=f.brows(w,tris,h); g=p.f; p.f=lambda x: np.maximum(g(x),(np.abs(f.q(x)[:,0])-.575)*f.S*.7); return p      # where the head turns away the painted tail takes over
 # ---------------------------------------------------------------- the two of them
 def knight_head(hc):
-    """a woman past forty who held a gate for twenty years: square jaw, a nose set badly twice, heavy straight brow, hair scraped back and going grey"""
+    """a woman past forty who held a gate for twenty years: a short broad face, square at the jaw, a wide nose set badly twice, a heavy level brow, a mouth that stays shut until it's needed, hair scraped back and going grey"""
     hl=hairline(.74,.045,.58,-.06,-.56,70.); col=('6e3620','2c120c','a8988c')
     f=Head(hc,.114,np.eye(3),skin='c88f6e',skin2='8a5242',blush='a84a3a',lip='94483f',lipd='3a1a1a',iris='6f8050',iris2='2a3018',brow='4a2418',lash='1c100e',lashw=.019,wing=.018,
-        ew=.305,hu=(.072,.076),hl=(.048,.048),tilt=(.008,.012),look=(.004,-.004),brow_y=.018,brow_z=-.012,browp=[(.100,.128),(.26,.180),(.45,.196),(.63,.112)],browa=(-.03,.02),browlift=(-.010,.006),
-        jx=.500,jz=-.670,jr=.104,chinw=.060,chiny=-.740,chinz=-.960,chinh=.090,brow_r=(.040,.056,.048,.034),cheek_x=.015,cheek_r=1.04,cheek_z=.015,hollow=.020,full=.030,temple=.040,br=.055,hump=.024,bend=.020,tipy=-1.060,tipz=-.375,tipr=.064,ala=.108,alar=.92,mx=(-.225,.215),mz=(-.700,-.698,-.692,-.698,-.704),lu=.050,ll=.070,nlf=.50,freckle=.7,ruddy=.36,
+        fit=(1.07,.925),ex=.350,ew=.310,hu=(.068,.072),hl=(.048,.048),tilt=(-.004,-.002),look=(.004,-.004),brow_y=.018,brow_z=-.012,browp=[(.120,.172),(.29,.186),(.47,.180),(.65,.120)],browa=(.0,.0),browlift=(-.004,.004),
+        jx=.570,jz=-.700,jr=.122,chinw=.105,chiny=-.740,chinz=-.985,chinh=.095,brow_r=(.040,.056,.048,.034),cheek_x=.045,cheek_r=1.05,cheek_z=-.010,hollow=.0,full=.045,temple=.040,br=.076,hump=.036,bend=.050,tipy=-1.045,tipz=-.360,tipr=.080,ala=.136,alar=1.05,mx=(-.255,.250),mz=(-.700,-.704,-.702,-.702,-.692),lu=.044,ll=.066,nlf=.50,freckle=.7,ruddy=.36,
         scars=[([(-.60,.30),(-.50,.12),(-.46,.05)],[.001,.004,.001],.7),([(-.44,-.13),(-.40,-.34),(-.43,-.46)],[.001,.005,.001],.75)],
-        creases=[([(.505,-.005),(.59,.025),(.67,.040)],.010,.005),([(.510,-.030),(.60,-.040),(.67,-.050)],.010,.005),([(.0,.42),(.20,.440),(.38,.415)],.014,.004),([(.0,.53),(.18,.545),(.34,.52)],.014,.003),([(.040,.10),(.052,.20)],.010,.010),([(.20,-.125),(.32,-.150),(.45,-.115)],.014,.009)],hl_=hl,scalpc='4a2418')
+        creases=[([(.505,-.005),(.59,.025),(.67,.040)],.010,.005),([(.510,-.030),(.60,-.040),(.67,-.050)],.010,.005),([(.0,.42),(.20,.440),(.38,.415)],.014,.004),([(.0,.53),(.18,.545),(.34,.52)],.014,.003),([(.20,-.125),(.32,-.150),(.45,-.115)],.014,.009)],hl_=hl,scalpc='4a2418')
     P=[f.part(7000),f.balls(),brows2(f,(.010,.026,.018,.009))]; rg=np.random.default_rng(3); e_=lambda k: rg.uniform(-k,k)
     kn=A([0,.60,1.17]); ax=nz(A([[0,.42,.90]]))[0]; e1=A([1.,0,0]); e2=np.cross(ax,e1); o_=A([0,.14,.30]); comb=lambda q: 1.35*np.arctan2((q-o_)@e1,(q-o_)@e2)+.04*np.sin((q-o_)@ax*8)      # everything runs up to the knot
     P.append(hairmass(f,hl,lambda q: .055+.030*sst(.1,.9,q[:,2]),comb,col)); i=0
@@ -128,11 +132,11 @@ def knight_head(hc):
     for x,p in((1,[(.60,-.38,.74),(.735,-.50,.46),(.795,-.44,.12),(.790,-.36,-.22),(.735,-.34,-.52)]),(-1,[(.62,-.30,.72),(.765,-.38,.40),(.815,-.30,.06),(.790,-.24,-.24)])): P.append(lk(f,i,[(x*a,b,c) for a,b,c in p],.050,col,.35,flat=.5,sub=4,seg=5)); i+=1
     return f,P
 def rogue_head(hc):
-    """a man in his thirties who has not slept: long narrow face, hooked nose, high cheek arches over hollow cheeks, three days of stubble, black hair pushed back from a widow's peak"""
+    """a man in his thirties who has not slept: a wedge of a face, wide at the cheekbones and sharp at the chin, a thin turned-up nose, one brow that never believes you, half a grin, three days of stubble, black hair pushed back from a widow's peak"""
     hl=hairline(.86,.13,.72,-.20,-.66,70.); col=('2a2224','0c080a','6a6068')
     f=Head(hc,.112,np.eye(3),skin='b98458',skin2='74452f',blush='9a4634',lip='84483e',lipd='30161a',iris='5a4a38',iris2='1c120e',brow='1c1416',lash='140c0c',skull=(.765,.97,.82),
-        ew=.300,hu=(.054,.050),hl=(.040,.040),tilt=(.026,.034),look=(-.030,-.004),brow_y=.022,brow_z=.004,brow_r=(.046,.064,.054,.036),browp=[(.095,.118),(.28,.186),(.45,.206),(.60,.150)],browa=(.02,.05),browlift=(-.016,.022),
-        jx=.525,jz=-.720,jr=.108,chinw=.085,chiny=-.750,chinz=-.995,chinh=.100,cleft=.03,cheek_x=.020,cheek_r=.98,cheek_z=.030,hollow=.055,temple=.07,br=.060,hump=.052,bend=-.006,tipy=-1.112,tipz=-.415,tipr=.070,ala=.112,alar=.95,mx=(-.195,.205),mz=(-.712,-.716,-.708,-.700,-.676),lu=.028,ll=.046,nlf=.60,stub=.85,stubc='2a2224',ruddy=.42,grime=.20,
+        fit=(.965,1.015),ew=.318,hu=(.046,.060),hl=(.036,.038),tilt=(.050,.056),look=(-.030,-.004),brow_y=.022,brow_z=.004,brow_r=(.046,.064,.054,.036),browp=[(.105,.130),(.28,.196),(.45,.226),(.61,.176)],browa=(.03,.14),browlift=(-.030,.082),
+        jx=.420,jz=-.690,jr=.090,chinw=.040,chiny=-.770,chinz=-1.045,chinh=.085,cleft=.03,cheek_x=.060,cheek_r=1.0,cheek_z=.055,hollow=.060,temple=.07,br=.046,hump=-.006,bend=-.006,tipy=-1.150,tipz=-.345,tipr=.054,ala=.094,alar=.85,mx=(-.180,.250),mz=(-.722,-.728,-.716,-.694,-.628),lu=.028,ll=.046,nlf=.60,stub=.85,stubc='2a2224',ruddy=.42,grime=.20,
         scars=[([(.05,-.60),(.075,-.70),(.07,-.77)],[.004,.007,.003],.8)],
         creases=[([(.505,.015),(.60,.045),(.67,.060)],.010,.006),([(.510,-.020),(.60,-.035),(.68,-.045)],.010,.006),([(.0,.47),(.20,.49),(.38,.45)],.015,.005),([(.045,.10),(.050,.19)],.009,.008),([(.19,-.115),(.31,-.150),(.45,-.115)],.015,.013),([(.33,-.62),(.350,-.72),(.335,-.82)],.014,.007)],hl_=hl,scalpc='1c1416')
     P=[f.part(),f.balls(),brows2(f,(.012,.030,.022,.009))]; rg=np.random.default_rng(8); e_=lambda k: rg.uniform(-k,k)
@@ -147,13 +151,13 @@ def rogue_head(hc):
     return f,P
 # ---------------------------------------------------------------- the other three: same people as before, better bones
 from types import SimpleNamespace
-def smaller(f,k,up=.0): c=f.c+f.R@(A([0,.0,up])*f.S); S=f.S*k; return SimpleNamespace(c=c,S=S,R=f.R,w=lambda v: c+f.R@(A(v,float)*S))      # a hat made for the old skull, sized to this one
-def onto(f,old,dz=-.045,low=-.98):
+def smaller(f,k,up=.0): c=f.c+f.R@(A([0,.0,up])*f.S); S=f.S*k; return SimpleNamespace(c=c,S=S,R=f.R,w=lambda v: c+f.R@(A(v,float)*S*f.K))      # a hat made for the old skull, sized to this one
+def onto(f,old,dz=-.045,low=-.98,tuck=0.):
     """moves whiskers drawn for the old face onto this one: same place, same height over the skin"""
     ys=np.linspace(-1.35,-.05,260)
     def surf(x,z): x=np.clip(x,-.56,.56); z=max(z,low); v=f.base(np.stack([np.full(260,x),ys,np.full(260,z)],1)); return ys[np.argmax(v<0)] if (v<0).any() else -.45
     def surf0(x,z): x=np.clip(x,-.56,.56); z=max(z,low+.03); v=old.base(np.stack([np.full(260,x),ys,np.full(260,z)],1)); return ys[np.argmax(v<0)] if (v<0).any() else -.45
-    def w(v): x,y,z=A(v,float); return f.w((x,y-surf0(x,z)+surf(x,z+dz),z+dz))
+    def w(v): x,y,z=A(v,float); return f.w((x,y-surf0(x,z)+surf(x,z+dz)+tuck*float(sst(-.76,-.86,A([z]))[0]),z+dz))      # tuck: a beard on a rounder chin sits back against it
     return SimpleNamespace(c=f.c,S=f.S,R=f.R,w=w)
 def swept(f,hl,col,rows,back,seed,grey=.05,start=0,greyat=None,o_=(.10,.02),ln_=(134,146,.18)):
     """broad locks from the hairline back over the ears, then a curtain down the back. rows: (az0,th0,width,az1,th1,lift)"""
@@ -167,33 +171,33 @@ def bard_head(hc,neat=True):
     """the same man: forty-odd, a player of late rooms. a nose broken once, bags under green eyes, a crooked half smile, gray at the temples and in the beard"""
     hl=hairline(.80,.02,.64,-.20,-.66,70.); col=('4a3a30','1c1412','a89e96')
     k=dict(skin='c08a66',skin2='7c4636',blush='a4483a',lip='8a4c44',lipd='33181a',iris='6f8f78',iris2='20342a',brow='2c211d',lash='1c1210',
-        ew=.296,hu=(.054,.060),hl=(.046,.046),tilt=(-.014,-.008),look=(-.012,-.004),brow_y=.026,brow_z=.004,brow_r=(.052,.070,.060,.040),browp=[(.090,.124),(.26,.186),(.46,.196),(.61,.128)],browa=(-.02,.05),browlift=(-.020,.026),
-        jx=.545,jz=-.700,jr=.112,chinw=.080,chiny=-.750,chinz=-1.000,chinh=.105,cheek_x=.012,cheek_r=1.0,cheek_z=.018,hollow=.035,full=.010,temple=.055,br=.066,hump=.040,bend=.030,tipy=-1.100,tipz=-.405,tipr=.078,ala=.124,mx=(-.205,.225),mz=(-.708,-.712,-.704,-.694,-.664),lu=.030,ll=.050,nlf=.85,stub=.85,stubc='463c38',ruddy=.40,
-        creases=[([(.500,.000),(.60,.035),(.69,.050)],.011,.008),([(.505,-.028),(.61,-.038),(.70,-.050)],.011,.009),([(.500,-.055),(.59,-.095),(.66,-.135)],.010,.006),([(.0,.40),(.22,.425),(.44,.395)],.016,.008),([(.0,.52),(.20,.54),(.40,.51)],.016,.007),([(.0,.64),(.16,.655),(.30,.63)],.015,.004),([(.040,.09),(.054,.19)],.010,.010),([(.19,-.118),(.31,-.155),(.45,-.118)],.015,.014),([(.24,-.170),(.33,-.195),(.43,-.170)],.013,.006)],hl_=hl,scalpc='2e2420')
-    f=Head(hc,.114,np.eye(3),**k); P=[f.part(),f.balls(),brows2(f,(.018,.040,.032,.010),h=.024)]; old=bard.face(hc,np.eye(3)); w=onto(f,old); P+=whiskers(w,neat)
+        fit=(.965,1.045),ew=.300,hu=(.062,.074),hl=(.046,.046),tilt=(-.014,-.008),look=(-.012,-.004),brow_y=.026,brow_z=.004,brow_r=(.052,.070,.060,.040),browp=[(.095,.186),(.26,.222),(.46,.206),(.63,.110)],browa=(-.04,.0),browlift=(-.006,.040),
+        jx=.545,jz=-.700,jr=.112,chinw=.080,chiny=-.800,chinz=-1.000,chinh=.105,cheek_x=.012,cheek_r=1.0,cheek_z=.018,hollow=.035,full=.010,temple=.055,br=.066,hump=.040,bend=.030,tipy=-1.100,tipz=-.405,tipr=.078,ala=.124,mx=(-.205,.225),mz=(-.700,-.712,-.708,-.696,-.650),lu=.030,ll=.050,nlf=.85,stub=.85,stubc='463c38',ruddy=.40,
+        creases=[([(.500,.000),(.60,.035),(.69,.050)],.011,.008),([(.505,-.028),(.61,-.038),(.70,-.050)],.011,.009),([(.500,-.055),(.59,-.095),(.66,-.135)],.010,.006),([(.0,.40),(.22,.425),(.44,.395)],.016,.008),([(.0,.52),(.20,.54),(.40,.51)],.016,.007),([(.0,.64),(.16,.655),(.30,.63)],.015,.004),([(.19,-.118),(.31,-.155),(.45,-.118)],.015,.014),([(.24,-.170),(.33,-.195),(.43,-.170)],.013,.006)],hl_=hl,scalpc='2e2420')
+    f=Head(hc,.114,np.eye(3),**k); P=[f.part(),f.balls(),brows2(f,(.018,.040,.032,.010),h=.024)]; old=bard.face(hc,np.eye(3)); w=onto(f,old,tuck=.075); P+=whiskers(w,neat)
     comb=lambda q: np.arctan2(q[:,2]-.05,np.abs(q[:,0]-.08)+.14)*1.5*np.where(q[:,0]>.08,1,-1)+.07*np.sin(q[:,1]*7+1)
     P.append(hairmass(f,hl,lambda q: .060+.030*sst(.2,.9,q[:,2]),comb,col)); R_,i=swept(f,hl,col,((30,56,.20,120,134,.10),(44,62,.21,112,142,.10),(58,72,.19,106,146,.09),(72,84,.15,104,144,.08)),.06,12,.12,greyat=(.80,.85,.65,.45)); P+=R_
     return f,P,smaller(f,.925,.040)
 def mage_head(hc):
-    """a woman near seventy who reads tides: broad nose, deep smile folds, heavy lids over amber eyes, silver hair"""
+    """a woman near seventy who reads tides: a long gaunt face, a hawk's nose, a chin that comes to meet it, high thin brows, eyes narrowed by a joke she isn't sharing, silver hair"""
     hl=hairline(.80,.0,.62,-.10,-.62,70.); col=('8e867e','4a423e','d8d2c8')
     k=dict(skin='875640',skin2='4a2a22',blush='8a4030',lip='743c36',lipd='2a1214',iris='a8803e',iris2='3a2410',brow='a8a098',lash='1a0e0c',white='d6c8b8',lashw=.015,wing=.008,
-        ew=.300,hu=(.060,.056),hl=(.044,.044),tilt=(-.016,-.012),look=(-.004,-.004),brow_y=-.006,brow_z=-.004,brow_r=(.036,.050,.044,.032),browp=[(.105,.130),(.26,.186),(.45,.196),(.61,.108)],browa=(-.03,.02),browlift=(.004,.012),
-        jx=.480,jz=-.675,jr=.100,chinw=.052,chiny=-.750,chinz=-.985,chinh=.096,cheek_x=.024,cheek_r=1.06,cheek_z=.030,hollow=.050,full=.0,temple=.060,br=.066,hump=.014,bend=.0,tipy=-1.060,tipz=-.390,tipr=.080,ala=.138,alar=1.12,mx=(-.210,.215),mz=(-.698,-.706,-.700,-.698,-.682),lu=.036,ll=.056,nlf=1.25,ruddy=.42,
-        creases=[([(.500,.004),(.60,.042),(.70,.060)],.012,.010),([(.505,-.024),(.61,-.032),(.71,-.040)],.012,.011),([(.500,-.052),(.60,-.092),(.69,-.130)],.011,.009),([(.490,-.080),(.56,-.140),(.62,-.200)],.011,.006),([(.0,.36),(.22,.385),(.44,.355)],.016,.010),([(.0,.47),(.22,.49),(.44,.46)],.016,.010),([(.0,.58),(.20,.60),(.40,.57)],.016,.008),([(.034,.09),(.046,.20)],.011,.010),([(.19,-.112),(.31,-.150),(.45,-.112)],.015,.015),([(.23,-.165),(.33,-.196),(.45,-.165)],.014,.010),([(.330,-.60),(.365,-.74),(.345,-.85)],.024,.009),([(.45,-.52),(.475,-.63),(.460,-.72)],.026,.005),([(.055,-.640),(.060,-.600)],.007,.004),([(.115,-.640),(.125,-.600)],.007,.004)],hl_=hl,scalpc='6a625c')
+        fit=(.925,1.075),ew=.292,hu=(.058,.054),hl=(.026,.026),tilt=(-.022,-.018),look=(-.004,-.004),brow_y=-.006,brow_z=-.004,brow_r=(.036,.050,.044,.032),browp=[(.120,.186),(.28,.262),(.46,.264),(.63,.150)],browa=(-.02,.02),browlift=(.0,.020),
+        jx=.420,jz=-.690,jr=.090,chinw=.040,chiny=-.820,chinz=-1.030,chinh=.092,cheek_x=.026,cheek_r=1.0,cheek_z=.045,hollow=.085,full=.0,temple=.060,br=.052,hump=.082,bend=.0,tipy=-1.150,tipz=-.470,tipr=.062,ala=.108,alar=1.0,mx=(-.245,.250),mz=(-.672,-.716,-.728,-.714,-.662),lu=.022,ll=.036,nlf=1.25,ruddy=.42,
+        creases=[([(.500,.004),(.60,.042),(.70,.060)],.012,.010),([(.505,-.024),(.61,-.032),(.71,-.040)],.012,.011),([(.500,-.052),(.60,-.092),(.69,-.130)],.011,.009),([(.490,-.080),(.56,-.140),(.62,-.200)],.011,.006),([(.0,.36),(.22,.385),(.44,.355)],.016,.010),([(.0,.47),(.22,.49),(.44,.46)],.016,.010),([(.0,.58),(.20,.60),(.40,.57)],.016,.008),([(.19,-.112),(.31,-.150),(.45,-.112)],.015,.015),([(.23,-.165),(.33,-.196),(.45,-.165)],.014,.010),([(.330,-.60),(.365,-.74),(.345,-.85)],.024,.009),([(.45,-.52),(.475,-.63),(.460,-.72)],.026,.005),([(.055,-.640),(.060,-.600)],.007,.004),([(.115,-.640),(.125,-.600)],.007,.004)],hl_=hl,scalpc='6a625c')
     jowl=lambda s,q,m,d: d-.018*np.exp(-(((m-A([.37,-.52,-.90]))/A([.12,.20,.12]))**2).sum(1))
     f=Head(hc,.114,np.eye(3),sdf=jowl,**k); P=[f.part(6800),f.balls(),brows2(f,(.010,.024,.018,.008))]
     comb=lambda q: np.arctan2(q[:,2]-.05,np.abs(q[:,0])+.14)*1.5*np.where(q[:,0]>0,1,-1)+.05*np.sin(q[:,1]*6+1)
     P.append(hairmass(f,hl,lambda q: .060+.030*sst(.2,.9,q[:,2]),comb,col)); R_,i=swept(f,hl,col,((14,48,.21,128,122,.09),(28,52,.21,120,130,.09),(42,60,.19,112,138,.085),(58,72,.17,106,142,.08)),.0,14,.30); P+=R_
     return f,P,smaller(f,.93,.045)
 def barbarian_head(hc):
-    """a big man around forty who cuts peat: a slab of a brow, a wide nose flattened by somebody's elbow, small pale eyes, a full beard, hair tied up off his face"""
+    """a big man around forty who cuts peat: a slab of a head, full red cheeks, a wide nose flattened by somebody's elbow, small pale eyes creased by laughing, a full beard, hair tied up off his face"""
     hl=hairline(.80,.03,.62,-.24,-.68,70.); col=('6a4226','2a140c','a8744a')
     k=dict(skin='bd8560',skin2='7a4430',blush='aa4834',lip='8a4c42',lipd='30161a',iris='6a8494',iris2='1e2e3a',brow='4a2814',lash='1e120c',skull=(.830,.98,.82),
-        ew=.290,hu=(.052,.050),hl=(.042,.042),tilt=(.004,.008),look=(.006,-.004),brow_y=.040,brow_z=-.010,brow_r=(.060,.080,.068,.046),browp=[(.085,.118),(.27,.170),(.47,.176),(.63,.110)],browa=(-.04,-.01),browlift=(-.012,-.004),
-        jx=.625,jz=-.710,jr=.130,chinw=.110,chiny=-.770,chinz=-1.030,chinh=.115,cheek_x=.030,cheek_r=1.10,cheek_z=.010,hollow=.015,full=.020,temple=.045,br=.080,hump=.020,bend=-.030,tipy=-1.075,tipz=-.385,tipr=.092,ala=.148,alar=1.15,mx=(-.215,.215),mz=(-.708,-.710,-.704,-.704,-.698),lu=.030,ll=.050,nlf=.70,ruddy=.42,stub=.95,stubc='4a2c1a',grime=.30,freckle=.25,
+        fit=(1.075,.945),ex=.345,ew=.262,hu=(.054,.052),hl=(.030,.030),tilt=(-.012,-.010),look=(.006,-.004),brow_y=.040,brow_z=-.010,brow_r=(.060,.080,.068,.046),browp=[(.100,.196),(.27,.222),(.47,.196),(.65,.104)],browa=(-.03,-.03),browlift=(.0,.010),
+        jx=.690,jz=-.700,jr=.150,chinw=.110,chiny=-.770,chinz=-1.030,chinh=.115,cheek_x=.030,cheek_r=1.12,cheek_z=-.020,hollow=.0,full=.075,temple=.045,br=.100,hump=.0,bend=-.050,tipy=-1.040,tipz=-.350,tipr=.108,ala=.168,alar=1.25,mx=(-.235,.235),mz=(-.672,-.706,-.712,-.704,-.664),lu=.030,ll=.050,nlf=.70,ruddy=.80,stub=.95,stubc='4a2c1a',grime=.30,freckle=.25,
         scars=[([(.30,.34),(.36,.20),(.40,.08)],[.002,.006,.002],.8)],
-        creases=[([(.500,.004),(.60,.036),(.69,.050)],.011,.008),([(.505,-.026),(.61,-.036),(.70,-.046)],.011,.008),([(.0,.42),(.22,.445),(.44,.415)],.017,.008),([(.0,.54),(.20,.56),(.40,.53)],.016,.006),([(.045,.08),(.060,.19)],.012,.013),([(.19,-.115),(.31,-.148),(.45,-.115)],.015,.011)],hl_=hl,scalpc='3a2014')
+        creases=[([(.500,.004),(.60,.036),(.69,.050)],.011,.008),([(.505,-.026),(.61,-.036),(.70,-.046)],.011,.008),([(.0,.42),(.22,.445),(.44,.415)],.017,.008),([(.0,.54),(.20,.56),(.40,.53)],.016,.006),([(.19,-.115),(.31,-.148),(.45,-.115)],.015,.011)],hl_=hl,scalpc='3a2014')
     f=Head(hc,.120,np.eye(3),**k); P=[f.part(),f.balls(),brows2(f,(.022,.046,.036,.010),h=.028)]
     comb=lambda q: np.arctan2(q[:,2]-.05,np.abs(q[:,0])+.14)*1.5*np.where(q[:,0]>0,1,-1)+.05*np.sin(q[:,1]*6+1)
     P.append(hairmass(f,hl,lambda q: .070+.055*sst(.2,.9,q[:,2]),comb,col)); R_,i=swept(f,hl,col,((8,38,.23,150,106,.11),(20,42,.23,138,118,.11),(33,50,.22,126,130,.105),(46,60,.21,116,142,.10),(60,73,.17,108,146,.09)),.34,17,.06,ln_=(138,150,.16)); P+=R_
