@@ -1,8 +1,8 @@
 #!/bin/sh
-# Plays the whole flow with the autoplay bot and saves screenshots to docs/renders/, plus a 15 s vertical (9:16)
+# Plays the whole flow with the autoplay bot and saves screenshots to docs/renders/, plus a 15 s widescreen (16:9)
 # gameplay clip (gameplay.mp4 in the same folder; needs ffmpeg, which CI has).
 # Usage: tools/autoplay.sh [shots_dir]   (needs godot + xvfb-run; CI runs this on every push)
-# RESOLUTION=540x1170 tools/autoplay.sh /tmp/shots   plays it on a taller phone screen
+# RESOLUTION=960x540 tools/autoplay.sh /tmp/shots   plays it on an old 16:9 phone (sideways, like every phone)
 set -e
 SHOTS=${1:-$(pwd)/docs/renders}
 XDG=$(mktemp -d)
@@ -17,6 +17,10 @@ DM_TESTS=$(sed -n 's/^# pass //p' dm_server_tests.log)
 DM_FAILS=$(sed -n 's/^# fail //p' dm_server_tests.log)
 [ -n "$DM_TESTS" ] && [ "$DM_TESTS" -gt 0 ] && [ "$DM_FAILS" = "0" ] || { tail -40 dm_server_tests.log; echo "autoplay failed: could not read the robot-DM server test count (pass '$DM_TESTS', fail '$DM_FAILS')"; exit 1; }
 echo "DM SERVER TESTS PASS ($DM_TESTS tests, node $(node --version))"
+# The page script that turns the game on an upright phone, in made-up browsers that can and can't turn a touch.
+node --test --test-reporter=tap web/portrait_rotate.test.mjs > page_tests.log 2>&1 || { tail -40 page_tests.log; echo "autoplay failed: web/portrait_rotate.js tests"; exit 1; }
+grep -q '^# pass 16$' page_tests.log && echo "PAGE TURN TESTS PASS (16 tests)" || { tail -40 page_tests.log; echo "autoplay failed: could not read the page test count"; exit 1; }
+rm -f page_tests.log
 DM_PORT=$((20000 + $$ % 20000))
 DM_DIR=$(mktemp -d)
 # RELAY_HANDOFF_S=3: the table relay's takeover wait is 20 s on the real server (Duff's lock); the
@@ -37,8 +41,8 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
   node -e "Promise.all([$DM_PORT,$((DM_PORT + 1))].map(p=>fetch('http://127.0.0.1:'+p+'/v1/health'))).then(r=>process.exit(r.every(x=>x.ok)?0:1)).catch(()=>process.exit(1))" && break
   sleep 0.5
 done
-XDG_DATA_HOME=$XDG timeout 1020 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . \
-  --rendering-driver opengl3 --resolution "${RESOLUTION:-540x960}" -- --autoplay --shots="$SHOTS" --clip="$CLIP" \
+XDG_DATA_HOME=$XDG timeout 1020 xvfb-run -a -s "-screen 0 1920x1080x24" godot --path . \
+  --rendering-driver opengl3 --resolution "${RESOLUTION:-1170x540}" -- --autoplay --shots="$SHOTS" --clip="$CLIP" \
   --dm-test-url="http://127.0.0.1:$DM_PORT" --idle-test-url="http://127.0.0.1:$IDLE_PORT" \
   --dm-kill-url="http://127.0.0.1:$((DM_PORT + 1))" --dm-kill-pid="$DOOMED_PID" 2>&1 | tee autoplay.log
 # What the server itself counted (pretend dollars), next to what the bot saw from the phone's side.
@@ -47,7 +51,7 @@ kill $DM_PID $DOOMED_PID $IDLE_PID 2>/dev/null || true
 rm -rf "$XDG" "$DM_DIR" dm_server_tests.log
 if command -v ffmpeg >/dev/null && [ -f "$CLIP/fps.txt" ]; then
   ffmpeg -loglevel error -y -framerate "$(cat "$CLIP/fps.txt")" -i "$CLIP/f%04d.jpg" \
-    -vf "fps=30,scale=720:1280:flags=lanczos,setsar=1" -c:v libx264 -pix_fmt yuv420p -crf 26 -movflags +faststart "$SHOTS/gameplay.mp4" \
+    -vf "fps=30,scale=-2:720:flags=lanczos,crop=1280:720,setsar=1" -c:v libx264 -pix_fmt yuv420p -crf 26 -movflags +faststart "$SHOTS/gameplay.mp4" \
     && echo "CLIP VIDEO $SHOTS/gameplay.mp4"
 fi
 rm -rf "$CLIP"

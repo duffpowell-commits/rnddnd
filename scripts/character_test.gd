@@ -319,21 +319,27 @@ func _build_ui() -> void:
 	stick_area.gui_input.connect(_stick_input)
 	stick_area.draw.connect(_draw_stick)
 	root.add_child(stick_area)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", UI.GAP)
+	var col := GridContainer.new()                                   # two to a row on a wide screen: five in a column ran up under BACK
+	col.columns = 2 if UI.is_wide(self) else 1
+	col.add_theme_constant_override("h_separation", UI.GAP)
+	col.add_theme_constant_override("v_separation", UI.GAP)
+	var w := 180.0 * col.columns + UI.GAP * (col.columns - 1)
+	var rows := ceilf(5.0 / col.columns)
 	col.anchor_left = 0.0 if left else 1.0
 	col.anchor_right = col.anchor_left
 	col.anchor_top = 1.0
 	col.anchor_bottom = 1.0
-	col.offset_left = 24 if left else -24 - 180
-	col.offset_right = col.offset_left + 180
-	col.offset_top = -40 - 5 * 84 - 4 * UI.GAP
-	col.offset_bottom = -40
+	col.offset_left = 24.0 if left else -24.0 - w
+	col.offset_right = col.offset_left + w
+	col.offset_top = -40.0 - rows * 84.0 - (rows - 1.0) * UI.GAP
+	col.offset_bottom = -40.0
 	col.add_child(UI.button("JUMP", hero.jump, 84))
 	col.add_child(UI.button("PUNCH", punch, 84))
 	col.add_child(UI.button("DODGE", func(): hero.act("dodge"), 84))
 	col.add_child(UI.button("CROUCH", toggle_crouch, 84))
 	col.add_child(UI.button("AIM", toggle_aim, 84))
+	for b: Button in col.get_children():
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root.add_child(col)
 	var back := UI.button("BACK", func(): get_tree().change_scene_to_file("res://scenes/title.tscn"))
 	back.anchor_left = 0.0

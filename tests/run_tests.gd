@@ -1143,6 +1143,34 @@ func test_rnd_live_dm_is_sent_the_beat_and_nothing_private() -> void:
 		check(str(b.table) == str(rig.table.session), "the table's public code names the table")
 
 
+## Vig, playing build 60: "offline narration runs but no explicit offline indicator". Every seat is told whose words these are.
+func test_rnd_seats_are_told_when_the_dm_is_offline() -> void:
+	var plain := Rig.new(99, true)
+	var alone: RefCounted = plain.join("player", "Solo")
+	alone.act({"t": "start"})
+	check(bool(alone.view.get("dm_off", false)), "no server: the robot DM is offline, and the seat is told")
+	var fake := FakeDM.new()
+	var rig := _live_rig(99, fake)
+	var clock := {"ms": 0}
+	rig.table.narrator.provider.now = func() -> int: return clock.ms
+	var seat: RefCounted = rig.join("player", "Solo")
+	check(not bool(seat.view.get("dm_off", true)), "a server that hasn't been asked yet isn't called offline")
+	seat.act({"t": "start"})
+	check(not bool(seat.view.get("dm_off", true)), "the server speaks: not offline")
+	fake.mode = "down"
+	seat.act({"t": "hand", "item": "torch"})
+	check(bool(seat.view.get("dm_off", false)), "the server is gone and the built-in lines cover: offline")
+	fake.mode = "live"
+	clock.ms += 31000                                              # past the pause it takes after an error
+	seat.act({"t": "listen"})
+	check(not bool(seat.view.get("dm_off", true)), "it answers again: not offline")
+	var human := Rig.new(11)
+	var dm: RefCounted = human.join("dm", "Dee")
+	human.join("player", "Ann")
+	dm.act({"t": "start"})
+	check(not bool(dm.view.get("dm_off", true)), "a person at the DM's seat is never offline")
+
+
 func test_rnd_human_dm_table_never_calls_the_live_dm() -> void:
 	var fake := FakeDM.new()
 	var rig := Rig.new(11)
@@ -2707,6 +2735,113 @@ func test_rnd_a_hero_who_changes_class_changes_body() -> void:
 	await process_frame
 
 
+# ---------------------------------------------------------------- widescreen (Duff, Dec 22 2026: "This should be widescreen")
+
+func test_wide_the_game_is_told_to_stay_sideways() -> void:
+	check(int(ProjectSettings.get_setting("display/window/handheld/orientation")) == DisplayServer.SCREEN_SENSOR_LANDSCAPE,
+		"sideways either way up, by the phone's own sensor, whatever auto-rotate says")
+	var w := int(ProjectSettings.get_setting("display/window/size/viewport_width"))
+	var h := int(ProjectSettings.get_setting("display/window/size/viewport_height"))
+	check(w == 960 and h == 540, "the base canvas is wide (%dx%d)" % [w, h])
+
+
+class FakeActivity:
+	var asked: Array = []
+	func setRequestedOrientation(how: int) -> void:
+		asked.append(how)
+
+
+class FakeRuntime:
+	var app: FakeActivity = null
+	func getActivity() -> FakeActivity:
+		return app
+
+
+## With auto-rotate off, Godot's own landscape won't turn end for end; the game asks Android for the one that does, first thing.
+func test_wide_the_phone_is_asked_for_both_ways_up() -> void:
+	var Sideways = preload("res://scripts/sideways.gd")
+	var phone := FakeRuntime.new()
+	check(not Sideways.ask(null) and not Sideways.ask(phone), "nothing to ask off a phone, or before there is an app")
+	phone.app = FakeActivity.new()
+	check(Sideways.ask(phone) and phone.app.asked == [6], "sensorLandscape: %s" % str(phone.app.asked))
+	check(FileAccess.get_file_as_string("res://scripts/boot.gd").contains("sideways.gd\").ask(Engine.get_singleton(\"AndroidRuntime\")"), "the boot screen asks")
+
+
+## An iPhone's browser can't be told to turn, so the page turns the game. The preset must carry the script unchanged.
+func test_wide_an_upright_browser_gets_the_game_turned() -> void:
+	var cfg := ConfigFile.new()
+	check(cfg.load("res://export_presets.cfg") == OK, "export presets load")
+	var js := FileAccess.get_file_as_string("res://web/portrait_rotate.js")
+	check(js.length() > 2000, "the script is there")
+	for sec in cfg.get_sections():
+		if str(cfg.get_value(sec, "platform", "")) == "Web":
+			check(str(cfg.get_value(sec + ".options", "html/head_include", "")).contains(js), "the page carries web/portrait_rotate.js, unchanged")
+			check(int(cfg.get_value(sec + ".options", "html/canvas_resize_policy", -1)) == 2, "the canvas follows the window, whose sides the script swaps")
+
+
+## Pairs of buttons side by side, a slider kept with its name, nothing lost and nothing out of order.
+func test_wide_sheets_pair_up_their_buttons() -> void:
+	var box := VBoxContainer.new()
+	root.add_child(box)
+	box.add_child(UI.label("TITLE"))
+	var made: Array = []
+	for t in ["A", "B", "C"]:
+		made.append(UI.button(t))
+		box.add_child(made[-1])
+	box.add_child(UI.label("LOUDNESS"))
+	var s := HSlider.new()
+	box.add_child(s)
+	UI.two_up(box)
+	check(made[0].get_parent() == made[1].get_parent() and made[0].get_parent() != box, "A and B share a row")
+	check(made[2].get_parent() != box and s.get_parent().get_parent() == made[2].get_parent() and (s.get_parent().get_child(0) as Label).text == "LOUDNESS", "C sits beside the slider, and the slider keeps its name")
+	check(box.get_child_count() == 3 and box.get_child(1) == made[0].get_parent(), "the title, then two rows, in order (%d)" % box.get_child_count())
+	box.free()
+
+
+## The bot's look at the room (autoplay.gd WIDE VIEW) must catch what it is there for. The bad ones are real: the story card of
+## 3faa55d at the largest text, and a sword pushed off the end of the screen.
+func test_wide_the_view_check_catches_a_covered_or_missing_sword() -> void:
+	var Bot = preload("res://scripts/autoplay.gd")
+	var screen := Rect2(0, 0, 1170, 540)
+	var sword: PackedVector2Array = [Vector2(705, 58), Vector2(714, 120), Vector2(733, 200), Vector2(750, 280), Vector2(768, 350)]
+	var lamp: PackedVector2Array = [Vector2(340, 260), Vector2(460, 220), Vector2(400, 400)]
+	var held := {"the weapon": sword, "the other hand": lamp}
+	var tile: PackedVector2Array = [Vector2(585, 445), Vector2(460, 445), Vector2(712, 445), Vector2(585, 392), Vector2(585, 504)]
+	var fine := {"the story card": Rect2(783, 94, 336, 180), "the button END TURN": Rect2(835, 354, 284, 64), "the roll": Rect2(213, 14, 422, 110)}
+	check(Bot.view_faults(held, tile, fine, screen).is_empty(), "today's layout is clear: %s" % str(Bot.view_faults(held, tile, fine, screen)))
+	var old := Bot.view_faults(held, tile, {"the story card": Rect2(255, 92, 660, 146)}, screen)
+	check(old.size() == 2 and "the weapon is 40% under the story card" in old, "the old card over the blade and the lantern's hook: %s" % str(old))
+	check("the tile ahead is 80% under the roll" in Bot.view_faults(held, tile, {"the roll": Rect2(359, 420, 452, 106)}, screen), "a roll over the tile ahead")
+	var pushed: PackedVector2Array = []
+	for p in sword:
+		pushed.append(p + Vector2(420, 0))
+	check("the weapon is 40% off the screen" in Bot.view_faults({"the weapon": pushed, "the other hand": lamp}, tile, {}, screen), "a sword off the end")
+	check("the tile ahead is 100% off the screen" in Bot.view_faults(held, [Vector2(585, 560), Vector2(500, 545)], {}, screen), "a tile below the bottom edge")
+	check("the tile ahead is 20% under a corner" in Bot.view_faults(held, tile, {"a corner": Rect2(705, 420, 200, 100)}, screen), "a panel on the ring's rim alone")
+	check("the tile ahead is 20% off the screen" in Bot.view_faults(held, tile, {}, Rect2(0, 0, 1170, 500)), "the ring's near edge off the bottom")
+	var blade: PackedVector2Array = [Vector2(700, 60), Vector2(724, 60), Vector2(768, 350)]      # one long triangle: a corner at each end, nothing between
+	var strip := {"a strip across the middle": Rect2(600, 200, 300, 8)}
+	check(Bot.view_faults({"the weapon": blade, "the other hand": lamp}, tile, strip, screen).is_empty(), "its corners alone miss a strip across the middle")
+	check(Bot.view_faults({"the weapon": Bot.filled(blade, 400.0, Bot.GRID), "the other hand": lamp}, tile, strip, screen).size() == 1, "filled in, it is caught")
+	check("the other hand isn't there" in Bot.view_faults({"the weapon": sword, "the other hand": PackedVector2Array()}, tile, {}, screen), "an empty hand that should hold something")
+
+
+## A button's words are fitted before the button is in the scene, when its theme is still Godot's own: SHEET split at the largest text.
+func test_wide_fitted_buttons_never_split_a_word() -> void:
+	var b := UI.button("SHEET")
+	UI.fit_button(b, 34, 96.0, 64.0)
+	check(UI.head().get_string_size("SHEET", HORIZONTAL_ALIGNMENT_LEFT, -1, b.get_theme_font_size("font_size")).x <= 96.0 - 32.0, "SHEET fits a 96-wide button in the buttons' own font and margins")
+	b.free()
+
+
+func test_wide_the_camera_hole_moves_both_ends_in() -> void:
+	UI.cutout = 57.0
+	check(UI.edge(root) == 63.0, "controls clear the hole at either end, however the phone was turned")
+	UI.cutout = 0.0
+	check(UI.edge(root) == 20.0, "and a screen without one keeps a thumb's margin")
+	UI.cutout = -1.0
+
+
 # ---------------------------------------------------------------- the browser's save (Vig's play test, Dec 23)
 
 ## Stands in for the browser's own store (save_game.gd BOX_JS): keeps what it is given, or loses it
@@ -2891,3 +3026,85 @@ func test_rnd_the_apps_clear_still_removes_the_file() -> void:
 	save.clear()
 	check(not FileAccess.file_exists(save.path) and not save.exists(), "and gone")
 	save.free()
+
+
+## Found by playing 805d354 (Dec 23 2026): beside the open door the button still said OPEN, and a tap shut it. Then Vig's
+## review of c1c060f: with a friend standing in the doorway it offered SHUT THE DOOR, and the host refused. So from every
+## tile, with a friend in the doorway or not, what the phone offers is what the host does.
+func test_wide_the_door_button_offers_what_the_host_will_do() -> void:
+	var s := Rules.new_state(7)
+	var me := Rules.add_hero(s, "s1", "A")
+	var pal := Rules.add_hero(s, "s2", "B")
+	for id in Rules.mobs(s):
+		s.actors[id].alive = false
+	s.phase = "explore"
+	s.order = [me, pal]
+	s.turn = 0
+	s.flags.first_roll = true
+	var seen := {}
+	var wrong: Array = []
+	for y in 8:
+		for x in 14:
+			if not Rules.tile(x, y) in [".", "D", "x"]:
+				continue
+			for bits in 16:
+				var there := bool(bits & 8)
+				if there and Rules.tile(x, y) == "D":
+					continue
+				s.actors[me].x = x
+				s.actors[me].y = y
+				s.actors[pal].x = 7 if there else 1                       # the doorway, or far away
+				s.actors[pal].y = 2 if there else 6
+				s.flags.door = there or bool(bits & 1)                     # nobody stands in a shut door
+				s.flags.chest = bool(bits & 2)
+				s.acted = bool(bits & 4)
+				var v := Rules.view_for(s, "player", "s1")
+				var offers: bool = Rules.context_action(v) == "open"
+				var shuts: bool = offers and Rules.would_shut(v)
+				var t: Dictionary = s.duplicate(true)
+				var did: bool = Rules._interact(t, me) == ""
+				var shut: bool = did and bool(s.flags.door) and not bool(t.flags.door)
+				if offers != did or shuts != shut:
+					wrong.append([x, y, bits, offers, did, shuts, shut])
+				seen["%s %s" % ["offered" if offers else "not offered", "shut" if shut else ("friend in the doorway" if there else "")]] = true
+	check(wrong.is_empty(), "the button and the host agree everywhere: %s" % str(wrong.slice(0, 4)))
+	check(seen.has("offered shut") and seen.has("not offered friend in the doorway") and seen.has("offered friend in the doorway"), "all kinds were met: %s" % str(seen.keys()))
+	# The two by the door, by hand.
+	s.actors[me].x = 6
+	s.actors[me].y = 2
+	s.actors[pal].x = 7
+	s.actors[pal].y = 2
+	s.flags.door = true
+	s.flags.chest = false
+	s.acted = false
+	check(Rules.context_action(Rules.view_for(s, "player", "s1")) == "" and Rules._interact(s, me) != "" and bool(s.flags.door), "a friend in the doorway: nothing in reach, and the door stays")
+	s.actors[me].x = 8
+	var v8 := Rules.view_for(s, "player", "s1")
+	check(Rules.context_action(v8) == "open" and not Rules.would_shut(v8), "from inside, the button is about the chest")
+
+
+## Vig's review of c1c060f: a whisper stayed on the story card under every later public line.
+func test_wide_a_whisper_leaves_the_card_with_the_next_public_line() -> void:
+	var rig := Rig.new(11)
+	var ann: RefCounted = rig.join("player", "Ann")
+	var bo: RefCounted = rig.join("player", "Bo")
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var tv: RefCounted = rig.join("tv", "TV")
+	var mine := func(c: RefCounted) -> String: return str(Rules.card_lines(c.view.log).mine)
+	var said := func(c: RefCounted) -> String: return str(Rules.card_lines(c.view.log).said)
+	dm.act({"t": "start"})
+	ann.act({"t": "hand", "item": "torch"})
+	bo.act({"t": "hand", "item": "blade"})
+	dm.act({"t": "say", "text": "The stairs creak."})
+	dm.act({"t": "whisper", "to": ann.seat, "text": "The red scarf is yours."})
+	check(mine.call(ann) == "Whisper: The red scarf is yours." and said.call(ann) == "The stairs creak.", "Ann reads it under the line it came after")
+	check(mine.call(bo) == "" and mine.call(tv) == "", "Bo's card and the TV's show no whisper")
+	dm.act({"t": "say", "text": "Something drips."})
+	check(mine.call(ann) == "" and said.call(ann) == "Something drips.", "the next public line takes its place")
+	check("The red scarf is yours." in JSON.stringify(ann.view.log), "Ann's log still has it")
+	for c in [bo, tv]:
+		check(said.call(c) == "Something drips." and mine.call(c) == "" and not "red scarf is yours" in JSON.stringify(c.view.log), "and the others never had it")
+	dm.act({"t": "whisper", "to": bo.seat, "text": "Not you."})
+	check(mine.call(bo) == "Whisper: Not you." and mine.call(ann) == "" and mine.call(tv) == "", "a new whisper is Bo's alone, and Ann's old one doesn't come back")
+	var card: Dictionary = Rules.card_lines([{"kind": "hint", "vis": "dm", "text": "Say this"}, {"kind": "say", "vis": "all", "text": "Said"}])
+	check(str(card.mine) == "Prompt: Say this", "a human DM's prompt card is not a whisper and stays")

@@ -47,7 +47,7 @@ static func open(parent: Node) -> VBoxContainer:
 	box.add_child(UI.label("REPORT A BUG", 28, UI.ACCENT))
 	box.add_child(UI.label("What went wrong? Build and phone details are added for you.", 18, UI.DIM))
 	var note := TextEdit.new()
-	note.custom_minimum_size = Vector2(0, 200)
+	note.custom_minimum_size = Vector2(0, 200 if not UI.is_wide(parent) else 130)
 	note.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	note.placeholder_text = "I tapped... and then..."
 	note.add_theme_font_size_override("font_size", UI.font_size(20))

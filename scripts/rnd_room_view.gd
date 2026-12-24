@@ -34,6 +34,10 @@ const RIGHT_AT := Vector3(0.195, -0.4, -0.6)
 const RIGHT_TURN := Vector3(-14.0, 14.0, -3.0)
 const LEFT_AT := Vector3(-0.17, -0.37, -0.58)
 const LEFT_TURN := Vector3(-6.0, -10.0, -9.0)
+## The same on a screen held sideways: a lower, much wider picture. The hands sit between the two thumb clusters.
+const WIDE_FOV := 56.0
+const WIDE_RIGHT_AT := Vector3(0.235, -0.30, -0.6)
+const WIDE_LEFT_AT := Vector3(-0.215, -0.275, -0.58)
 const HAND_SIZE := 0.62                 # the kit's hands are life size; this fits them to the lens
 const HAND_RAISE := Vector3(0, 0.10, 0)
 const HANDS_LAYER := 2                 # render layer of the things in your hands: your own torch must not white them out
@@ -52,6 +56,7 @@ var walk_speed := 9.0
 var turn_speed := 9.0
 var torch_energy := 2.1
 var fp_fov := 74.0
+var _wide := false                      # the screen is held sideways
 var swing_time := 0.55                 # seconds a first-person swing takes
 var shake := 1.0                       # how hard the view jolts when you are hit
 var lunge := 1.0                       # how far a skeleton steps in when it swings (tiles x 0.3)
@@ -522,7 +527,8 @@ func _update_camera(dt: float) -> void:
 		_cam_yaw = lerp_angle(_cam_yaw, want, minf(1.0, turn_speed * dt))
 		# Off-axis view: the eye line sits in the middle of the screen ABOVE the control deck, not
 		# behind it. Same field of view; the picture is only slid up by half the deck's height.
-		var near_h := 2.0 * cam.near * tan(deg_to_rad(fp_fov) * 0.5)
+		_wide = get_viewport().get_visible_rect().size.aspect() > 1.0
+		var near_h := 2.0 * cam.near * tan(deg_to_rad(fp_fov if not _wide else fp_fov - 74.0 + WIDE_FOV) * 0.5)
 		cam.set_frustum(near_h, Vector2(0, -near_h * deck * 0.5), cam.near, cam.far)
 		cam.h_offset = 0.0
 		cam.v_offset = 0.0
@@ -575,10 +581,18 @@ func add_trauma(x: float) -> void:
 	_trauma = minf(1.0, _trauma + x)
 
 
+var striker := ""                       # who struck the last blow shown
+
+## True while the last blow is still being shown: the step in, the flash, the jolt, your own swing.
+func blow_showing() -> bool:
+	return hurt > 0.02 or _recoil > 0.0 or _swing < 1.0 or _actors.values().any(func(e): return float(e.lunge) > 0.0 or float(e.flash) > 0.0)
+
+
 ## One attack roll, shown: the attacker steps in, the target flashes, a number floats up, sparks
 ## fly, and in first person your own weapon swings or your view takes the blow. Look only: the
 ## roll was made by the rules before any of this runs.
 func _strike_fx(who: String, target: String, die: Dictionary) -> void:
+	striker = who
 	var hit := bool(die.get("ok", false))
 	var crit := str(die.get("label", "")) == "CRIT"
 	var from: Dictionary = _actors[who]
@@ -754,9 +768,9 @@ func _hands(dt: float) -> void:
 	var sway := Vector3(sin(_bob * 0.5) * (0.014 if walking else 0.004), absf(sin(_bob)) * (0.022 if walking else 0.006), 0)
 	var k := swing_pose(_swing)
 	var flinch := Vector3(0, -0.13, 0.07) * _recoil
-	_vm_right.position = RIGHT_AT + sway + (k[0] as Vector3) + flinch
+	_vm_right.position = (WIDE_RIGHT_AT if _wide else RIGHT_AT) + sway + (k[0] as Vector3) + flinch
 	_vm_right.rotation_degrees = RIGHT_TURN + (k[1] as Vector3) + Vector3(12, 0, -9) * _recoil
-	_vm_left.position = LEFT_AT + Vector3(-sway.x, sway.y * 0.8, 0) + flinch
+	_vm_left.position = (WIDE_LEFT_AT if _wide else LEFT_AT) + Vector3(-sway.x, sway.y * 0.8, 0) + flinch
 	_vm_left.rotation_degrees = LEFT_TURN + Vector3(8, 0, 7) * _recoil
 
 
@@ -817,6 +831,7 @@ func moving() -> bool:
 	return false
 
 
+const RING_OUT := 1.02                  # the lit ring's outer edge; the bot checks all of it is in sight
 ## Light up the tiles the active hero can walk to this turn. Shape cue: a ring, not only a colour.
 func show_reach(cells: Dictionary, color: Color) -> void:
 	for c in _reach.get_children():
@@ -827,7 +842,7 @@ func show_reach(cells: Dictionary, color: Color) -> void:
 		var m := MeshInstance3D.new()
 		var ring := TorusMesh.new()
 		ring.inner_radius = 0.85
-		ring.outer_radius = 1.02
+		ring.outer_radius = RING_OUT
 		ring.rings = 20
 		ring.ring_segments = 4
 		m.mesh = ring

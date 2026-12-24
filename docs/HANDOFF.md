@@ -1,5 +1,25 @@
 # Handoff: rnddnd (newest first)
 
+**Dec 22 2026, widescreen (Duff: "This should be widescreen"; "unless specified our games will be made widescreen as a standard"),
+branch `claude/rnddnd-wide` on top of the faces:** the game is played sideways. Base canvas 960 x 540, controls in the two lower
+corners (`game.gd` `_thumbs`), sheets pair their buttons up and scroll only when they must (`UI.sheet`, `UI.two_up`), and
+everything keeps clear of the camera hole at either end (`UI.edge`). The table screen (TV) keeps its own finer canvas (`TV_CANVAS`).
+Android: Godot writes userLandscape, so `sideways.gd` asks for sensorLandscape at boot (turns end for end with auto-rotate off).
+Browser: `web/portrait_rotate.js` turns the game on an upright phone; it is inlined in `export_presets.cfg` and a test keeps the two
+equal. `tools/check_orientation.py` reads the finished APK and page (CI). `tools/town/wide_shots.tscn` pictures every screen.
+The upright layouts are still there for a narrow window. Never seen on a real phone or in Safari yet.
+Vig on `3faa55d`: the largest text covered much of the blade, and the checks couldn't fail for it. While you play, the story now has
+its own column right of the weapon (`_story_side`, `STORY_IN`), the roll sits between PAUSE and the weapon, and the corners narrow
+when what you hold needs the room (`_corner_w`). The bot's WIDE VIEW projects every weapon and left-hand item of all five heroes and
+fails for anything off the screen or under a panel (4 text sizes, both hands, 3 shapes, longest DM lines, a roll showing); TOUCH TURN
+plays whole turns by finger. `--autoplay --only-wide` runs just these in about 2 minutes. The browser page only turns if touches and
+clicks can be turned too, checks every one as it comes, and never lets a half-turned one reach the game
+(`web/portrait_rotate.test.mjs`, 16 tests); it says how it went in `data-rnddnd-turn` on the html element.
+From Vig's play of builds 60 and 61: your turn is announced once the blow before it has landed (`_blow_first`, "SKELETON STRIKES"
+meanwhile; the buttons work at once), the story card says OFFLINE DM while the built-in lines speak (`dm_off` in every view,
+`rnd_table.gd` `dm_offline`), captions stand in the left corner clear of the lantern (`Subs.dock`), and SETTINGS stays where it was
+when the text size changes.
+
 **Dec 22 2026, faces you can tell apart and hands that hold on (Vig's review: "Similar faces and awkward weapon grips"), branch
 `claude/rnddnd-faces-2` on top of the hands:** each hero has their own skull, jaw, nose, brow and expression; the bard is the same man,
 less cross. Every carrying hand closes round its piece in every move; the knight, mage and barbarian have new pick-screen grips.

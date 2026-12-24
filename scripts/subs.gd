@@ -49,8 +49,28 @@ func say(line: String) -> void:
 ## Move the caption bar (0 = top of the screen, 1 = bottom). Game screens with tall thumb controls
 ## lift it clear of them; 0.78 is the template's place.
 func place(at: float) -> void:
+	_bg.anchor_left = 0.05
+	_bg.anchor_right = 0.95
 	_bg.anchor_top = at
 	_bg.anchor_bottom = at
+	_bg.offset_left = 0.0
+	_bg.offset_right = 0.0
+	_bg.offset_top = 0.0
+	_bg.offset_bottom = 0.0
+	_bg.grow_vertical = Control.GROW_DIRECTION_END
+
+
+## Give the caption bar a column of its own, in canvas units: from `left` to `right`, standing on `foot` and growing upward.
+func dock(left: float, right: float, foot: float) -> void:
+	_bg.anchor_left = 0.0
+	_bg.anchor_right = 0.0
+	_bg.anchor_top = 0.0
+	_bg.anchor_bottom = 0.0
+	_bg.offset_left = left
+	_bg.offset_right = right
+	_bg.offset_top = foot
+	_bg.offset_bottom = foot
+	_bg.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 
 func cue(sound: String) -> void:
