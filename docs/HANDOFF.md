@@ -115,6 +115,8 @@ scope contract (Google Doc "rnddnd — Slice 2 Scope Contract", locked 10:36 AM 
   which also turns on the live DM); an Android link that opens the app (the link opens the browser
   build; app users type the code); rooms don't hibernate yet; a modified client could claim to be
   an app and learn the heir key.
+- No key, proof or name is ever in a room's URL (Cloudflare logs URLs): a host and a claim dial with `?as=` only and say
+  who they are in their first message (`Relay.who`, `Net.claim_who`, `Room.dial` / `_fromKnock`), within 10 s.
 
 **State, Dec 21 2026 (Claude, builder):** slice 1 after Duff's scope lock is on
 `duff/wizardly-fermat-6uzgn0`, built on top of PR #1's reviewed head `7e865b6`. Not merged.

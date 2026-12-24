@@ -8,7 +8,7 @@ import { DurableObject } from "cloudflare:workers";
 import { createCore, handleFetch, CORS } from "./dm_server.mjs";
 import { Ledger, capFor, kindOf } from "./lib/ledger.mjs";
 import { load } from "./lib/providers.mjs";
-import { Room, TableCounter, LIMITS, word, socketParams, codeFromPath } from "./lib/relay.mjs";
+import { Room, TableCounter, LIMITS, word, dialAs, codeFromPath } from "./lib/relay.mjs";
 
 const log = (what, extra = {}) => console.log(JSON.stringify({ what, ...extra }));
 
@@ -73,7 +73,7 @@ export class TableRoom extends DurableObject {
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return json(426, { error: "websocket only" });
     const [client, server] = Object.values(new WebSocketPair());
     server.accept();
-    const res = this.room.attach(server, socketParams(request.url));
+    const res = this.room.dial(server, dialAs(request.url));
     if (!res.ok) {
       server.close(res.code, res.why);
     } else {

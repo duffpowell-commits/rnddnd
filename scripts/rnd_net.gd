@@ -71,6 +71,7 @@ var took_over := 0                        # times this phone took a table over (
 var _claim_ws: WebSocketPeer
 var _claim_open := false
 var _claim_code := ""
+var _claim_who := {}                      # what the claim says first: the takeover key and this seat's proof
 var _claim_cool := 0.0
 var lan_port := LAN_PORT
 var device_id := ""
@@ -373,19 +374,29 @@ func _start_claim(heir: Dictionary) -> void:
 	_claim_code = str(heir.get("code", ""))
 	_claim_ws = WebSocketPeer.new()
 	_claim_open = false
-	var url := "%s/v1/table/%s?as=claim&heir=%s&id=%s&score=%d&name=%s&seat=%s" % [Relay.ws_base(server_base()), _claim_code,
-		str(heir.get("heir", "")).uri_encode(), device_id, Election.score(me), str(client.player_name).uri_encode(),
-		Table.seat_proof(my_role, str(client.token))]
-	if _claim_ws.connect_to_url(url) != OK:
+	_claim_who = claim_who(heir, Election.score(me))
+	if _claim_ws.connect_to_url(claim_url(_claim_code)) != OK:
 		_claim_ws = null
 		_claim_cool = 10.0
+
+
+func claim_url(code: String) -> String:
+	return "%s/v1/table/%s?as=claim" % [Relay.ws_base(server_base()), code]
+
+
+## The first thing a claim says. The takeover key and the seat proof go here and never in the URL,
+## which ends up in logs.
+func claim_who(heir: Dictionary, score: int) -> Dictionary:
+	return {"t": "who", "heir": str(heir.get("heir", "")), "seat": Table.seat_proof(my_role, str(client.token)),
+		"id": device_id, "score": score, "name": str(client.player_name)}
 
 
 func _claim_tick() -> void:
 	_claim_ws.poll()
 	var st := _claim_ws.get_ready_state()
-	if st == WebSocketPeer.STATE_OPEN:
+	if st == WebSocketPeer.STATE_OPEN and not _claim_open:
 		_claim_open = true
+		_claim_ws.send_text(JSON.stringify(_claim_who))
 	while _claim_ws.get_available_packet_count() > 0:
 		var m: Variant = JSON.parse_string(_claim_ws.get_packet().get_string_from_utf8())
 		if not m is Dictionary:
