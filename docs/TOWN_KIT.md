@@ -71,7 +71,9 @@ The light set: `tools/town/src/lowtown.sh`.
 A hero's body is baked by `looks.py`, not by `party.py` or `bard.py` alone: `python3 looks.py knight3 2048 && python3 skin.py knight3`
 (`knight2` is today's outfit and comes out as plain `knight`). It puts the same neck (`neck2`) on everyone, lower and further forward, so no
 head stands on a post. Cloaks are a part named `clk`: they hang from the back and don't follow the arms. The barbarian's chest and arms
-are one skin (`bare`), or his shoulders open when he lifts them.
+are one skin (`bare`), or his shoulders open when he lifts them. In the light set `looks.py` keeps faces, hands, boots and
+hats finer than the rest (`keep`): thinned like a cloak, fingers sink into a staff, a boot comes off its sole and a beret folds up.
+All fifteen on the pick screen: `docs/renders/town_outfits.jpg`.
 
 ## Limits the tests hold
 A piece at most 8,000 triangles (light 2,600), a body at most 50,000 (light 16,000), every piece has its mesh and three paint files, and every
