@@ -892,11 +892,13 @@ func _hero_pick(box: VBoxContainer) -> void:
 	for h in Rules.HEROES:
 		var cls := str(h.cls)
 		var holder := ""
+		var look := Growth.look(_net.client.heroes.get(cls, {}))      # as far as this phone has brought them
 		for id in view.actors:
 			var a: Dictionary = view.actors[id]
 			if id != me() and str(a.get("kind", "")) == "pc" and str(a.cls) == cls:
 				holder = str(a.name)
-		var b := HeroTile.make(h, holder, cls == mine, func(): _net.client.act({"t": "pick", "cls": cls}))
+				look = Growth.look_of(a)
+		var b := HeroTile.make(h, holder, cls == mine, func(): _net.client.act({"t": "pick", "cls": cls}), look)
 		grid.add_child(b)
 	box.add_child(grid)
 	var line := UI.label("%s: %s" % [str(Rules.hero_info(mine).get("name", "")).to_upper(),

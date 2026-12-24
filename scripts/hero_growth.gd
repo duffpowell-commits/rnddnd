@@ -120,7 +120,7 @@ static func night_card(night: Dictionary, wide: bool) -> Control:
 	var who := VBoxContainer.new()
 	who.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var pic := TextureRect.new()
-	pic.texture = load(Town.portrait(str(night.cls)))
+	pic.texture = load(Town.portrait(str(night.cls), int(night.look_to)))
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	pic.custom_minimum_size = Vector2(118, 118) if wide else Vector2(92, 110)

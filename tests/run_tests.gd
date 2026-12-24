@@ -1841,6 +1841,9 @@ func _town_names() -> Array[String]:
 		for k in d:
 			if str(d[k]) != "":
 				out.append(str(d[k]))
+	for k in RoomView.FIST:
+		for look in [1, 3]:
+			out.append(Town.dressed(RoomView.FIST[k], look))
 	return out
 
 
@@ -1878,8 +1881,9 @@ func test_town_bodies_can_play_every_move_the_room_asks_for() -> void:
 
 func _town_bodies(light: bool, limit: int) -> void:
 	Town.light = light
-	for cls in RoomView.BODY:
-		var name: String = RoomView.BODY[cls]
+	for one in _town_dressed():
+		var cls: String = one[0]
+		var name: String = one[1]
 		check(Town.has_body(name), "no body for " + name)
 		if not Town.has_body(name):
 			continue
@@ -1894,6 +1898,18 @@ func _town_bodies(light: bool, limit: int) -> void:
 		var tris: int = (b.find_child("Mesh", true, false) as MeshInstance3D).mesh.surface_get_array_index_len(0) / 3
 		check(tris <= limit, "%s is %d triangles (limit %d)" % [name, tris, limit])
 		b.free()
+
+
+## Everyone the room can show, in everything they can wear: [class, body].
+func _town_dressed() -> Array:
+	var out := []
+	for cls in RoomView.BODY:
+		var seen := {}
+		for look in [1, 2, 3]:
+			seen[Town.dressed(RoomView.BODY[cls], look)] = true
+		for name in seen:
+			out.append([cls, name])
+	return out
 
 
 ## Where a clip puts every bone at time t, in the body's own space (no scene tree needed).
@@ -2331,8 +2347,9 @@ func test_town_pose_puts_the_carried_thing_where_the_pose_wants_it() -> void:
 ## The lobby's hero buttons show who you are picking.
 func test_town_every_hero_has_a_picture_for_the_pick_screen() -> void:
 	var seen := {}
-	for h in Rules.HEROES:
-		var f: String = Town.portrait(h.cls)
+	for one in Rules.HEROES.size() * 3:
+		var h: Dictionary = Rules.HEROES[one / 3]
+		var f: String = Town.portrait(h.cls, one % 3 + 1)
 		check(ResourceLoader.exists(f), "no picture of the " + str(h.cls))
 		if ResourceLoader.exists(f):
 			var t: Texture2D = load(f)
@@ -2417,9 +2434,10 @@ func test_town_every_hand_closes_on_what_it_holds() -> void:
 	for light in [false, true]:
 		Town.light = light
 		var shafts := {}
-		for cls in RoomView.BODY:
-			var name: String = RoomView.BODY[cls]
-			var piece := str(Town.HOLDS.get(name, ""))
+		for one in _town_dressed():
+			var cls: String = one[0]
+			var name: String = one[1]
+			var piece := str(Town.HOLDS.get(Town.person(name), ""))
 			if piece == "":
 				continue
 			var b := Town.body(name)
@@ -2452,11 +2470,12 @@ func test_town_every_hand_closes_on_what_it_holds() -> void:
 				var moved := rest.affine_inverse() * Transform3D(Basis(), by) * rest * on
 				check(_town_hold_fault(b, right, held, hand * moved, g0) != "", "%s with the piece moved %s in the hand is caught (light %s)" % [name, by, light])
 			b.free()
-		for h in Rules.HEROES:                                         # and on the pick screen, through a whole breath
+		for one in Rules.HEROES.size() * 3:                            # and on the pick screen, through a whole breath, in every outfit
+			var h: Dictionary = Rules.HEROES[one / 3]
 			var prop := Town.pose_prop(h.cls)
 			if h.cls == "bard":
 				continue                                             # a lute isn't gripped
-			var b := Town.pose(h.cls)
+			var b := Town.pose(Town.dressed(h.cls, one % 3 + 1))
 			var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
 			var long: float = (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).get_animation("Pose").length
 			for side in {"knight": ["r", "l"], "barbarian": ["r", "l"]}.get(h.cls, ["r"]):
@@ -2550,8 +2569,9 @@ func _town_touches(held: PackedVector3Array, fist: PackedVector3Array) -> bool:
 func test_town_every_fist_touches_what_it_holds() -> void:
 	for light in [false, true]:
 		Town.light = light
-		for cls in RoomView.FIST:
-			var fist: Mesh = load(Town.file(RoomView.FIST[cls], "res"))
+		for one in RoomView.FIST.size() * 3:
+			var cls: String = RoomView.FIST.keys()[one / 3]
+			var fist: Mesh = load(Town.file(Town.dressed(RoomView.FIST[cls], one % 3 + 1), "res"))
 			for what in [RoomView.WEAPON[cls]] + RoomView.LEFT.values():
 				check(_town_touches(_town_faces(what), fist.get_faces()), "%s touches the %s's hand (light %s)" % [what, cls, light])
 			var stem := CylinderMesh.new()                       # the old key's stem: it must not pass
@@ -2580,6 +2600,50 @@ func test_town_every_fist_touches_what_it_holds() -> void:
 						and held.transform == fist.transform, "%s with %s: %s in %s (light %s)" % [cls, item, held.mesh.resource_path.get_file(), fist.mesh.resource_path.get_file(), light])
 		rv.free()
 	st.values["low_graphics"] = was
+
+
+## Heroes grow: what you've earned is what everyone sees, on the body, on your own hands, in the lobby and on the night's card.
+func test_grow_the_outfit_follows_the_look() -> void:
+	check(Town.dressed("knight", 1) == "knight1" and Town.dressed("knight", 2) == "knight" and Town.dressed("fist_bard", 3) == "fist_bard3" and Town.dressed("guest", 3) == "guest",
+		"worn, today's, grand; the dead have one outfit")
+	for bad in [0, -4, 9]:
+		check(Town.has_body(Town.dressed("mage", bad)), "a look of %d still has a body" % bad)
+	check(Town.person("fist_rogue3") == "fist_rogue" and Town.person("barbarian1") == "barbarian", "and who it is, whatever they wear")
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:
+		st.values["low_graphics"] = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		for h in Rules.HEROES:
+			for rec in [[{}, 1, "1"], [{"blade": 8}, 2, ""], [{"blade": 15, "torch": 8}, 3, "3"]]:
+				var s := Rules.new_state(5)
+				Rules.add_hero(s, "s1", "", {h.cls: rec[0]})
+				Rules.apply(s, {"seat": "s1", "role": "player"}, {"t": "pick", "cls": h.cls})
+				var v := Rules.view_for(s, "player", "s1")
+				rv.watch = "pc_1"
+				rv.sync(v)                                                  # the same seat, the same class, another look: the body changes too
+				var body: Node3D = rv._actors.pc_1.node
+				var paint: ShaderMaterial = (body.find_child("Mesh", true, false) as MeshInstance3D).material_override
+				var dir := "town_lo" if light else "town"
+				check((paint.get_shader_parameter("t_col") as Texture2D).resource_path == "res://assets/models/%s/rnddnd_town_body_%s%s_col_v1.webp" % [dir, h.cls, rec[2]],
+					"%s at look %d wears it (light %s): %s" % [h.cls, rec[1], light, (paint.get_shader_parameter("t_col") as Texture2D).resource_path.get_file()])
+				rv.mode = "fp"
+				rv._hands(0.0)
+				var fist := rv._vm_right.get_child(1) as MeshInstance3D
+				check(fist.mesh.resource_path.get_file() == "rnddnd_town_fist_%s%s_v1.res" % [h.cls, rec[2]], "and on their own hands: " + fist.mesh.resource_path.get_file())
+				check(RoomView.WEAPON[h.cls] in (rv._vm_right.get_child(0) as MeshInstance3D).mesh.resource_path, "with the same weapon")
+				check(Town.pose_prop(h.cls + rec[2]) == Town.pose_prop(h.cls), "and the same pose")
+		rv.free()
+	st.values["low_graphics"] = was
+	var night := Growth.settle({"cls": "mage", "hand": "torch", "rec": {"torch": 7}, "learn": {"torch": 3}}, 0, false)
+	var card: Control = load("res://scripts/hero_growth.gd").night_card(night, true)
+	var pic := card.find_children("*", "TextureRect", true, false)[0] as TextureRect
+	check(pic.texture.resource_path == Town.portrait("mage", 2) and int(night.look_from) == 1, "the card shows the outfit the night earned: " + pic.texture.resource_path.get_file())
+	card.free()
+	var tile: Button = load("res://scripts/hero_tile.gd").make(Rules.HEROES[0], "", true, func(): pass, 3)
+	check((tile.find_child("Picture", true, false) as TextureRect).texture.resource_path == Town.portrait(Rules.HEROES[0].cls, 3), "and the lobby's button too")
+	tile.free()
 
 
 ## Codex on bba71ad: a hero could carry one weapon on the body and another in first person. hand_axe and prop_axe are the same axe.

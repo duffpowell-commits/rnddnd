@@ -1,5 +1,5 @@
 extends SceneTree
-## The five small pictures on the lobby's hero buttons: each hero in their own pose against the cellar wall.
+## The fifteen small pictures on the lobby's hero buttons (five heroes, three outfits): each hero in their own pose against the cellar wall.
 ## xvfb-run godot --path . --rendering-driver opengl3 --script tools/town/pick_pictures.gd -- <out folder>
 ## Then convert to assets/ui/rnddnd_ui_hero_<name>_v1.webp (docs/TOWN_KIT.md, "Hero buttons").
 const Town = preload("res://scripts/rnd_town.gd")
@@ -43,8 +43,9 @@ func go() -> void:
 	view._hand_light.light_energy = 1.2
 	Town.set_fill(0.36)
 	var cam: Camera3D = view.cam
-	for who in FRAME:
-		var f: Array = FRAME[who]
+	for one in FRAME.size() * 3:
+		var f: Array = FRAME.values()[one / 3]
+		var who := Town.dressed(FRAME.keys()[one / 3], one % 3 + 1)
 		var b := Town.pose(who)
 		root.add_child(b)
 		b.position = at

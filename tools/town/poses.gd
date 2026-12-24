@@ -8,13 +8,13 @@ extends RefCounted
 const POSES := {
 	"knight": {                                                      # a fist round the grip, the other hand over the pommel, weight on the right leg
 		"hips": Vector3(-0.045, -0.022, 0.0), "hips_turn": Vector3(0, -8, 3.5),
-		"back": Vector3(-1.5, 4, -3.0), "neck": Vector3(-4, 10, 2), "head": Vector3(-3, 10, 3),
+		"back": Vector3(-0.5, 4, -3.0), "neck": Vector3(-1, 8, 0), "head": Vector3(0, 11, -4),
 		"foot_r": [Vector3(-0.115, 0.082, -0.02), -14.0], "foot_l": [Vector3(0.150, 0.082, 0.110), 32.0],
 		"hand_r": ["shaft", -0.022, Vector3(0.92, -0.10, 0.36), Vector3(0.36, 0.0, -0.92), Vector3(-1.0, -0.35, -0.35)],
 		"hand_l": ["knob", 0.0, Vector3(-0.55, -0.22, 0.80), Vector3(0.0, -1.0, -0.2), Vector3(1.0, -0.25, -0.35)]},
 	"mage": {                                                        # leans on the staff, offers the other hand
 		"hips": Vector3(-0.035, -0.012, 0.0), "hips_turn": Vector3(0, 6, 3.0),
-		"back": Vector3(3.0, 3, 3.0), "neck": Vector3(2, 4, -2), "head": Vector3(-2, 6, -7),
+		"back": Vector3(-0.5, 3, 3.0), "neck": Vector3(-5, 4, -2), "head": Vector3(4, 6, -5),
 		"foot_r": [Vector3(-0.110, 0.082, 0.03), -18.0], "foot_l": [Vector3(0.120, 0.082, -0.03), 24.0],
 		"hand_r": ["shaft", 0.365, Vector3(0.10, 0.10, 0.95), Vector3(1, 0, -0.1), Vector3(-0.7, -0.8, -0.2)],
 		"hand_l": [Vector3(0.330, 1.010, 0.290), Vector3(0.45, 0.10, 0.85), Vector3(0.05, 1.0, 0.1), Vector3(0.5, -0.9, -0.35), 16.0, 6.0]},
@@ -26,7 +26,7 @@ const POSES := {
 		"hand_r": [Vector3(-0.200, 0.900, -0.215), Vector3(0.45, -0.75, -0.3), Vector3(0.55, 0.2, 0.55), Vector3(-0.6, 0.1, -0.8), 82.0, 40.0]},
 	"barbarian": {                                                   # the axe across the shoulders, a fist round the haft on either side
 		"hips": Vector3(0.050, -0.015, 0.0), "hips_turn": Vector3(-3, 8, -4.0),
-		"back": Vector3(1.5, -3, 2.5), "neck": Vector3(8, -6, 0), "head": Vector3(-6, -8, 4),
+		"back": Vector3(1.5, -3, 2.5), "neck": Vector3(1, -6, 0), "head": Vector3(0, -8, 4),
 		"foot_r": [Vector3(-0.215, 0.082, 0.090), -30.0], "foot_l": [Vector3(0.150, 0.082, -0.01), 18.0],
 		"hand_r": ["shaft", -0.335, Vector3(0.10, 0.95, 0.20), Vector3(0.05, -0.20, 0.95), Vector3(-0.75, -0.80, 0.25)],
 		"hand_l": ["shaft", 0.310, Vector3(-0.10, 0.95, 0.20), Vector3(-0.05, -0.20, 0.95), Vector3(0.75, -0.80, 0.25)]},
@@ -44,7 +44,7 @@ const BREATH := 3.6
 
 ## Adds the clip to a body's library. sk is at rest.
 static func add(cls: String, sk: Skeleton3D, lib: AnimationLibrary) -> void:
-	if not POSES.has(cls):
+	if not POSES.has(Town.person(cls)):
 		return
 	var a := Animation.new()
 	a.length = BREATH
@@ -76,7 +76,7 @@ static func add(cls: String, sk: Skeleton3D, lib: AnimationLibrary) -> void:
 ## hands, so a staff or an axe hung beside open fingers (Vig's review, Dec 22 2026: "awkward weapon grips").
 ## Each body, in each set, is closed on its own piece: the skin and the handle differ a little between the two.
 static func close_grip(cls: String, sk: Skeleton3D, lib: AnimationLibrary) -> void:
-	var piece := str(Town.HOLDS.get(cls, ""))
+	var piece := str(Town.HOLDS.get(Town.person(cls), ""))
 	if piece == "":
 		return
 	var turns := {}
@@ -111,11 +111,11 @@ static func _holds(cls: String, sk: Skeleton3D) -> Dictionary:
 	var out := {}
 	var prop := Town.pose_prop(cls)
 	for sd in ["r", "l"]:
-		var h: Array = POSES[cls]["hand_" + sd]
+		var h: Array = POSES[Town.person(cls)]["hand_" + sd]
 		var outward := Vector3(-1, 0, 0) if sd == "r" else Vector3(1, 0, 0)
 		if not (h[0] is String and h[0] in ["shaft", "knob"]):
 			if prop.is_empty() and sd == "r":                        # he carries it as he does in play
-				out[sd] = [null, null, _carry(str(Town.HOLDS[cls]), sk)]
+				out[sd] = [null, null, _carry(str(Town.HOLDS[Town.person(cls)]), sk)]
 			continue
 		var at: Transform3D = prop[1]
 		var scale := at.basis.get_scale().x
@@ -179,7 +179,7 @@ static func _frame(a: Vector3, b: Vector3) -> Basis:
 
 ## Local transforms for every bone. breath 0..1.
 static func solve(cls: String, sk: Skeleton3D, breath: float, holds: Dictionary) -> Array:
-	var s: Dictionary = POSES[cls]
+	var s: Dictionary = POSES[Town.person(cls)]
 	var rest: Array[Transform3D] = []
 	for i in sk.get_bone_count():
 		rest.append(sk.get_bone_global_rest(i))

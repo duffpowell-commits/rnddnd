@@ -1,11 +1,11 @@
 extends SceneTree
 ## The five heroes side by side in the cellar, for a picture. Never shipped.
 ## xvfb-run godot --path . --rendering-driver opengl3 --script tools/town/lineup.gd -- out.png [w h] [pose|live]
-## pose = the pick-screen poses; live = the same, solved fresh from poses.gd without packing the bodies again
+## A hero's name after that shows the one hero in worn, seasoned and grand clothes instead. pose = the pick-screen poses; live = the same, solved fresh from poses.gd without packing the bodies again
 const Town = preload("res://scripts/rnd_town.gd")
 const Rules = preload("res://scripts/rnd_rules.gd")
 const Poses = preload("res://tools/town/poses.gd")
-const WHO := [["knight", "Sword_Idle", 0.4, 18.0], ["mage", "Idle_Talking", 1.1, 10.0], ["bard", "Sword_Idle", 0.2, 0.0], ["rogue", "Sword_Idle", 0.7, -14.0], ["barbarian", "Idle", 0.6, -14.0]]
+var WHO := [["knight", "Sword_Idle", 0.4, 18.0], ["mage", "Idle_Talking", 1.1, 10.0], ["bard", "Sword_Idle", 0.2, 0.0], ["rogue", "Sword_Idle", 0.7, -14.0], ["barbarian", "Idle", 0.6, -14.0]]
 
 
 func _initialize() -> void:
@@ -14,6 +14,8 @@ func _initialize() -> void:
 
 func go() -> void:
 	var a := OS.get_cmdline_user_args()
+	if a.size() > 4:
+		WHO = [1, 2, 3].map(func(k): return [Town.dressed(a[4], k), "Idle", 0.6, 14.0 * (2 - k)])
 	root.size = Vector2i(int(a[1]), int(a[2])) if a.size() > 2 else Vector2i(1600, 1000)
 	DisplayServer.window_set_size(root.size)
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
@@ -28,7 +30,7 @@ func go() -> void:
 		var how := a[3] if a.size() > 3 else ""
 		var b := Town.pose(WHO[i][0]) if how != "" else Town.body(WHO[i][0])
 		root.add_child(b)
-		b.position = mid + Vector3((i - 2) * (1.55 if how == "" else 1.62), 0, 0.35 * absf(i - 2.0) * -1.0 + 0.4)
+		b.position = mid + Vector3((i - (WHO.size() - 1) * 0.5) * (1.55 if how == "" else 1.62), 0, 0.35 * absf(i - (WHO.size() - 1) * 0.5) * -1.0 + 0.4)
 		b.rotation_degrees.y = WHO[i][3]
 		var ap: AnimationPlayer = b.find_child("AnimationPlayer", true, false)
 		if how == "live":

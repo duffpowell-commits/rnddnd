@@ -1,5 +1,13 @@
 # Decisions log (catch-up file for Claude, Grok and any agent)
 
+## 2026-12-24: the outfits heroes grow into
+Duff saw all five heroes in all three outfits, asked for fixes (the knight's stiff head, a cloak's lining, the barbarian's green cloak
+over his arms) and said "Yes, put them in". Builder's calls inside that:
+- The outfit follows the look, which follows ranks, not a count of nights. "Night 3" and "night 8" are what the simulation shows.
+- Your first-person sleeves change too: you mostly see your own hands, so that is where you'd notice.
+- In the lobby a free hero is shown the way this phone has grown them, a taken one the way their player has.
+- Cloaks hang from the back and don't follow the arms: a shawl tied to the arms flew up when he shouldered the axe.
+
 ## 2026-12-24: heroes grow between nights
 Duff locked the scope on Dec 24, 2026 ("Use your picks"). Builder's calls inside it:
 - Growing doesn't make the cellar easier. Skeletons get 3% more health per hero per step of the party, by simulation:

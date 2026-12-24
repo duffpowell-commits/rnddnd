@@ -11,7 +11,7 @@ const PICTURE := 118.0
 const PAD := 7
 
 
-static func make(h: Dictionary, holder: String, mine: bool, on_press: Callable) -> Button:
+static func make(h: Dictionary, holder: String, mine: bool, on_press: Callable, look := 2) -> Button:
 	var taken := holder != ""
 	var b := UI.button("", on_press, 150)
 	b.name = "Hero_" + str(h.cls)
@@ -34,7 +34,7 @@ static func make(h: Dictionary, holder: String, mine: bool, on_press: Callable) 
 	b.add_child(col)
 	var pic := TextureRect.new()
 	pic.name = "Picture"
-	pic.texture = load(Town.portrait(str(h.cls)))
+	pic.texture = load(Town.portrait(str(h.cls), look))
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	pic.custom_minimum_size = Vector2(0, PICTURE)

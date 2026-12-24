@@ -8,7 +8,8 @@ import io, os, re, struct, sys, tempfile, zipfile
 BODIES = ["knight", "mage", "rogue", "barbarian", "bard", "guest", "footman"]
 CARRIED = ["sword", "staff", "knife", "axe", "rapier"]                   # one per hero, on the body
 FIRST_PERSON = ["fist_" + b for b in BODIES[:5]] + ["prop_blade", "prop_lamp", "prop_key"]  # your own hands, and what only they hold
-NEED = ["body_" + b for b in BODIES] + ["prop_" + h for h in CARRIED] + FIRST_PERSON
+DRESSED = [w + b + n for w in ("body_", "fist_") for b in BODIES[:5] for n in ("1", "3")]                 # what heroes grow into
+NEED = ["body_" + b for b in BODIES] + DRESSED + ["prop_" + h for h in CARRIED] + FIRST_PERSON
 
 
 def pack_files(blob):

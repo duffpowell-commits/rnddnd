@@ -97,5 +97,28 @@ def f_bard(): return [Fist('c08a66','7c4636',thick=.97,size=1.,age=.5,veins=.3,g
 def f_barbarian():
     fa=paint('bd8560','7a4430',.80,ao=.9,extra=lambda c,col: mix(col*(.9+.2*fbm(c.P,60,3,4))[:,None],H('3e5a5a'),sst(.012,.004,np.abs(np.abs((c.S[:,1]-.80)*.40+.010*np.sin(c.S[:,0]*6.283*4))-.016))*.75))
     return [Fist('bd8560','7a4430',thick=1.14,size=1.10,age=.6,veins=.8,dirt=.22).part(),tubeP('farm',[WA+WX*.02,WA+WX*.12,WA+WX*.25,WA+WX*.46],[.028,.035,.050,.058],fa,18,5)]+[ringP('cuf',WA+WX*.150,-WX,.047,.110,.009,leath('4e3626',seed=3),flare=.012,seg=22)]+[ringP('st%d'%i,WA+WX*(.118+.062*i),-WX,.0525+.004*i,.013,.004,leath('2e2018',seed=5+i),seg=18) for i in range(2)]
-FISTS=dict(knight=f_knight,mage=f_mage,rogue=f_rogue,barbarian=f_barbarian,bard=f_bard)
+def ragcuff(c1='a89a80',c2='6a5e4c',seed=1): return cloth(c1,c2,seed=seed,extra=lambda c,col: mix(col,col*.5,sst(.34,.5,np.abs((c.S[:,1]*5+c.S[:,0])%1-.5))))
+def goldtrim(t='c0924e'): return lambda c,col: mix(col,H(t),((np.abs(np.abs(c.S[:,1]-.5)-.40)<.045)|(np.abs(np.abs((c.S[:,0]*6)%1-.5)/.34+np.abs(c.S[:,1]-.5)/.26-.8)<.18))*.92)
+def polish(seed):
+    g=metal('a4acb4','5a5e6c',.32,.6,.6,seed); b=metal('b98a4a','6a4a28',.40,.6,.5,seed)
+    def f(c): o,q=g(c),b(c); k=sst(.40,.42,np.abs(c.S[:,1]-.5)); return dict(c=mix(o['c'],q['c'],k),r=o['r']*(1-k)+q['r']*k,m=o['m'],e=0.)
+    return f
+def wrapped(slv,wide=1.,col=('a89a80','6a5e4c')): return [armP('wr',[WA+WX*.040,WA+WX*.12,WA+WX*.20],[.036,.043,.050],ragcuff(*col),seg=18,nt=12,up=(0,-1,0))]+cuffed(None,slv,wide=wide)
+quil=lambda c,col: mix(col,col*.5,sst(.40,.5,np.abs((c.S[:,1]*9)%1-.5)))
+def bare_(rags,ink):         # the barbarian's forearm, wrapped or in a bracer
+    base=f_barbarian(); fa=paint('bd8560','7a4430',.80,ao=.9,extra=lambda c,col: mix(col*(.9+.2*fbm(c.P,60,3,4))[:,None],H('3e5a5a' if rags else '2e6460'),sst(.012,.004,np.abs(np.abs((c.S[:,1]-.80)*.40+.010*np.sin(c.S[:,0]*6.283*4))-.016))*ink)); P=[base[0],tubeP('farm',[WA+WX*.02,WA+WX*.12,WA+WX*.25,WA+WX*.46],[.028,.035,.050,.058],fa,18,5)]
+    if rags: return P+[armP('wr',[WA+WX*.060,WA+WX*.14,WA+WX*.22],[.038,.043,.051],ragcuff(),seg=18,nt=12,up=(0,-1,0))]
+    return P+[ringP('cuf',WA+WX*.150,-WX,.047,.120,.009,polish(3),flare=.012,seg=22)]+[ringP('st%d'%i,WA+WX*(.100+.050*i),-WX,.0545+.003*i,.012,.005,metal('b98a4a','6a4a28',.40,.6,.5,i),seg=18) for i in range(3)]
+DULL=('75646c','44383e')
+L1=dict(knight1=lambda: [Fist('c88f6e','8a5242',thick=.98,size=.98,age=.45,veins=.25,dirt=.3).part()]+wrapped(cloth('7d5650','4a302e',seed=3,extra=quil)),
+    mage1=lambda: [Fist('875640','4a2a22',blush='7a3c2c',nail='c09078',thick=.90,size=.95,age=1.,veins=.9,dirt=.3).part()]+wrapped(cloth(*DULL,seed=4),wide=1.15),
+    rogue1=lambda: [Fist('b98458','74452f',thick=.92,size=.98,age=.25,veins=.3,dirt=.4).part()]+wrapped(cloth('9c8e74','5e5442',seed=5),wide=.92),
+    barbarian1=lambda: bare_(True,.45),
+    bard1=lambda: [Fist('c08a66','7c4636',thick=.97,size=1.,age=.5,veins=.3,dirt=.3).part()]+wrapped(cloth('5a4a4c','322628',seed=3)))
+L3=dict(knight3=lambda: [Fist('c88f6e','8a5242',thick=.98,size=.98,age=.5,veins=.3,glove=('4a1e28','2a1016','c0924e')).part()]+cuffed(polish(2),cloth('5e3050','2c162c',seed=3,extra=quil),wide=1.05,z=(.108,.095)),
+    mage3=lambda: [Fist('875640','4a2a22',blush='7a3c2c',nail='c09078',thick=.90,size=.95,age=1.,veins=.9,dirt=.05).part(),ringP('br',WA+WX*.050,-WX,.036,.026,.005,metal('b98a4a','6a4a28',.40,.6,.5,6),seg=20)]+cuffed(cloth('54304c','281628',seed=6,extra=lambda c,col: mix(col,H('c0924e'),((np.abs(c.S[:,1]-.90)<.05)|(np.abs(c.S[:,1]-.70-.06*np.sin(c.S[:,0]*6.283*7))<.035)|(np.abs(c.S[:,1]-.52-.06*np.sin(c.S[:,0]*6.283*7))<.018))*.95)),cloth('54304c','281628',seed=4),wide=1.36,z=(.120,.095)),
+    rogue3=lambda: [Fist('b98458','74452f',thick=.92,size=.98,age=.25,veins=.3,glove=('2a1820','140a10','c0924e')).part()]+cuffed(cloth('8e2638','4a1424',seed=3,extra=goldtrim()),cloth('4a2342','200e20',seed=5),lace=True),
+    barbarian3=lambda: bare_(False,.85),
+    bard3=lambda: [Fist('c08a66','7c4636',thick=.97,size=1.,age=.5,veins=.3,glove=('4a1e28','2a1016','c0924e')).part()]+cuffed(cloth('7a2036','3a0e1e',seed=2,extra=goldtrim()),cloth('4e2a4a','221022',seed=3,extra=lambda c,col: mix(col,H('c0924e'),(np.abs(np.abs(((c.S[:,1]*5)%1)-.5)-np.abs(((c.S[:,0]*4)%1)-.5))<.06)*.75)),lace=True,wide=1.05))
+FISTS=dict(knight=f_knight,mage=f_mage,rogue=f_rogue,barbarian=f_barbarian,bard=f_bard,**L1,**L3)
 if __name__=='__main__': w=sys.argv[1]; bake2('h_'+w,FISTS[w](),int(sys.argv[2]),ao=.08,rays=int(os.environ.get('RAYS',64)))

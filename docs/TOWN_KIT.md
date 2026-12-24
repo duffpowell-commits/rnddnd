@@ -11,6 +11,7 @@ Everything here is made in code by `tools/town/src`. No bought, downloaded or ge
 | Drowned guest (red scarf) and drowned footman | `body_guest`, `body_footman` | in the game |
 | Bard | `body_bard` + lute and rapier | in the game |
 | Knight, mage, rogue, barbarian | `body_*` + sword, staff, knife, axe (`tools/town/src/party.py`) | in the game |
+| Three outfits per hero (Duff, Dec 24 2026) | `body_<hero>1` worn, `body_<hero>` seasoned, `body_<hero>3` grand, and `fist_` the same (`looks.py`, `looks2.py`, `hands.py`) | in the game, by the hero's look (`Town.dressed()`) |
 | A standing pose per hero for the pick screen | clip `Pose` in each `body_*`, `Town.pose()` | in the game as five pictures, `assets/ui/rnddnd_ui_hero_*` |
 
 ## How it loads
@@ -45,7 +46,7 @@ A browser, or LOW graphics, gets `assets/models/town_lo/`: the same pieces, ligh
 - A pose is a few lines in `tools/town/poses.gd` (where hips, feet and hands go; the limbs are solved to reach). Look with
   `pose_shots.gd -- out.png live knight`, then `add_poses.gd` writes it into both sets.
 
-- **Hero buttons** (lobby, `game.gd` `_hero_pick`): one 264 x 300 picture per hero, the same for phones and browsers. Still pictures,
+- **Hero buttons** (lobby, `game.gd` `_hero_pick`): one 264 x 300 picture per hero and outfit, the same for phones and browsers. Still pictures,
   not live 3D, so the lobby costs an old phone nothing. After changing a body or a pose, run
   `pick_pictures.gd -- /tmp`, shrink each `pick_<hero>.png` to 264 x 300 and save it as `assets/ui/rnddnd_ui_hero_<hero>_v1.webp`.
 
@@ -66,6 +67,11 @@ pip: numpy scipy scikit-image numba trimesh embreex fast-simplification xatlas p
 4. Look at it: `tools/town/room_shots.gd` (first person from any tile, or the map), `lineup.gd` (the five heroes; add `pose`), or
    `heads.gd` (faces up close).
 The light set: `tools/town/src/lowtown.sh`.
+
+A hero's body is baked by `looks.py`, not by `party.py` or `bard.py` alone: `python3 looks.py knight3 2048 && python3 skin.py knight3`
+(`knight2` is today's outfit and comes out as plain `knight`). It puts the same neck (`neck2`) on everyone, lower and further forward, so no
+head stands on a post. Cloaks are a part named `clk`: they hang from the back and don't follow the arms. The barbarian's chest and arms
+are one skin (`bare`), or his shoulders open when he lifts them.
 
 ## Limits the tests hold
 A piece at most 8,000 triangles (light 2,600), a body at most 50,000 (light 16,000), every piece has its mesh and three paint files, and every

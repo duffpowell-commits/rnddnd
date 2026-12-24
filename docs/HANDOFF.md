@@ -1,5 +1,12 @@
 # Handoff: rnddnd (newest first)
 
+**Dec 24 2026, heroes that grow, step 2, the outfits (Duff, after seeing all fifteen: "Yes, put them in"), branch `claude/rnddnd-looks`:**
+each hero has three outfits on the same body: worn (a new hero), seasoned (what they wore before, from two ranks in all, about night 3)
+and grand (five ranks, about night 8). `Town.dressed(name, look)` picks the model, `Growth.look_of(actor)` says which; the room, your own
+hands in first person, the lobby's buttons and the night's card all go through it. **So a new hero now starts in worn clothes.** Nothing in
+the rules changed. Every hero also got a new neck (their heads sat forward on a thin post) and the barbarian's chest and arms are one skin.
+How to make or change one: `docs/TOWN_KIT.md`, "Rebuild a piece". Pictures of all of them: `tools/town/lineup.gd -- out.png 1600 1100 pose knight`.
+
 **Dec 24 2026, heroes that grow, step 1 (Duff: "Build growing heroes", "Use your picks"), branch `claude/rnddnd-grow`:** what a hero
 does in a night leaves marks, on that player's phone. What you carry earns up to 3 a night, anything else 1; ranks at 3, 8 and 15
 marks; a rank only helps while you carry the thing. Two ranks in all give the hero a move (knight GUARD, mage SPARK, rogue BACKSTAB,
@@ -11,7 +18,7 @@ party meets tougher skeletons (`tough_hp_pct`, TUNE) that shove doors: `tools/gr
 Pictures: `tools/growth_shot.gd`. `UI.foot()` keeps a sheet's last buttons on the screen while the rest scrolls.
 In first person every hero's swing used to lift the open end of the sleeve into view; `SWING` keeps the elbow low now, the spark has
 its own pose (`POINT`) and flies from the staff's stone, and the bot's WHOLE ARM check looks at 630 moments. `tools/swing_shot.gd` draws them.
-Not built: the worn and grand looks (step 2, after Duff has seen drawings). Same bodies as before.
+Step 2, the outfits, is the entry above.
 
 **Dec 22 2026, widescreen (Duff: "This should be widescreen"; "unless specified our games will be made widescreen as a standard"),
 branch `claude/rnddnd-wide` on top of the faces:** the game is played sideways. Base canvas 960 x 540, controls in the two lower
