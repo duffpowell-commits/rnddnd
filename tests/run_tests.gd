@@ -2603,11 +2603,50 @@ func test_town_every_fist_touches_what_it_holds() -> void:
 
 
 ## Heroes grow: what you've earned is what everyone sees, on the body, on your own hands, in the lobby and on the night's card.
+## Dec 24 2026: thinned for browsers, a boot came apart and its sole stood alone on the floor. From the sole to the shin there must be a
+## leg at every height, both feet: how wide it is there, in metres, smallest first.
+func _town_thinnest_leg(b: Node3D, side: String) -> float:
+	var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+	var mesh := b.find_child("Mesh", true, false) as MeshInstance3D
+	var foot := sk.get_bone_global_rest(sk.find_bone("foot_" + side)).origin
+	var faces := mesh.mesh.get_faces()
+	var least := 9.0
+	for k in 8:
+		var y := 0.045 + 0.025 * k
+		var lo := Vector2.ONE * 9.0
+		var hi := -lo
+		for t in range(0, faces.size(), 3):
+			for e in 3:
+				var p := faces[t + e]
+				var q := faces[t + (e + 1) % 3]
+				if (p.y - y) * (q.y - y) >= 0.0:
+					continue
+				var c := p.lerp(q, (y - p.y) / (q.y - p.y))
+				if Vector2(c.x - foot.x, c.z - foot.z).length() < 0.10:
+					lo = lo.min(Vector2(c.x, c.z))
+					hi = hi.max(Vector2(c.x, c.z))
+		least = minf(least, minf(hi.x - lo.x, hi.y - lo.y))
+	return least
+
+
+func test_town_every_hero_stands_in_whole_boots() -> void:
+	for light in [false, true]:
+		Town.light = light
+		for h in Rules.HEROES:
+			for look in [1, 2, 3]:
+				var b := Town.body(Town.dressed(h.cls, look))
+				for side in ["r", "l"]:
+					var wide := _town_thinnest_leg(b, side)
+					check(wide > 0.05, "%s's %s boot is %.0f mm wide at its thinnest (light %s)" % [Town.dressed(h.cls, look), side, wide * 1000.0, light])
+				b.free()
+	Town.light = false
+
+
 func test_grow_the_outfit_follows_the_look() -> void:
 	check(Town.dressed("knight", 1) == "knight1" and Town.dressed("knight", 2) == "knight" and Town.dressed("fist_bard", 3) == "fist_bard3" and Town.dressed("guest", 3) == "guest",
 		"worn, today's, grand; the dead have one outfit")
-	for bad in [0, -4, 9]:
-		check(Town.has_body(Town.dressed("mage", bad)), "a look of %d still has a body" % bad)
+	for odd in [[0, "mage1"], [-4, "mage1"], [9, "mage3"]]:
+		check(Town.dressed("mage", odd[0]) == odd[1], "a look of %d is still an outfit: %s" % [odd[0], Town.dressed("mage", odd[0])])
 	check(Town.person("fist_rogue3") == "fist_rogue" and Town.person("barbarian1") == "barbarian", "and who it is, whatever they wear")
 	var st: Node = root.get_node("Settings")
 	var was: bool = bool(st.values.get("low_graphics", false))

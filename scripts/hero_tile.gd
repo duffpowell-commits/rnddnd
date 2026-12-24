@@ -15,6 +15,7 @@ static func make(h: Dictionary, holder: String, mine: bool, on_press: Callable, 
 	var taken := holder != ""
 	var b := UI.button("", on_press, 150)
 	b.name = "Hero_" + str(h.cls)
+	b.set_meta("look", look)
 	b.disabled = taken
 	b.set_meta("cls", str(h.cls))
 	b.set_meta("mine", mine)
@@ -115,7 +116,7 @@ static func faults(b: Button) -> PackedStringArray:
 	var out: PackedStringArray = []
 	var cls := str(b.get_meta("cls"))
 	var pic := b.get_node("Col/Picture") as TextureRect
-	if pic.texture == null or not pic.texture.resource_path.contains("_hero_%s_" % cls) or pic.size.y < 100.0:
+	if pic.texture == null or pic.texture.resource_path != Town.portrait(cls, int(b.get_meta("look"))) or pic.size.y < 100.0:
 		out.append("%s shows the wrong picture or none" % cls)
 	var back := (b.get_theme_stylebox("disabled" if b.disabled else "normal") as StyleBoxFlat)
 	var box := b.get_global_rect().grow(1.0)

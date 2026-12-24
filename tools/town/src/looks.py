@@ -181,6 +181,7 @@ if __name__=='__main__':
     w=sys.argv[1]
     if w not in LOOKS: import looks2; LOOKS=looks2.LOOKS
     P=LOOKS[w]()
-    for p in P:                                                      # the light set may thin a cloak, not a hand that has to close on a staff, nor a face
-        if p.name in('handR','handL','face'): p.round=.36 if p.name=='face' else (.66 if w[:-1]=='knight' else .5)      # her palm rests on the pommel
+    keep=dict(face=.36,bootR=.5,bootL=.5,hat=.5,handR=.66 if w[:-1]=='knight' else .5); keep['handL']=keep['handR']      # her palm rests on the pommel
+    for p in P:                                                      # the light set may thin a cloak, not a face, a hand that closes on a staff, or a thin shell: a boot comes off its sole, a beret folds up
+        if p.name in keep: p.round=keep[p.name]
     bake2('bd_'+(w[:-1] if w[-1]=='2' else w),P,int(sys.argv[2]),ao=.18,floor=0.,skin=True,rays=int(os.environ.get('RAYS',64)))

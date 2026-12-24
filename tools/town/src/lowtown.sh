@@ -51,7 +51,7 @@ d candela .4 256
 l lute1 .5 256
 k knight1 .25 1024
 k knight2 .25 1024
-k knight3 .21 1024
+k knight3 .18 1024
 k mage1 .25 1024
 k mage2 .25 1024
 k mage3 .25 1024
@@ -60,10 +60,10 @@ k rogue2 .25 1024
 k rogue3 .25 1024
 k barbarian1 .25 1024
 k barbarian2 .25 1024
-k barbarian3 .20 1024
+k barbarian3 .17 1024
 k bard1 .25 1024
-k bard2 .24 1024
-k bard3 .23 1024
+k bard2 .23 1024
+k bard3 .20 1024
 f knight1 .42 512
 f knight3 .42 512
 f mage1 .42 512

@@ -30,7 +30,7 @@ MUTS = [
  ("a picked hero keeps the old body", "scripts/rnd_room_view.gd", "(str(_actors[id].cls) != str(a.cls) or int(_actors[id].look) != Growth.look_of(a)):", "false:"),
  # The outfit follows the look you earned (Dec 24 2026)
  ("every hero wears the middle outfit forever", "scripts/rnd_town.gd", '["1", "", "3"][clampi(look, 1, 3) - 1]', '["", "", ""][clampi(look, 1, 3) - 1]'),
- ("a look out of range has no body", "scripts/rnd_town.gd", '[clampi(look, 1, 3) - 1]', '[look % 4 - 1]'),
+ ("a look out of range has no body", "scripts/rnd_town.gd", '[clampi(look, 1, 3) - 1]', '[look - 1]'),
  ("the body keeps last night's outfit", "scripts/rnd_room_view.gd", " or int(_actors[id].look) != Growth.look_of(a)):", "):"),
  ("your own sleeve never changes", "scripts/rnd_room_view.gd", 'str(FIST.get(cls, FIST["knight"])), look)', 'str(FIST.get(cls, FIST["knight"])), 2)'),
  ("the sleeve you see waits for a new weapon", "scripts/rnd_room_view.gd", 'a.get("hand", ""), Growth.look_of(a)]) if show', 'a.get("hand", ""), 0]) if show'),
