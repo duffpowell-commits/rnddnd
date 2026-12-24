@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { Ledger, capFor, HARD_CAP_MICRO } from "./lib/ledger.mjs";
+import { Ledger, capFor, HARD_CAP_MICRO, PROMO_CAP_MICRO, PROMO_UNTIL } from "./lib/ledger.mjs";
 import { readRequest, buildPrompt, cleanLines, BEATS, MAX_CHARS } from "./lib/prompt.mjs";
 import { load, mockProvider, meteredMockProvider, worstCaseMicro } from "./lib/providers.mjs";
 import { createApp, Limiter, MAX_BODY } from "./dm_server.mjs";
@@ -51,15 +51,41 @@ const freeLimits = () => ({ tableLimit: new Limiter(1e9, 1e9), globalLimit: new 
 // ---------------------------------------------------------------- the cap
 
 test("the hard cap is five dollars and a setting can only lower it", () => {
+  const after = () => new Date(Date.UTC(2026, 11, 27, 6, 0, 0));       // the promo has ended
   assert.equal(HARD_CAP_MICRO, 5_000_000);
   assert.equal(capFor(undefined), 5_000_000);
-  assert.equal(capFor("50"), 5_000_000);
-  assert.equal(capFor("1e9"), 5_000_000);
   assert.equal(capFor("2.5"), 2_500_000);
   assert.equal(capFor("0"), 0);
   assert.equal(capFor("-3"), 0);
   assert.equal(capFor("lots"), 0);
-  assert.equal(new Ledger({ capMicro: 99_000_000 }).capMicro, 5_000_000);
+  assert.equal(new Ledger({ capMicro: 99_000_000, now: after }).capMicro, 5_000_000);
+  assert.equal(new Ledger({ capMicro: capFor("70"), now: after }).capMicro, 5_000_000, "after Dec 26 a $70 setting means $5");
+  assert.equal(new Ledger({ capMicro: capFor("2.5"), now: after }).capMicro, 2_500_000);
+});
+
+test("the Dec 26 promo: up to $70 until the end of Dec 26 Central, then $5 by itself", () => {
+  let t = new Date(Date.UTC(2026, 11, 21, 15));
+  const l = new Ledger({ capMicro: capFor("70"), provider: "openai", now: () => t });
+  assert.equal(capFor("1e9"), PROMO_CAP_MICRO, "no setting goes past the promo ceiling");
+  assert.equal(PROMO_CAP_MICRO, 70_000_000);
+  assert.equal(PROMO_UNTIL, "2026-12-27T06:00:00.000Z");
+  assert.equal(l.capMicro, 70_000_000);
+  for (const provider of ["claude", "mock", "mock-metered", "OpenAI", "", undefined, null]) {
+    assert.equal(new Ledger({ capMicro: capFor("70"), provider, now: () => t }).capMicro, 5_000_000, `"${provider}" gets no promo`);
+  }
+  const tk = l.reserve(20_000_000);
+  l.settle(tk, 20_000_000);
+  assert.equal(l.status().remaining_usd, 50, "$20 spent of $70");
+  t = new Date(Date.UTC(2026, 11, 27, 5, 59, 59));
+  assert.equal(l.capMicro, 70_000_000, "still the promo at 11:59:59 PM Dec 26 Central");
+  t = new Date(Date.UTC(2026, 11, 27, 6, 0, 0));
+  assert.equal(l.capMicro, 5_000_000);
+  assert.equal(l.reserve(1), null, "December's $20 is already past the $5 cap: no more AI this month");
+  assert.equal(l.status().remaining_usd, 0);
+  t = new Date(Date.UTC(2027, 0, 1, 0, 0, 1));
+  assert.equal(l.status().spent_usd, 0);
+  assert.equal(l.capMicro, 5_000_000, "January is a normal $5 month");
+  assert.notEqual(l.reserve(1_000_000), null);
 });
 
 test("calls stop at the cap and the provider is not called again", async () => {
@@ -236,17 +262,6 @@ test("a hero's digits never reach the AI, so it can't be asked to write one", ()
   assert.match(p("José", "Аня"), /^José hit Аня for 4/);
 });
 
-test("names: the shared cases (server/line_cases.json; the phone runs the same ones)", () => {
-  const { cases } = JSON.parse(fs.readFileSync(new URL("./line_cases.json", import.meta.url), "utf8"));
-  assert.ok(cases.length >= 12);
-  const wrong = [];
-  for (const c of cases) {
-    const got = cleanLines(c.text.join("\n"), { who: c.who, target: c.target, dmg: c.dmg, hands: [] }, 2, c.tone);
-    if (JSON.stringify(got) !== JSON.stringify(c.keep)) wrong.push(`${c.why}: got ${JSON.stringify(got)}`);
-  }
-  assert.deepEqual(wrong, []);
-});
-
 test("a provider answer with nothing usable is an error, not an empty success", async () => {
   const s = await serve(createApp({ provider: pricedFake({ text: "Take 50 damage and 20 gold." }), ledger: new Ledger(), ...freeLimits() }));
   try {
@@ -297,18 +312,24 @@ test("the pretend-priced mock trips the cap through the whole server, and still 
   }
 });
 
-test("only mock providers exist, and a paid one would need Duff's OK", () => {
+test("the mocks are free; claude is the one paid provider and needs Duff's OK and a key", () => {
   assert.equal(load({}).name, "mock");
   assert.equal(load({ DM_PROVIDER: "mock" }).paid, false);
   assert.equal(load({ DM_PROVIDER: "mock-metered" }).paid, false);
-  assert.throws(() => load({ DM_PROVIDER: "anthropic" }), /not picked a live provider/);
-  assert.throws(() => load({ DM_PROVIDER: "__proto__" }), /not picked a live provider/);
+  assert.throws(() => load({ DM_PROVIDER: "anthropic" }), /No "anthropic" provider is built/);
+  assert.throws(() => load({ DM_PROVIDER: "__proto__" }), /provider is built/);
+  assert.throws(() => load({ DM_PROVIDER: "claude", DM_API_KEY: "k" }), /costs money/, "no spend OK, no start, even with a key");
+  assert.throws(() => load({ DM_PROVIDER: "claude", DM_SPEND_OK: "duff-approved-spend" }), /needs DM_API_KEY/);
+  assert.throws(() => load({ DM_PROVIDER: "claude", DM_SPEND_OK: "yes", DM_API_KEY: "k" }), /costs money/);
+  const c = load({ DM_PROVIDER: "claude", DM_SPEND_OK: "duff-approved-spend", DM_API_KEY: "k" });
+  assert.equal(c.paid, true);
+  assert.equal(c.model, "claude-opus-5-5");
 });
 
 test("the server will not start on a provider that is not built", () => {
-  const r = spawnSync(process.execPath, [path.join(HERE, "dm_server.mjs")], { env: { ...process.env, DM_PROVIDER: "openai", PORT: "0" }, encoding: "utf8", timeout: 10000 });
+  const r = spawnSync(process.execPath, [path.join(HERE, "dm_server.mjs")], { env: { ...process.env, DM_PROVIDER: "grok", PORT: "0" }, encoding: "utf8", timeout: 10000 });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /only "mock" exists/);
+  assert.match(r.stderr, /No "grok" provider is built/);
 });
 
 test("a table that asks too fast is told to slow down before any money is held", async () => {
@@ -368,4 +389,46 @@ test("the key is never sent back or logged", async () => {
     await s.close();
     if (old === undefined) delete process.env.DM_API_KEY; else process.env.DM_API_KEY = old;
   }
+});
+
+test("tone: the table's pick goes in the prompt, defaults to spooky, and unknown tones fall back", () => {
+  const base = { table: "t1", beat: "pc_hit", persona: "torch", ctx: { who: "Ann", target: "Skeleton", dmg: 4 } };
+  assert.equal(readRequest(base).tone, "spooky");
+  assert.equal(readRequest({ ...base, tone: "family" }).tone, "family");
+  assert.equal(readRequest({ ...base, tone: "nsfw" }).tone, "spooky");
+  assert.match(buildPrompt(readRequest({ ...base, tone: "family" })).system, /family-friendly/);
+  assert.match(buildPrompt(readRequest({ ...base, tone: "grim" })).system, /grim/);
+  assert.match(buildPrompt(readRequest(base)).system, /only creatures here are skeletons/);
+});
+
+test("tone: a line with a word the table's tone rules out is dropped", () => {
+  const facts = { who: "Ann", target: "Skeleton", dmg: 4, hands: [] };
+  const blood = "Blood sprays across the stones.\nThe Skeleton staggers.";
+  assert.deepEqual(cleanLines(blood, facts, 2, "family"), ["The Skeleton staggers."]);
+  assert.deepEqual(cleanLines(blood, facts, 2, "grim"), ["Blood sprays across the stones.", "The Skeleton staggers."]);
+  assert.deepEqual(cleanLines("Its guts spill out.\nIt falls.", facts, 2, "spooky"), ["It falls."]);
+  assert.deepEqual(cleanLines("Ann swears: shit.\nIt falls.", facts, 2, "grim"), ["Ann swears: shit.", "It falls."]);
+});
+
+test("made-up things: a line naming a creature or loot that isn't in the room is dropped", () => {
+  const facts = { who: "Ann", target: "Skeleton", dmg: 4, hands: [] };
+  assert.deepEqual(cleanLines("A goblin laughs in the dark.\nThe Skeleton turns.", facts), ["The Skeleton turns."]);
+  assert.deepEqual(cleanLines("Gold glints in the chest.\nDust settles.", facts), ["Dust settles."]);
+  assert.deepEqual(cleanLines("A key hangs on the wall.", facts), []);
+  assert.deepEqual(cleanLines("Ann raises her shield.\nThe torch gutters.", facts), ["Ann raises her shield.", "The torch gutters."], "a hero's own gear is fine");
+  assert.deepEqual(cleanLines("Rattling bones.", facts), ["Rattling bones."], "whole words only: rattling is not rat");
+  // Vig's review of c9634a9: a name excuses its own digits, never a word. A hero called Wolf gets the
+  // built-in line instead, because "Wolf" in a line can't be told from a wolf in the room.
+  assert.deepEqual(cleanLines("Wolf hits the Skeleton.", { ...facts, who: "Wolf" }), []);
+});
+
+test("names: the shared cases (server/line_cases.json; the phone runs the same ones)", () => {
+  const { cases } = JSON.parse(fs.readFileSync(new URL("./line_cases.json", import.meta.url), "utf8"));
+  assert.ok(cases.length >= 14);
+  const wrong = [];
+  for (const c of cases) {
+    const got = cleanLines(c.text.join("\n"), { who: c.who, target: c.target, dmg: c.dmg, hands: [] }, 2, c.tone);
+    if (JSON.stringify(got) !== JSON.stringify(c.keep)) wrong.push(`${c.why}: got ${JSON.stringify(got)}`);
+  }
+  assert.deepEqual(wrong, []);
 });

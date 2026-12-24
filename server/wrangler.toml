@@ -1,0 +1,32 @@
+# rnddnd's robot-DM server on Cloudflare Workers (free plan). Deployed only by
+# .github/workflows/dm_server.yml (Actions -> dm-server -> Run workflow), never by hand.
+name = "rnddnd-dm"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[vars]
+# Duff, Dec 21 2026: "we're gonna plug ChatGPT into it for the AI". ("claude" also works.)
+DM_PROVIDER = "openai"
+# gpt-6-luna, gpt-6.1-terra, gpt-6.2-sol or gpt-6.3-astra (lib/providers.mjs OPENAI_MODELS).
+# Duff, Dec 21 2026: "Let's go [Astra] 6.3 for right now, just to burn through those credits."
+# One model at a time; README "Which model" has the others.
+DM_MODEL = "gpt-6.3-astra"
+# Can only LOWER the ceiling in lib/ledger.mjs: $70 until the end of Dec 26 2026 Central (Duff:
+# "Raise it until Dec 26"), then $5 by itself. 70 here means $5 from Dec 27 on with no redeploy.
+# The $70 is for OpenAI's promo credits only: with DM_PROVIDER = "claude", 70 here means $5 today too.
+DM_CAP_USD = "70"
+# Duff, Dec 21 2026 05:11 UTC, main chat: "plug the dnd game into your api for the 5 dollars a month budget".
+DM_SPEND_OK = "duff-approved-spend"
+
+[[durable_objects.bindings]]
+name = "DM_LEDGER"
+class_name = "DmLedger"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DmLedger"]
+
+[observability]
+enabled = true

@@ -54,6 +54,7 @@ class Remote extends RefCounted:
 	var table := ""
 	var rest_cap_ms := 600000                  # the server said "cap reached": do not ask again for a while
 	var rest_error_ms := 30000                 # the server did not answer: stop adding a wait to every beat
+	var on_budget: Callable                    # gets the server's `budget` {percent, warn, capped, resets_at}
 	var asked := 0
 	var live := 0                              # beats the server answered
 	var fell_back := 0                         # beats the authored lines covered
@@ -63,6 +64,16 @@ class Remote extends RefCounted:
 	## Lines from somewhere this phone does not control are cleaned before the table sees them: at
 	## most `most` short lines, and no number the rules did not hand over (a model that writes
 	## "takes 12 damage" when the dice said 4 has made it up, so that line is dropped).
+	## Same word lists as the server (server/lib/prompt.mjs NOT_IN_ROOM, TONE_BANS): a line that brings
+	## in a creature or loot the Cellar Door doesn't hold, or a word the table's tone rules out, is
+	## dropped here too (Duff, Dec 21 2026: "Add all three").
+	const NOT_IN_ROOM := "(?i)\\b(dragon\\w*|goblin\\w*|orcs?|trolls?|ogres?|giants?|zombies?|ghouls?|ghosts?|wraiths?|spectres?|specters?|vampires?|werewol\\w*|wol(f|ves)|rats?|spiders?|snakes?|serpents?|bats?|demons?|devils?|lich\\w*|slimes?|imps?|kobolds?|cultists?|necromancers?|gold|coins?|gems?|jewels?|rings?|amulets?|keys?|treasures?|scrolls?|wands?|maps?|crowns?|altars?|traps?)\\b"
+	const TONE_BANS := {
+		"family": "(?i)\\b(blood\\w*|bleed\\w*|gore|gory|guts|entrails|viscera|flesh|corpse\\w*|sever\\w*|decapitat\\w*|dismember\\w*|torture\\w*|damn\\w*|hell|shit\\w*|fuck\\w*|bitch\\w*|bastard\\w*)\\b",
+		"spooky": "(?i)\\b(gore|gory|guts|entrails|viscera|decapitat\\w*|dismember\\w*|torture\\w*|shit\\w*|fuck\\w*|bitch\\w*|bastard\\w*)\\b",
+		"grim": "(?i)\\b(entrails|viscera|torture\\w*|fuck\\w*)\\b",
+	}
+
 	## What may stand right before and after the damage for it to be the whole number, what turns it into
 	## another one, and numbers in words. Same patterns as the server's, with the reasons (server/lib/prompt.mjs).
 	const BEFORE := "(?:^|[\\s\\p{Z}(\"'“‘«\\[—:])$"
@@ -102,6 +113,10 @@ class Remote extends RefCounted:
 		var out: Array = []
 		if not lines is Array:
 			return out
+		var off_room := RegEx.new()
+		off_room.compile(NOT_IN_ROOM)
+		var banned := RegEx.new()
+		banned.compile(str(TONE_BANS.get(str(ctx.get("tone", "spooky")), TONE_BANS["spooky"])))
 		for raw in lines:
 			if not raw is String:
 				continue
@@ -112,6 +127,9 @@ class Remote extends RefCounted:
 			if line == "":
 				continue
 			if made_up_number(line, ctx):                    # the whole line, before it is cut: "44" must not become "4"
+				continue
+			# These two read the line exactly as the table would: a name never hides a word.
+			if off_room.search(line) != null or banned.search(line) != null:
 				continue
 			out.append(line.left(MAX_CHARS))
 			if out.size() >= most:
@@ -132,10 +150,13 @@ class Remote extends RefCounted:
 			if ctx.has(k):
 				facts[k] = ctx[k]
 		var once := {"done": false}                # a transport that answers twice is only heard once
-		transport.call({"table": table, "beat": beat, "persona": persona, "ctx": facts}, func(code: int, answer: Dictionary):
+		var tone := str(ctx.get("tone", "spooky"))
+		transport.call({"table": table, "beat": beat, "persona": persona, "tone": tone, "ctx": facts}, func(code: int, answer: Dictionary):
 			if once.done:
 				return
 			once.done = true
+			if answer.get("budget") is Dictionary and on_budget.is_valid():
+				on_budget.call(answer.budget)
 			var lines: Array = []
 			if code == 200:
 				lines = clean(answer.get("lines", []), ctx, 3 if beat == "opening" else MAX_LINES)

@@ -1,0 +1,23 @@
+dm-compare gate: no-spend check and its mutations, 2026-12-21
+ok   only a PR label or a manual run can ask
+ok   the PR path is the labeled event only
+ok   workflow token is read-only by default
+ok   two jobs: gate, compare
+ok   the gate job never touches a secret
+ok   gate: no secrets
+ok   the paid job runs in the dm-paid environment (waits for Approve)
+ok   the paid job needs the gate
+ok   the paid job has no condition of its own that could skip past the gate
+ok   the gate only answers the label or a manual run
+ok   the gate token can only read
+ok   gate with no dm-paid environment: exit 1 (want 1)
+ok   gate with dm-paid with no protection rules: exit 1 (want 1)
+ok   gate with dm-paid with only a wait timer: exit 1 (want 1)
+ok   gate with dm-paid with an empty reviewer list: exit 1 (want 1)
+ok   gate with dm-paid with Duff as required reviewer: exit 0 (want 0)
+DM COMPARE GATE PASS
+MUTATION paid job moved out of dm-paid -> DM COMPARE GATE FAILED: 1
+MUTATION gate ignores a missing reviewer -> DM COMPARE GATE FAILED: 3
+MUTATION paid job no longer needs the gate -> DM COMPARE GATE FAILED: 1
+MUTATION a push can start it -> DM COMPARE GATE FAILED: 1
+restored -> DM COMPARE GATE PASS

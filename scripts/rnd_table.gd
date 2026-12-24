@@ -156,12 +156,18 @@ func _narrate() -> void:
 	_narrating = true
 	for b in beats:
 		var human: bool = state.dm == "human"
-		_ask(prompts if human else narrator, str(b.beat), b.ctx, "host" if human else str(state.persona),
+		# After someone pulls a line, the next few beats come from the book, not the AI.
+		var rest := not human and int(state.get("ai_rest", 0)) > 0
+		if rest:
+			state.ai_rest = int(state.ai_rest) - 1
+		var ctx: Dictionary = b.ctx.duplicate()
+		ctx["tone"] = str(state.get("tone", "spooky"))               # the AI follows the table's tone pick
+		_ask(prompts if human or rest else narrator, str(b.beat), ctx, "host" if human else str(state.persona),
 			"dm" if human else "all", "hint" if human else "say")
 		if solo and str(b.beat) in ["opening", "fight_start"]:        # solo keeps a private whisper slot
 			for id in seats:
 				if seats[id].role == "player":
-					_ask(narrator, "side_note", {}, str(state.persona), "seat:" + str(id), "whisper")
+					_ask(prompts if int(state.get("ai_rest", 0)) > 0 else narrator, "side_note", {"tone": str(state.get("tone", "spooky"))}, str(state.persona), "seat:" + str(id), "whisper")
 	_narrating = false
 
 
@@ -184,14 +190,36 @@ func _speak() -> void:
 	var said := false
 	while not _slots.is_empty() and bool(_slots[0].ready):
 		var slot: Dictionary = _slots.pop_front()
+		var group := int(state.next_log)                               # one beat's lines share a group: a skip pulls them together
 		for l in slot.lines:
 			Rules.say(state, str(slot.vis), str(slot.kind), "dm", str(l))
+			state.log[-1]["g"] = group
 			said = true
 	if said:
 		state.rev = int(state.rev) + 1
 		if not _narrating:
 			_broadcast()
 			changed.emit()
+
+
+const AI_WARN_LINE := "The AI DM has used 80% of this month's $5."
+const AI_CAPPED_LINE := "The AI DM is out of budget for the month. Built-in lines from here."
+
+## The DM server's spend report came back with a narration (Duff, Dec 21: "tell me if the budget is
+## hit"). Every screen may see it (no amounts, just how much of the month is used); each notice is
+## said to the table once. After the cap the built-in lines carry on by themselves.
+func on_ai_budget(b: Dictionary) -> void:
+	var was: Dictionary = state.get("ai", {})
+	var now := {"warn": bool(b.get("warn", false)), "capped": bool(b.get("capped", false)),
+		"percent": clampf(float(b.get("percent", 0.0)), 0.0, 100.0), "resets": str(b.get("resets_at", "")).left(10)}
+	state.ai = now
+	if now.capped and not bool(was.get("capped", false)):
+		Rules.say(state, "all", "sys", "dm", AI_CAPPED_LINE)
+	elif now.warn and not now.capped and not bool(was.get("warn", false)):
+		Rules.say(state, "all", "sys", "dm", AI_WARN_LINE)
+	if now.hash() != was.hash():
+		refresh()
+		changed.emit()
 
 
 ## True while the robot DM's lines come from the live server (shown in the lobby: it is the part
@@ -225,6 +253,7 @@ func view_of(seat: String) -> Dictionary:
 	v["solo"] = solo
 	v["join"] = public if state.phase == "lobby" else {}
 	v["live"] = live_dm()
+	v["ai"] = state.get("ai", {}).duplicate()
 	return v
 
 

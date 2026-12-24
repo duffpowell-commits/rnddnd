@@ -70,11 +70,19 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS       # a paused screen must not stall the table
 	add_to_group("tunable")
 	device_id = "%08x%04x" % [randi(), Time.get_ticks_usec() & 0xffff]
-	dm_url = str(ProjectSettings.get_setting(DM_URL_SETTING, ""))
+	dm_url = url_for_build(str(ProjectSettings.get_setting(DM_URL_SETTING, "")), OS.has_feature("template"))
 	dm_pass = str(ProjectSettings.get_setting(DM_PASS_SETTING, ""))
 	var dm: Node = get_node_or_null("/root/DebugMenu")
 	if dm != null and dm.has_method("apply_tune"):
 		dm.apply_tune(self)
+
+
+## The live robot-DM server is reached only from an exported build (the phone APK, the web build):
+## the editor, the rule tests and the CI autoplay bot run from source and never call it, so they
+## never spend Duff's $5 whatever the setting says. Autoplay points at its own local mock server.
+static func url_for_build(setting: String, exported: bool) -> String:
+	var u := setting.strip_edges()
+	return u if exported and u.begins_with("https://") else ""
 
 
 func _seed() -> int:
@@ -173,6 +181,7 @@ func _open_table(t: RefCounted) -> void:
 		var live := Narrator.Remote.new()
 		live.table = str(table.session)
 		live.transport = _dm_ask
+		live.on_budget = table.on_ai_budget
 		table.narrator.use(live)
 	table.changed.connect(_checkpoint)
 	if mode == "solo":

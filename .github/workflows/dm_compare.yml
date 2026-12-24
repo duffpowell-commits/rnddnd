@@ -1,0 +1,100 @@
+name: dm-compare
+
+# Duff, Dec 21 2026: "Give me sample dialogue from Haiku, Sonnet, and Opus to judge from that. We
+# might use GPT because I have API", then "we're gonna plug ChatGPT into it" and "take a look to see
+# what model of GPT would be best". Plays one short rnddnd scene, with the game server's own prompt
+# and settings (server/tools/compare_models.mjs), through GPT-6 Luna, 6.1 Terra, 6.2 Sol and 6.3
+# Astra when OPENAI_API_KEY is set, and Claude Haiku, Sonnet and Opus 5.5 when ANTHROPIC_API_KEY is
+# set. The lines and each model's cost land on the run's summary page.
+#
+# It spends real money (one voice through all seven models: worst case about $0.60; the script
+# refuses anything over $1.00), so it never runs by itself, and asking for it is not enough:
+#   1. A request starts it: the label `run-dm-compare` on a PR, or Actions -> dm-compare -> Run
+#      workflow once this file is on main. Anyone who can label could ask, so that alone spends
+#      nothing.
+#   2. The `gate` job (no secrets) checks that the `dm-paid` environment exists AND that Duff
+#      is its one and only required reviewer. If it can't confirm that, the run stops here, before
+#      any key is in reach.
+#   3. The `compare` job runs in the `dm-paid` environment, so GitHub pauses it until
+#      Duff (set up once in Settings -> Environments) presses Approve. Only then are the
+#      keys handed to the job. Agents never press Approve and never add the label.
+# tools/test_dm_compare_gate.py checks this shape on every PR (no keys, no spend).
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      persona:
+        description: "Which robot DM voice: torch, enabler, host, or all (all costs about 3x)"
+        type: choice
+        options: [torch, enabler, host, all]
+        default: torch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dm-compare
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-dm-compare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: The dm-paid environment exists and only Duff can approve it (else stop, fail closed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DUFF: duffpowell-commits            # his GitHub login: the only person who may approve paid runs
+        run: |
+          env_json=$(gh api "repos/$REPO/environments/dm-paid" 2>&1) || {
+            echo "::error::No 'dm-paid' environment (or it can't be read): Duff sets it up once with himself as required reviewer (server/README.md). Nothing was spent."
+            exit 1
+          }
+          # Exactly one reviewer across every rule, a person (not a team), and that person is Duff.
+          # Anyone else on the list could press Approve in his place, so one extra name stops the run.
+          only_duff=$(printf '%s' "$env_json" | jq -s -r --arg duff "$DUFF" '
+            [.[0].protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?]
+            | length == 1 and .[0].type == "User" and .[0].reviewer.login == $duff' 2>/dev/null) || only_duff=false
+          [ "$only_duff" = true ] || {
+            echo "::error::'dm-paid' must have $DUFF as its one and only required reviewer (no one else, no team). Duff fixes that in Settings -> Environments. Nothing was spent."
+            exit 1
+          }
+          echo "dm-paid has $DUFF as its only reviewer: the paid job will wait for his Approve."
+
+  compare:
+    needs: gate
+    environment: dm-paid
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Keys present? (names only, never values)
+        env:
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_OPENAI: ${{ secrets.OPENAI_API_KEY != '' }}
+        run: |
+          echo "ANTHROPIC_API_KEY set: $HAS_KEY"
+          echo "OPENAI_API_KEY set: $HAS_OPENAI"
+          [ "$HAS_KEY" = true ] || [ "$HAS_OPENAI" = true ] || { echo "::error::add OPENAI_API_KEY (or ANTHROPIC_API_KEY) as a repo secret first (server/README.md)"; exit 1; }
+      - name: One scene through every model
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          PERSONA: ${{ inputs.persona || 'torch' }}
+        run: |
+          node tools/compare_models.mjs --persona "$PERSONA" | tee compare.md
+          cat compare.md >> "$GITHUB_STEP_SUMMARY"

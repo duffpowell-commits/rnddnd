@@ -13,6 +13,7 @@ const CELL := 4.0
 const DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]   # N E S W
 const MAX_PLAYERS := 4
 const LOG_KEEP := 60
+const TONES := ["family", "spooky", "grim"]             # how dark the robot DM may go (lobby pick)
 
 ## The Cellar Door: slice 1's single room. # rock, . floor, P pillar (blocks walking and sight),
 ## 1-4 hero starts, D door (shut until opened), c chest, b barrels, m/w skeletons, x the way out.
@@ -185,7 +186,7 @@ static func new_state(game_seed: int, cfg: Dictionary = {}) -> Dictionary:
 			c[k] = int(cfg[k])
 	var s := {
 		"v": 1, "rev": 0, "phase": "lobby", "cfg": c, "rng": game_seed,
-		"dm": "robot", "persona": "torch",
+		"dm": "robot", "persona": "torch", "tone": "spooky", "ai_rest": 0,
 		"actors": {}, "order": [], "turn": 0, "round": 1, "moves": 0, "acted": false,
 		"log": [], "next_log": 1, "beats": [], "done": [],
 		"flags": {"door": false, "chest": false, "fight": false, "first_roll": false, "looted": false},
@@ -286,8 +287,10 @@ static func apply(state: Dictionary, who: Dictionary, action: Dictionary) -> Dic
 	var err := "unknown action"
 	if role == "tv":
 		err = "the table screen only watches"
-	elif t in ["start", "persona"]:
+	elif t in ["start", "persona", "tone"]:
 		err = _table_action(state, role, t, action, bool(who.get("host", false)))
+	elif t == "pull_line":
+		err = _pull_line(state, role)
 	elif t in ["whisper", "say", "reveal", "start_fight", "skip", "dm_roll", "set_hp"]:
 		err = _dm_action(state, role, t, action) if role == "dm" else "only the dungeon master can do that"
 	else:
@@ -309,6 +312,12 @@ static func apply(state: Dictionary, who: Dictionary, action: Dictionary) -> Dic
 static func _table_action(state: Dictionary, role: String, t: String, action: Dictionary, from_host: bool) -> String:
 	if not role in ["dm", "player"]:
 		return "not allowed"
+	if t == "tone":
+		var tone := str(action.get("tone", ""))
+		if not tone in TONES:
+			return "no such tone"
+		state.tone = tone
+		return ""
 	if t == "persona":
 		var p := str(action.get("persona", ""))
 		if not p in ["enabler", "torch", "host"]:
@@ -602,6 +611,32 @@ static func _use(state: Dictionary, me: String) -> String:
 	return ""
 
 
+## Table safety (Duff, Dec 21 2026: "Add all three"). Anyone at the table but the TV can pull the
+## robot DM's last line: it leaves every screen, the table hears that a line was skipped (not
+## why), and the next AI_REST beats are told from the built-in lines instead of the AI.
+const AI_REST := 3
+
+
+static func _pull_line(state: Dictionary, role: String) -> String:
+	if not role in ["dm", "player"]:
+		return "not allowed"
+	var group := -1
+	for i in range(state.log.size() - 1, -1, -1):
+		var e: Dictionary = state.log[i]
+		if str(e.kind) == "say" and str(e.who) == "dm":
+			group = int(e.get("g", -1))
+			if group < 0:
+				state.log.remove_at(i)
+			break
+	if group < 0 and not state.log.any(func(e): return str(e.kind) == "say"):
+		return "no line to skip"
+	if group >= 0:
+		state.log = state.log.filter(func(e): return not (str(e.kind) == "say" and str(e.who) == "dm" and int(e.get("g", -1)) == group))
+	say(state, "all", "sys", "dm", "A line was skipped.")
+	state.ai_rest = AI_REST
+	return ""
+
+
 static func _dm_action(state: Dictionary, _role: String, t: String, action: Dictionary) -> String:
 	match t:
 		"whisper":
@@ -765,7 +800,7 @@ static func view_for(state: Dictionary, role: String, seat: String) -> Dictionar
 		"order": order, "moves": int(state.moves), "acted": bool(state.acted),
 		"door": bool(state.flags.door), "chest": bool(state.flags.chest), "fight": bool(state.flags.fight),
 		"first_roll": bool(state.flags.first_roll), "ending": state.ending, "dm": state.dm,
-		"persona": state.persona, "you": me, "role": role, "actors": actors, "log": lines.slice(-30),
+		"persona": state.persona, "tone": str(state.get("tone", "spooky")), "you": me, "role": role, "actors": actors, "log": lines.slice(-30),
 		"cfg": {"move_tiles": int(state.cfg.move_tiles), "sight": int(state.cfg.sight),
 			"torch_sight_bonus": int(state.cfg.torch_sight_bonus), "empty_move_bonus": int(state.cfg.empty_move_bonus)},
 	}

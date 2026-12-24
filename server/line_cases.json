@@ -1,6 +1,16 @@
 {
   "about": "What the robot DM's number filter must keep and drop. Read by server/dm_server.test.mjs and tests/run_tests.gd, so the server and the phone are held to the same answers.",
   "cases": [
+    {"why": "Go does not hide gold", "who": "Go", "target": "Skeleton", "dmg": 4, "tone": "spooky", "text": ["Gold glints in the dark.", "Go strikes for 4."], "keep": ["Go strikes for 4."]},
+    {"why": "Al does not hide an altar", "who": "Al", "target": "Skeleton", "dmg": 0, "tone": "spooky", "text": ["Alongside the Altar, dust.", "Al waits."], "keep": ["Al waits."]},
+    {"why": "Drag does not hide a dragon", "who": "Drag", "target": "Skeleton", "dmg": 0, "tone": "grim", "text": ["Dragons wake below.", "Drag listens."], "keep": ["Drag listens."]},
+    {"why": "Blo does not hide blood at a Family table", "who": "Blo", "target": "Skeleton", "dmg": 0, "tone": "family", "text": ["Blood on the stones.", "Blo steps back."], "keep": ["Blo steps back."]},
+    {"why": "the stand-in target 'it' does not hide a swear word", "who": "Ann", "target": "it", "dmg": 0, "tone": "spooky", "text": ["That bitch of a door.", "The door gives."], "keep": ["The door gives."]},
+    {"why": "a target's name does not hide gore", "who": "Ann", "target": "gor", "dmg": 0, "tone": "spooky", "text": ["All gory now.", "Quiet again."], "keep": ["Quiet again."]},
+    {"why": "a hero named with a word the tone rules out", "who": "Blood", "target": "Skeleton", "dmg": 0, "tone": "family", "text": ["Blood drips from the ceiling.", "The torch gutters."], "keep": ["The torch gutters."]},
+    {"why": "a hero named like a monster does not let that monster in", "who": "Wolf", "target": "Skeleton", "dmg": 0, "tone": "spooky", "text": ["A Wolf howls in the closet.", "The torch gutters."], "keep": ["The torch gutters."]},
+    {"why": "a name with a digit in it hides no monster either", "who": "Goblin2", "target": "Skeleton", "dmg": 4, "tone": "spooky", "text": ["Goblin2 laughs in the dark.", "Dust settles."], "keep": ["Dust settles."]},
+    {"why": "nor a word the tone rules out", "who": "Blood4", "target": "Skeleton", "dmg": 4, "tone": "family", "text": ["Blood4 runs down the wall.", "Dust settles."], "keep": ["Dust settles."]},
     {"why": "a minus sign makes another number (Vig's case)", "who": "Ann", "target": "Bo", "dmg": 4, "tone": "spooky", "text": ["Bo takes −4 damage.", "Bo takes 4 damage."], "keep": ["Bo takes 4 damage."]},
     {"why": "a decimal is another number (Vig's case)", "who": "Ann", "target": "Bo", "dmg": 4, "tone": "spooky", "text": ["Bo takes 4.4 damage.", "Bo takes 4 damage."], "keep": ["Bo takes 4 damage."]},
     {"why": "every kind of sign, close or across a space", "who": "Ann", "target": "Bo", "dmg": 4, "tone": "spooky", "text": ["Bo takes -4.", "Bo takes +4.", "Bo takes – 4.", "Bo takes － 4.", "Bo takes - 4.", "Bo takes ±4.", "Bo takes minus 4.", "Bo takes Negative  4.", "Bones crack."], "keep": ["Bones crack."]},

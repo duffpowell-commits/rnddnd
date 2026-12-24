@@ -48,6 +48,48 @@ one build box), **browser** (a desktop browser on the build box), **device** (a 
   two different files, an older ledger put back together with its older mark, a real phone, TV or Safari. "Two skeletons" and "one clean blow" are
   allowed on purpose.
 
+## Z2. Fixes for Vig's review of `c9634a9` (Dec 22 2026)
+
+- **The $70 promo is OpenAI's only.** The ledger now knows who it pays (`Ledger({provider})`,
+  `PROMO_PROVIDER`). The same settings on Claude stop at $5, and what OpenAI already cost this month
+  counts. Tests run the real Worker class and the real `start()`: `server/cap_provider.test.mjs`.
+- **Only Duff can approve the paid comparison.** The gate stops unless `dm-paid` has exactly one
+  required reviewer, a person, `duffpowell-commits` (`tools/test_dm_compare_gate.py`, 16 cases).
+- **A name never hides a word.** Tone and made-up-thing checks read the whole line. A name excuses
+  nothing, digits included. One list of cases for server and phone:
+  `server/line_cases.json`.
+- **Numbers in any script** (second look, on `c5c9544`), then **signs, decimals and split numbers**
+  (third look, on `4311d19`): one strict rule now, written in #2 and merged here. See A0.
+- **Proof**: `docs/proof/review_fixes_2026-12-22.txt` (each round's new tests red on the head it
+  reviewed; 110 server and 50 game guards broken on purpose, all caught).
+- **Known gaps**: banned words in look-alike letters still get through; a hero called Wolf or Gold gets the built-in line whenever the AI says that name,
+  and that call is still paid for. Approvals can only be proven to be Duff's GitHub login: studio
+  agents post under the same account, so "agents never press Approve" is a rule, not a lock. No live
+  call has been made.
+
+## Z. Claude provider + $5 budget notices (Dec 21 2026, stacked PR into this branch)
+
+Duff, Dec 21 05:11 UTC: "plug the dnd game into your api for the 5 dollars a month budget", then
+"tell me if the budget is hit". Built on this branch's server, not a second one.
+
+- **Claude provider** `server/lib/providers.mjs` `claudeProvider`: official SDK (`server/package.json`,
+  pinned), model in `DM_MODEL` (default `claude-opus-5-5`; Sonnet 5.5 and Haiku 5.5 also priced),
+  per-model `max_tokens` (Opus 5.5 always thinks). Prices from the pricing page read Dec 21. Still
+  refused without `DM_SPEND_OK` and `DM_API_KEY`. Tests: `server/claude.test.mjs` (fake client).
+- **Spend report** `GET /v1/health` adds `model, percent, warn (80%), capped, resets_at`; `200`/`402`
+  narrate answers carry `budget`. Shape in `server/README.md`.
+- **On Cloudflare** `server/worker.mjs` + `server/wrangler.toml`: one Durable Object holds the
+  ledger. Run on workerd locally: `docs/proof/dm_worker_local_2026-12-21.txt`.
+- **Game**: `Narrator.Remote.on_budget` -> `Table.on_ai_budget` -> `view.ai`; lobby line
+  (`game.gd ai_budget_note`), one table line at 80% and one at the cap. The live server is only
+  reached from an exported build (`Net.url_for_build`): tests and the CI bot can't spend.
+- **Deploy** `.github/workflows/dm_server.yml`: tests + all mutations + bundle check on PRs; deploy
+  and one live encounter only by Run workflow, from main, after Duff's three repo secrets.
+- **Proof the tests bite**: `docs/proof/server_mutations_2026-12-21.txt` (42 caught),
+  `docs/proof/ai_budget_game_mutations_2026-12-21.txt` (6 caught).
+- **Not done yet**: no live call has been made (no key exists); the cost per session is an
+  estimate until the live encounter runs; `rnddnd/dm_server_url` stays empty until deploy.
+
 ## A. After the scope lock (Dec 21 2026)
 
 ### A1. The six pieces of slice 1
@@ -265,9 +307,11 @@ Counts on my last local run: `tools/test.sh` -> `TESTS PASS` (37 tests, 15 of th
    its own PR, (b) leave it, `docs/HANDOFF.md` carries the handoff.
 3. **If the host phone dies mid-session:** today the table waits for that phone. A handoff to
    another phone is real work and was not in the dispatch's list. Slice 1 or later?
-4. **`KEYSTONE_PASS` on this repo is missing** (CI run #1, android job: "KEYSTONE_PASS is not set
-   in this repo"). Only Duff can add it (GitHub app -> repo Settings -> Secrets and variables ->
-   Actions). Until then there is no APK and the browser-client step never runs.
+4. ~~`KEYSTONE_PASS` on this repo is missing.~~ **Settled: it's there and it works** (Duff, Dec 21:
+   "Keystone Pass is already in the repo secrets"). Build run 50670654348 (Dec 20, 20:38 UTC, PR #1)
+   printed `Signing with the keystone key, SHA-256 F4:67:23:EE:...:7A:27`; that android job failed
+   only at `upload-artifact` ("Artifact storage quota has been hit"). Since then the `test` job hits
+   the same quota first, so `android` is skipped. The blocker is Actions artifact storage, not the key.
 5. **Live narration provider and its spend** (updated Dec 21): the server and the phone side are
    built and tested against mocks. Provider, account and the OK to spend are still Duff's: A6.
 

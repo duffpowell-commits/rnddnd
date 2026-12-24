@@ -6,11 +6,14 @@ Last line: SERVER MUTATIONS ALL CAUGHT (N)  or  SERVER MUTATIONS NOT CAUGHT: k.
 Never run it with unsaved edits: it rewrites each file and restores it from memory."""
 import os, re, subprocess, sys
 R = os.path.dirname(os.path.abspath(__file__))
-L, P, V, S = "lib/ledger.mjs", "lib/prompt.mjs", "lib/providers.mjs", "dm_server.mjs"
+L, P, V, S, W = "lib/ledger.mjs", "lib/prompt.mjs", "lib/providers.mjs", "dm_server.mjs", "worker.mjs"
 MUTS = [
  ("the hard cap is raised in code", L, "export const HARD_CAP_MICRO = 5_000_000;", "export const HARD_CAP_MICRO = 50_000_000;"),
- ("a setting can raise the cap", L, "  return Math.min(HARD_CAP_MICRO, Math.floor(n * 1_000_000));", "  return Math.floor(n * 1_000_000);"),
- ("a ledger can be built above the cap", L, "    this.capMicro = Math.max(0, Math.min(HARD_CAP_MICRO, Math.floor(capMicro)));", "    this.capMicro = Math.floor(capMicro);"),
+ ("a setting can raise the cap", L, "  return Math.min(PROMO_CAP_MICRO, Math.floor(n * 1_000_000));", "  return Math.floor(n * 1_000_000);"),
+ ("a ledger can be built above the cap", L, "    return Math.min(this.requestedMicro, ceilingAt(this.now(), this.provider));", "    return Math.max(this.requestedMicro, ceilingAt(this.now(), this.provider));"),
+ ("the promo never ends", L, "    return Math.min(this.requestedMicro, ceilingAt(this.now(), this.provider));", "    return this.requestedMicro;"),
+ ("the promo ceiling is raised", L, "export const PROMO_CAP_MICRO = 70_000_000;", "export const PROMO_CAP_MICRO = 700_000_000;"),
+ ("the promo runs a day longer", L, 'export const PROMO_UNTIL = "2026-12-27T06:00:00.000Z";', 'export const PROMO_UNTIL = "2026-12-28T06:00:00.000Z";'),
  ("an unreadable cap setting means no cap change", L, "  if (!Number.isFinite(n) || n < 0) return 0;", "  if (!Number.isFinite(n) || n < 0) return HARD_CAP_MICRO;"),
  ("the cap is never checked", L, "worst < 0 || this.spent + this._held() + worst > this.capMicro) {", "worst < 0) {"),
  ("calls in flight are not counted against the cap", L, "worst < 0 || this.spent + this._held() + worst > this.capMicro) {", "worst < 0 || this.spent + worst > this.capMicro) {"),
@@ -62,7 +65,7 @@ MUTS = [
  ("a ledger naming another write is believed", L, " && m.last === d.prev && oneStep", " && oneStep"),
  ("a crash after the ledger and before its mark locks", L, "if (!last && !next) throw", "if (!last) throw"),
  ("the mark does not catch up when a ledger opens", L, "    if (next) putFile(", "    if (false) putFile("),
- ("a ledger that vanished opens at zero", L, '      this.locked = "ledger unreadable: " + e.message;', '      if (e.code !== "ENOENT") this.locked = "ledger unreadable: " + e.message;'),
+ ("a ledger that vanished opens at zero", L, '      this.locked = "ledger cannot be read: " + e.message;', '      if (this.store) this.locked = "ledger cannot be read: " + e.message;'),
  ("making a ledger writes over one that is there", L, "if (!linkNew(this.file, text)) throw", "if (putFile(this.file, text)) throw"),
  ("making a ledger writes over a mark that is there", L, 'if (!linkNew(this.file + ".mark", this._markText())) throw', 'if (putFile(this.file + ".mark", this._markText())) throw'),
  ("a failed making deletes the ledger that is there", L, 'if (!linkNew(this.file + ".mark", this._markText())) throw', 'if (!linkNew(this.file + ".mark", this._markText())) fs.rmSync(this.file); else if (false) throw'),
@@ -83,14 +86,48 @@ MUTS = [
  ("long lines are not cut", P, "    out.push(line.slice(0, MAX_CHARS));", "    out.push(line);"),
  ("the opening gets two lines, not three", P, '  const lines = req.beat === "opening" ? 3 : MAX_LINES;', "  const lines = MAX_LINES;"),
  ("an unbuilt provider name is accepted", V, "  if (!Object.hasOwn(REGISTRY, name)) {", "  if (false) {"),
- ("the worst-case price is a guess, not a bound", V, '  const inTokens = Buffer.byteLength(system, "utf8") + Buffer.byteLength(user, "utf8") + 64;', "  const inTokens = Math.ceil((system.length + user.length) / 4);"),
+ ("the worst-case price is a guess, not a bound", V, "  const inTokens = bytes(system) + bytes(user) + 64;", "  const inTokens = Math.ceil((system.length + user.length) / 4);"),
+ # Claude provider + budget report (Dec 21)
+ ("a paid provider starts without Duff's spend OK", V, '  if (p.paid && env.DM_SPEND_OK !== "duff-approved-spend") {', "  if (false) {"),
+ ("claude starts without a key", V, '  if (key === "") throw new Error(`"claude" needs', '  if (false) throw new Error(`"claude" needs'),
+ ("ChatGPT starts without a key", V, '  if (key === "") throw new Error(`"openai" needs', '  if (false) throw new Error(`"openai" needs'),
+ ("Opus is charged Haiku's output price", V, "    price: { in: 4_000_000, out: 20_000_000 }", "    price: { in: 4_000_000, out: 500_000 }"),
+ ("Haiku's thinking is left on", V, '    params: { thinking: { type: "disabled" }, output_config: { effort: "low" } },', '    params: { output_config: { effort: "low" } },'),
+ ("cache reads are free", V, "Math.ceil(n(u.cache_read_input_tokens) * m.cache.read / m.price.in)", "0"),
+ ("a refusal's text is passed on", V, '      const text = r?.stop_reason === "refusal" ? "" :', "      const text = false ? \"\" :"),
+ ("the hold ignores Opus's bigger max_tokens", S, "  const maxTokens = provider.max_tokens ?? MAX_TOKENS;", "  const maxTokens = MAX_TOKENS;"),
+ ("the 80% warning never comes", S, "      warn: capMicro === 0 || usedMicro >= capMicro * WARN_AT,", "      warn: false,"),
+ ("capped only after a refusal", S, '      capped: s.locked !== "" || usedMicro + typicalMicro > capMicro,', '      capped: s.locked !== "",'),
+ ("the cap refusal does not carry the budget", S, '      return [402, { error: "cap", ...publicStatus(), budget: budget() }];', '      return [402, { error: "cap", ...publicStatus() }];'),
+ ("the Cloudflare path has no body limit", S, "  if (raw.length > MAX_BODY) return send(413, { error: \"too_big\" });", ""),
+ ("ChatGPT input charged below the cache-write price", V, "  const price = { in: Math.max(m.price.in, m.cacheWrite), out: m.price.out };", "  const price = m.price;"),
+ ("Astra charged Luna's output price", V, '"gpt-6.3-astra": { price: { in: 8_000_000, out: 40_000_000 }', '"gpt-6.3-astra": { price: { in: 8_000_000, out: 500_000 }'),
+ ("ChatGPT reasons on every model", V, "            reasoning_effort: m.effort,", '            reasoning_effort: "medium",'),
+ ("a ChatGPT refusal's text is passed on", V, '        text: msg.refusal ? "" : String(msg.content ?? ""),', '        text: String(msg.content ?? ""),'),
+ ("a ChatGPT error answer counts as a good one", V, "      if (!res.ok || j === null) throw new Error", "      if (j === null) throw new Error"),
+ ("made-up monsters and loot are kept", P, "    if (NOT_IN_ROOM.test(line) || banned.test(line)) continue;", "    if (banned.test(line)) continue;"),
+ ("the tone's banned words are kept", P, "    if (NOT_IN_ROOM.test(line) || banned.test(line)) continue;", "    if (NOT_IN_ROOM.test(line)) continue;"),
+ ("the tone never reaches the prompt", P, "    TONES[req.tone ?? DEFAULT_TONE],", ""),
+ ("any tone name is accepted", P, '  const tone = Object.hasOwn(TONES, String(body.tone ?? "")) ? String(body.tone) : DEFAULT_TONE;', '  const tone = String(body.tone ?? DEFAULT_TONE);'),
+ ("Family lets blood through", P, "  family: /\\b(blood\\w*|", "  family: /\\b("),
+ ("a store that can't be read starts from zero", L, '      this.locked = "ledger cannot be read: " + e.message;', '      if (this.file) this.locked = "ledger cannot be read: " + e.message;'),
  ("the pretend price is not charged to the ledger", V, "    return { ...r, input_tokens: 0, output_tokens: args.max_tokens };", "    return { ...r, input_tokens: 0, output_tokens: 0 };"),
+ # Vig's review of c9634a9 (Dec 22): who gets the promo, and what a name may excuse
+ ("every provider gets the $70 promo", L, "  return provider === PROMO_PROVIDER && date", "  return date"),
+ ("a ledger told nothing gets the promo", L, "  return provider === PROMO_PROVIDER && date", '  return (provider === PROMO_PROVIDER || provider === "") && date'),
+ ("the Worker never says who it pays", W, ", provider: env.DM_PROVIDER, kind", ", kind"),
+ ("the Worker always claims OpenAI", W, ", provider: env.DM_PROVIDER, kind", ', provider: "openai", kind'),
+ ("the Node server never says who it pays", S, ", provider: provider.name, kind", ", kind"),
+ ("an OpenAI ledger may pay Claude", S, '  if (ledger.provider !== "" && ledger.provider !== provider.name) throw', "  if (false) throw"),
+ ("a name hides a made-up thing", P, "NOT_IN_ROOM.test(line) ||", "NOT_IN_ROOM.test(line.replaceAll(facts.who, " ")) ||"),
+ ("a name hides a word the tone rules out", P, "|| banned.test(line)) continue;", "|| banned.test(line.replaceAll(facts.who, " "))) continue;"),
+ # Vig's review of c5c9544 (Dec 22): numbers in other scripts
  ("the mock does not say it is a mock", V, "      const text = `(mock) ${", "      const text = `${"),
 ]
 def run():
     try:
         # TAP on every node version: newer ones default to another report this parser cannot read.
-        out = subprocess.run(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "ledger_restart.test.mjs")], capture_output=True, text=True, timeout=120).stdout
+        out = subprocess.run(["node", "--test", "--test-reporter=tap", os.path.join(R, "dm_server.test.mjs"), os.path.join(R, "ledger_restart.test.mjs"), os.path.join(R, "claude.test.mjs"), os.path.join(R, "openai.test.mjs"), os.path.join(R, "cap_provider.test.mjs")], capture_output=True, text=True, timeout=120).stdout
     except subprocess.TimeoutExpired:
         return ["(test run hung: counts as red)"]
     fails = [l[len("not ok "):].strip() for l in out.splitlines() if l.startswith("not ok ")]

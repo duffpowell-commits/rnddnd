@@ -1,0 +1,15 @@
+The robot-DM server run on Cloudflare's own engine (workerd, through `wrangler dev`, local only,
+no account, no network to Cloudflare, no Claude call), Dec 21 2026, branch claude/rnddnd-claude-provider.
+It exercises worker.mjs -> the one Durable Object -> its synchronous storage -> createCore.
+
+1. DM_PROVIDER=mock: GET /v1/health, POST /v1/narrate, GET /v1/health
+{"ok":true,"provider":"mock","model":null,"paid":false,"month":"2026-12","cap_usd":5,"spent_usd":0,"remaining_usd":5,"percent":0,"warn":false,"capped":false,"resets_at":"2027-01-01T00:00:00.000Z","calls":0,"refused":0,"locked":false}
+{"lines":["(mock) Mara hit Skeleton for 4 damage.","The dark shifts. It has noticed."],"source":"mock","remaining_usd":5,"budget":{"percent":0,"warn":false,"capped":false,"resets_at":"2027-01-01T00:00:00.000Z"}}
+{"ok":true,"provider":"mock","model":null,"paid":false,"month":"2026-12","cap_usd":5,"spent_usd":0,"remaining_usd":5,"percent":0,"warn":false,"capped":false,"resets_at":"2027-01-01T00:00:00.000Z","calls":1,"refused":0,"locked":false}
+
+2. DM_PROVIDER=mock-metered, PRETEND $2 a call under the $5 cap: three narrate calls -> 200 200 402
+{"ok":true,"provider":"mock-metered","model":null,"paid":false,"month":"2026-12","cap_usd":5,"spent_usd":4,"remaining_usd":1,"percent":80,"warn":true,"capped":true,"resets_at":"2027-01-01T00:00:00.000Z","calls":2,"refused":1,"locked":false}
+
+3. The shipped settings (DM_PROVIDER=claude) with no key set: health says why, narrate answers 503
+{"ok":false,"provider":"none","why":"\"claude\" needs DM_API_KEY. Duff sets it as a secret (server/README.md).","month":"2026-12","cap_usd":5,"spent_usd":0,"remaining_usd":5}
+POST /v1/narrate -> 503

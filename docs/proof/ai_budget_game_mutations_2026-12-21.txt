@@ -1,0 +1,7 @@
+Game-side mutations for the Claude provider's budget notices, 2026-12-21. Each breaks one rule; a named test must go red.
+the live server is reached from source (tests, CI bot) -> FAIL test_rnd_live_dm_only_from_an_exported_build FAILED 1 of 45 
+the server's spend report is dropped -> FAIL test_rnd_server_budget_reaches_the_table FAILED 1 of 45 
+the out-of-budget notice repeats -> FAIL test_rnd_ai_budget_notices_are_said_once FAILED 1 of 45 
+the 80% notice is never said -> FAIL test_rnd_ai_budget_notices_are_said_once FAILED 1 of 45 
+seats never learn the budget -> FAIL test_rnd_ai_budget_notices_are_said_once FAILED 2 of 45 
+the lobby hides the 80% line -> FAIL test_rnd_ai_budget_notices_are_said_once FAILED 1 of 45 

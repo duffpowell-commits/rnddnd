@@ -7,22 +7,29 @@
 //        200 {lines:[...], source, remaining_usd}
 //        400 bad request   401 wrong table pass   402 cap reached   413 too big
 //        429 slow down     502 the provider failed
-//   GET  /v1/health    {ok, provider, paid, month, cap_usd, spent_usd, remaining_usd, ...}
+//   GET  /v1/health    {ok, provider, model, paid, month, cap_usd, spent_usd, remaining_usd, percent,
+//                       warn, capped, resets_at, calls, refused, locked}: the read-only spend report
+//   200 and 402 answers also carry `budget` {percent, warn, capped, resets_at}, so the phone can tell
+//   the table when the month is nearly or fully used (Duff, Dec 21: "tell me if the budget is hit").
 //
 // On anything but 200 the phone falls back to its own authored lines, so the table never waits on
 // this server and never stops because of it.
 //
 // Settings (environment):
 //   PORT            default 8787
-//   DM_PROVIDER     default "mock" (the only one that exists; spends nothing)
-//   DM_CAP_USD      monthly cap; can only LOWER the hard $5 in lib/ledger.mjs
+//   DM_PROVIDER     default "mock" (spends nothing); "claude" narrates on Claude (paid, needs the two below)
+//   DM_MODEL        claude-opus-5-5 (default), claude-sonnet-5-5 or claude-haiku-5-5 (lib/providers.mjs)
+//   DM_SPEND_OK     must be "duff-approved-spend" before a paid provider starts
+//   DM_CAP_USD      monthly cap; can only LOWER the ceiling in lib/ledger.mjs: $5 (OpenAI alone: $70
+//                   until the end of Dec 26 2026 Central)
 //   DM_LEDGER       file that keeps the month's count; default ./dm_ledger.json
 //                   A missing file stops the server (it would forget the month). Its number of writes is
 //                   kept beside it in <file>.mark, so an older copy put back later locks spending
 //   DM_LEDGER_NEW   "yes" on the very first start only: makes the ledger file. Refused if one exists
 //   DM_TABLE_PASS   optional shared word the host phone must send (header x-table-pass)
 //   DM_API_KEY      a live provider's key. Read only by that provider. Never logged or returned.
-// No dependencies: `node server/dm_server.mjs`. Tests: `node --test server/`.
+// The mocks need no install: `node server/dm_server.mjs`. Tests: `node --test server/`. The claude
+// provider needs `npm ci` in server/ (the official SDK). On Cloudflare it runs as server/worker.mjs.
 
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
@@ -33,7 +40,8 @@ import { readRequest, buildPrompt, cleanLines } from "./lib/prompt.mjs";
 import { load, worstCaseMicro, actualMicro } from "./lib/providers.mjs";
 
 export const MAX_BODY = 2048;          // bytes; a beat is tiny
-export const MAX_TOKENS = 80;          // two short lines
+export const MAX_TOKENS = 80;          // two short lines (a provider may ask for more: Opus 5.5 thinks first)
+export const WARN_AT = 0.8;            // the table hears about the budget at 80% of the cap
 export const PROVIDER_TIMEOUT_MS = 6000;
 
 /** A leaky bucket per key: `burst` calls at once, then `perMinute` a minute. */
@@ -64,34 +72,43 @@ function samePass(a, b) {
 }
 
 /**
- * Build the request handler. Everything it needs is passed in, so tests can hand it a fake
- * provider with a price and a clock, and nothing real is ever called.
+ * The server's brain, with no web plumbing: narrate(body, headers) -> [status, json] and
+ * health() -> json. createApp (Node http) and worker.mjs (Cloudflare) both wrap it, so tests can
+ * hand it a fake provider with a price and a clock, and nothing real is ever called.
  */
-export function createApp({ provider, ledger, tablePass = "", tableLimit = new Limiter(40, 20), globalLimit = new Limiter(240, 60), log = () => {} }) {
+export function createCore({ provider, ledger, tablePass = "", tableLimit = new Limiter(40, 20), globalLimit = new Limiter(240, 60), log = () => {} }) {
+  // A ledger counting for one provider must never pay another: the $70 promo is OpenAI's alone.
+  if (ledger.provider !== "" && ledger.provider !== provider.name) throw new Error(`the ledger counts for "${ledger.provider}", not "${provider.name}"`);
+  const maxTokens = provider.max_tokens ?? MAX_TOKENS;
+  // What a typical call holds, for "capped": the month is used up when one more can't fit.
+  const sample = buildPrompt({ beat: "pc_hit", persona: "enabler", facts: { who: "Skeleton Warrior", target: "Skeleton Warrior", dmg: 12, hands: [] } });
+  const typicalMicro = worstCaseMicro(provider, sample.system, sample.user, maxTokens);
+
   async function narrate(body, headers) {
     if (tablePass !== "" && !samePass(headers["x-table-pass"] ?? "", tablePass)) return [401, { error: "pass" }];
     const req = readRequest(body);
     if (!req.ok) return [400, { error: "bad_request", why: req.why }];
     if (!globalLimit.take("all") || !tableLimit.take(req.table)) return [429, { error: "slow_down" }];
     const prompt = buildPrompt(req);
-    const ticket = ledger.reserve(worstCaseMicro(provider, prompt.system, prompt.user, MAX_TOKENS));
+    const ticket = ledger.reserve(worstCaseMicro(provider, prompt.system, prompt.user, maxTokens));
     if (ticket === null) {
       log("refused", { reason: ledger.locked || "cap" });
-      return [402, { error: "cap", ...publicStatus() }];
+      return [402, { error: "cap", ...publicStatus(), budget: budget() }];
     }
     let result;
     try {
-      result = await withTimeout(provider.complete({ system: prompt.system, user: prompt.user, max_tokens: MAX_TOKENS, timeout_ms: PROVIDER_TIMEOUT_MS }), PROVIDER_TIMEOUT_MS + 500);
+      result = await withTimeout(provider.complete({ system: prompt.system, user: prompt.user, max_tokens: maxTokens, timeout_ms: PROVIDER_TIMEOUT_MS }), PROVIDER_TIMEOUT_MS + 500);
     } catch (e) {
       // It may have been billed anyway: the whole hold counts as spent.
       ledger.settle(ticket, NaN);
-      log("provider_error", { message: String(e?.message ?? e).slice(0, 120) });
+      log("provider_error", { message: String(e?.message ?? e).slice(0, 120), status: e?.status ?? null });
       return [502, { error: "provider" }];
     }
     ledger.settle(ticket, actualMicro(provider, result));
-    const lines = cleanLines(result?.text, req.facts, prompt.max_lines);
+    log("narrated", { beat: req.beat, in: result?.input_tokens, out: result?.output_tokens, spent_usd: ledger.status().spent_usd });
+    const lines = cleanLines(result?.text, req.facts, prompt.max_lines, req.tone);
     if (lines.length === 0) return [502, { error: "empty" }];
-    return [200, { lines, source: provider.name, remaining_usd: ledger.status().remaining_usd }];
+    return [200, { lines, source: provider.name, remaining_usd: ledger.status().remaining_usd, budget: budget() }];
   }
 
   function publicStatus() {
@@ -99,25 +116,50 @@ export function createApp({ provider, ledger, tablePass = "", tableLimit = new L
     return { month: s.month, cap_usd: s.cap_usd, spent_usd: s.spent_usd, remaining_usd: s.remaining_usd };
   }
 
+  /** What the table may know: how much of the month is used, and whether the AI DM can still talk. */
+  function budget() {
+    const s = ledger.status();
+    const capMicro = Math.round(s.cap_usd * 1e6);
+    const usedMicro = Math.round((s.spent_usd + s.held_usd) * 1e6);
+    const now = ledger.now();
+    return {
+      percent: capMicro > 0 ? Math.min(100, Math.round((usedMicro / capMicro) * 1000) / 10) : 100,
+      warn: capMicro === 0 || usedMicro >= capMicro * WARN_AT,
+      capped: s.locked !== "" || usedMicro + typicalMicro > capMicro,
+      resets_at: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString(),
+    };
+  }
+
+  function health() {
+    const s = ledger.status();
+    return { ok: s.locked === "", provider: provider.name, model: provider.model ?? null, paid: provider.paid, ...publicStatus(), ...budget(), calls: s.calls, refused: s.refused, locked: s.locked !== "" };
+  }
+
+  return { narrate, health };
+}
+
+export const CORS = {
+  "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, x-table-pass",
+  "access-control-allow-methods": "POST, GET, OPTIONS",
+};
+
+/** Node http handler around createCore (this file run with `node`, and the tests). */
+export function createApp(opts) {
+  const { narrate, health } = createCore(opts);
+  const log = opts.log ?? (() => {});
+
   return async function handle(req, res) {
     const send = (code, obj) => {
       const text = JSON.stringify(obj);
-      res.writeHead(code, {
-        "content-type": "application/json", "content-length": Buffer.byteLength(text), "cache-control": "no-store",
-        "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, x-table-pass",
-        "access-control-allow-methods": "POST, GET, OPTIONS",
-      });
+      res.writeHead(code, { "content-type": "application/json", "content-length": Buffer.byteLength(text), "cache-control": "no-store", ...CORS });
       res.end(text);
     };
     const url = (req.url ?? "").split("?")[0];
     if (req.method === "OPTIONS") {
-      res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, x-table-pass", "access-control-allow-methods": "POST, GET, OPTIONS" });
+      res.writeHead(204, CORS);
       return res.end();
     }
-    if (req.method === "GET" && url === "/v1/health") {
-      const s = ledger.status();
-      return send(200, { ok: s.locked === "", provider: provider.name, paid: provider.paid, ...publicStatus(), calls: s.calls, refused: s.refused, locked: s.locked !== "" });
-    }
+    if (req.method === "GET" && url === "/v1/health") return send(200, health());
     if (req.method !== "POST" || url !== "/v1/narrate") return send(404, { error: "not_found" });
     const chunks = [];
     let size = 0;
@@ -145,6 +187,31 @@ export function createApp({ provider, ledger, tablePass = "", tableLimit = new L
   };
 }
 
+/** Fetch-API handler around createCore (Cloudflare Workers / Durable Objects, see worker.mjs). */
+export async function handleFetch(core, request, log = () => {}) {
+  const send = (code, obj) => new Response(JSON.stringify(obj), { status: code, headers: { "content-type": "application/json", "cache-control": "no-store", ...CORS } });
+  const url = new URL(request.url).pathname;
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  if (request.method === "GET" && url === "/v1/health") return send(200, core.health());
+  if (request.method !== "POST" || url !== "/v1/narrate") return send(404, { error: "not_found" });
+  const raw = new Uint8Array(await request.arrayBuffer());
+  if (raw.length > MAX_BODY) return send(413, { error: "too_big" });
+  let body;
+  try {
+    body = JSON.parse(new TextDecoder().decode(raw));
+  } catch {
+    return send(400, { error: "bad_request", why: "not json" });
+  }
+  const headers = { "x-table-pass": request.headers.get("x-table-pass") ?? undefined };
+  try {
+    const [code, obj] = await core.narrate(body, headers);
+    return send(code, obj);
+  } catch (e) {
+    log("crash", { message: String(e?.message ?? e).slice(0, 120) });
+    return send(500, { error: "server" });
+  }
+}
+
 function withTimeout(promise, ms) {
   let timer;
   return Promise.race([
@@ -165,7 +232,7 @@ function openLedger(env, provider) {
     if (found && wantNew) throw new Error(`There is already a ledger at ${claim.file}. Take DM_LEDGER_NEW away: it only makes the first one.`);
     if (!found && wantNew && fs.existsSync(claim.file + ".mark")) throw new Error(`A ledger was here before (${claim.file}.mark is still there), so this is not a first start. Put the ledger back, or delete the mark if you really mean to count from zero.`);
     if (!found && !wantNew) throw new Error(`No ledger at ${claim.file}. If this is the very first start, use DM_LEDGER_NEW=yes once. If it isn't, this month's count is lost: put the file back.`);
-    const ledger = new Ledger({ file: claim.file, create: wantNew, capMicro: capFor(env.DM_CAP_USD), kind: kindOf(provider.name), mine: claim.mine });
+    const ledger = new Ledger({ file: claim.file, create: wantNew, capMicro: capFor(env.DM_CAP_USD), provider: provider.name, kind: kindOf(provider.name), mine: claim.mine });
     if (wantNew && ledger.locked !== "") throw new Error(`The ledger cannot be made: ${ledger.locked}`);
     return { ledger, release: claim.release };
   } catch (e) {
