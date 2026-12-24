@@ -21,6 +21,8 @@ static func next_action(view: Dictionary, hand := "blade") -> Dictionary:
 		return {"t": "listen"}
 	if ctx.begins_with("attack:"):
 		return {"t": "attack", "target": ctx.trim_prefix("attack:")}
+	if ctx.begins_with("spark:"):
+		return {"t": "attack", "target": ctx.trim_prefix("spark:")}
 	if ctx == "song":                                              # the bard, in a fight, out of reach of a blow
 		return {"t": "song"}
 	if ctx == "use" and int(a.hp) * 2 <= int(a.hpm):

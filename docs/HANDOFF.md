@@ -1,5 +1,18 @@
 # Handoff: rnddnd (newest first)
 
+**Dec 24 2026, heroes that grow, step 1 (Duff: "Build growing heroes", "Use your picks"), branch `claude/rnddnd-grow`:** what a hero
+does in a night leaves marks, on that player's phone. What you carry earns up to 3 a night, anything else 1; ranks at 3, 8 and 15
+marks; a rank only helps while you carry the thing. Two ranks in all give the hero a move (knight GUARD, mage SPARK, rogue BACKSTAB,
+barbarian FOLLOW THROUGH, bard SECOND VERSE), five make it better. Losing the night keeps half, rounded up. A newer hero's marks
+count double until they catch the table's leader. The DM's phone can give one mark a night. All of it is in `scripts/rnd_growth.gd`
+(pure); the screens are `scripts/hero_growth.gd`. Marks go to the table in `hello`, are frozen at START, and come back in each
+seat's own `grow`; nobody sees another player's marks, only the look (`g`). **A new hero plays exactly as before**, and a grown
+party meets tougher skeletons (`tough_hp_pct`, TUNE) that shove doors: `tools/growth_sim.gd` keeps the odds about level.
+Pictures: `tools/growth_shot.gd`. `UI.foot()` keeps a sheet's last buttons on the screen while the rest scrolls.
+In first person every hero's swing used to lift the open end of the sleeve into view; `SWING` keeps the elbow low now, the spark has
+its own pose (`POINT`) and flies from the staff's stone, and the bot's WHOLE ARM check looks at 630 moments. `tools/swing_shot.gd` draws them.
+Not built: the worn and grand looks (step 2, after Duff has seen drawings). Same bodies as before.
+
 **Dec 22 2026, widescreen (Duff: "This should be widescreen"; "unless specified our games will be made widescreen as a standard"),
 branch `claude/rnddnd-wide` on top of the faces:** the game is played sideways. Base canvas 960 x 540, controls in the two lower
 corners (`game.gd` `_thumbs`), sheets pair their buttons up and scroll only when they must (`UI.sheet`, `UI.two_up`), and
@@ -130,6 +143,8 @@ nobody has checked on a real phone.
 | File | Job |
 |---|---|
 | `scripts/rnd_rules.gd` | The rules engine: room map, sight, walking, dice, turns, the fight, endings, who-may-know-what views. Pure functions over one Dictionary. |
+| `scripts/rnd_growth.gd` | Heroes that grow: marks, ranks, moves, catching up, what a lost night keeps. Pure. |
+| `scripts/hero_growth.gd` | The end-of-night card and the marks on the YOU sheet. |
 | `scripts/rnd_table.gd` | The table = the one referee: seats, seat keys, rejoin, beats -> narration, save/restore. |
 | `scripts/rnd_client.gd` | One seat: latest view, sends actions with ids, resends after a drop. |
 | `scripts/rnd_host.gd` | Host phone's doors: WebSocket for seats, HTTP for the browser client, UDP "table here" card. |

@@ -44,10 +44,18 @@ const HANDS_LAYER := 2                 # render layer of the things in your hand
 const SWING := [
 	[0.0, Vector3.ZERO, Vector3.ZERO],
 	[0.22, Vector3(0.03, 0.09, 0.05), Vector3(38.0, 8.0, -16.0)],        # wind up: back and high
-	[0.42, Vector3(-0.13, 0.0, -0.17), Vector3(-72.0, 26.0, 44.0)],       # the cut: down and across
-	[0.6, Vector3(-0.16, -0.06, -0.13), Vector3(-80.0, 30.0, 52.0)],      # follow through
+	[0.42, Vector3(0.02, -0.12, -0.15), Vector3(-3.0, -21.0, 44.0)],       # the cut: across, with the elbow kept low, so the arm
+	[0.6, Vector3(0.0, -0.16, -0.10), Vector3(-6.0, -24.0, 63.0)],      # always comes from the bottom of the screen
 	[1.0, Vector3.ZERO, Vector3.ZERO],
 ]
+## The mage's spark: the staff is levelled at the target, held there while the spark flies, and drawn back.
+const POINT := [
+	[0.0, Vector3.ZERO, Vector3.ZERO],
+	[0.2, Vector3(-0.03, -0.145, -0.199), Vector3(-17.0, -2.0, 7.0)],
+	[0.7, Vector3(-0.03, -0.145, -0.199), Vector3(-17.0, -2.0, 7.0)],
+	[1.0, Vector3.ZERO, Vector3.ZERO],
+]
+const GEM := Vector3(-0.055, 0.60, -0.01)   # the green stone on the staff, from the right hand
 ## Numbers a game feels through: DEV MENU -> TUNE moves them live (standards/03).
 const TUNE := {"walk_speed": [3.0, 20.0], "turn_speed": [2.0, 20.0], "torch_energy": [0.2, 4.0], "fp_fov": [50.0, 100.0],
 	"swing_time": [0.2, 1.2], "shake": [0.0, 2.0], "lunge": [0.0, 2.0]}
@@ -95,6 +103,7 @@ var _vm_key := ""
 var _vm_right: Node3D
 var _vm_left: Node3D
 var _swing := 1.0                       # 0..1 through a swing; 1 = at rest
+var _far := false                       # this one is a spark: the staff points and doesn't swing
 var _recoil := 0.0                      # 1 -> 0 after you are hit
 var _trauma := 0.0
 var _bob := 0.0
@@ -581,6 +590,7 @@ func add_trauma(x: float) -> void:
 	_trauma = minf(1.0, _trauma + x)
 
 
+var sparks := 0                         # sparks shown (the bot counts them)
 var striker := ""                       # who struck the last blow shown
 
 ## True while the last blow is still being shown: the step in, the flash, the jolt, your own swing.
@@ -598,8 +608,9 @@ func _strike_fx(who: String, target: String, die: Dictionary) -> void:
 	var from: Dictionary = _actors[who]
 	if mode == "fp" and who == watch:
 		_swing = 0.0
+		_far = bool(die.get("far", false))
 		swings += 1
-	elif _actors.has(target):
+	elif _actors.has(target) and not bool(die.get("far", false)):
 		var to_target: Vector3 = (_actors[target].node.position - from.node.position)
 		to_target.y = 0.0
 		if to_target.length() > 0.1:
@@ -610,6 +621,12 @@ func _strike_fx(who: String, target: String, die: Dictionary) -> void:
 		return
 	var t: Dictionary = _actors[target]
 	var chest: Vector3 = t.node.position + Vector3(0, 1.3, 0)
+	if bool(die.get("far", false)):
+		_spark(from.node.position + Vector3(0, 1.45, 0), chest, mode == "fp" and who == watch)
+	var stood := str(die.get("guard", ""))
+	if hit and _actors.has(stood):                                 # the knight took half: her number, over her
+		_actors[stood].flash = 1.0
+		_float(_actors[stood].node.position + Vector3(0, 1.45, 0), "GUARD  -%d" % int(die.get("guard_dmg", 0)), Color("c9d2e3"))
 	var mine := mode == "fp" and target == watch
 	if hit:
 		t.flash = 1.0
@@ -626,12 +643,62 @@ func _strike_fx(who: String, target: String, die: Dictionary) -> void:
 			add_trauma(0.45 if crit else 0.25)
 	if not mine:
 		var dmg := int(die.get("dmg", 0))
-		_float(chest + Vector3(0, 0.15, 0), ("CRIT  -%d" % dmg) if crit else (("-%d" % dmg) if hit else "MISS"),
-			Color("ffd24a") if crit else (Color("ff5a4d") if hit else Color("c9d2e3")), 1.35 if crit else 1.0)
+		_float(chest + Vector3(0, 0.15, 0), ("CRIT  -%d" % dmg) if crit else (("-%d" % dmg) if hit else ("DODGED" if str(die.get("label", "")) == "DODGED" else "MISS")),
+			Color("ffd24a") if crit else (Color("ff5a4d") if hit else Color("c9d2e3")), 1.35 if crit else 1.0,
+			SPARK_WAIT + SPARK_FLY if bool(die.get("far", false)) else 0.0)
+
+
+## The mage's spark: a ball of cold light leaves the staff, crosses the room with a tail behind it, and bursts on the target.
+const SPARK_WAIT := 0.1                 # seconds: the staff comes level first
+const SPARK_FLY := 0.2
+const SPARK_BURST := 0.4
+func _spark(a: Vector3, b: Vector3, mine := false) -> void:
+	if a.distance_to(b) < 0.1:
+		return
+	var it := Node3D.new()
+	it.name = "Spark"
+	_fx.add_child(it)
+	var cold := Color(0.45, 0.78, 1.0)
+	var ball := Town.glow(0.7, 2.2, cold)
+	var heart := Town.glow(0.28, 3.0, Color.WHITE)
+	var light := OmniLight3D.new()
+	light.light_color = cold
+	light.light_energy = 2.5
+	light.omni_range = 4.0
+	var tail: Array[MeshInstance3D] = []
+	for i in 7:
+		tail.append(Town.glow(0.42 - 0.045 * i, 1.3 - 0.15 * i, cold))
+	for n: Node3D in [ball, heart, light] + tail:
+		it.add_child(n)
+	it.visible = false
+	var from := [a]
+	var go := func(t: float) -> void:
+		if t < SPARK_WAIT:
+			return
+		if mine and not it.visible and _vm_right != null:            # out of the stone on your own staff
+			from[0] = _vm_right.global_transform * GEM
+		it.visible = true
+		it.set_meta("at", (from[0] as Vector3).lerp(b, minf(1.0, (t - SPARK_WAIT) / SPARK_FLY)))
+		var k := minf(1.0, (t - SPARK_WAIT) / SPARK_FLY)
+		var at := (from[0] as Vector3).lerp(b, k)
+		var gone := clampf((t - SPARK_WAIT - SPARK_FLY) / SPARK_BURST, 0.0, 1.0)
+		for n: Node3D in [ball, heart, light]:
+			n.global_position = at
+		ball.scale = Vector3.ONE * (1.0 + 2.6 * sqrt(gone))
+		(ball.material_override as ShaderMaterial).set_shader_parameter("power", 2.2 * (1.0 - gone))
+		(heart.material_override as ShaderMaterial).set_shader_parameter("power", 3.0 * (1.0 - gone))
+		light.light_energy = 2.5 * (1.0 - gone)
+		for i in tail.size():
+			tail[i].global_position = (from[0] as Vector3).lerp(b, maxf(0.0, k - 0.09 * (i + 1)))
+			tail[i].visible = gone < 0.35
+	var tw := it.create_tween()
+	tw.tween_method(go, 0.0, SPARK_WAIT + SPARK_FLY + SPARK_BURST, SPARK_WAIT + SPARK_FLY + SPARK_BURST)
+	tw.tween_callback(it.queue_free)
+	sparks += 1
 
 
 ## A word that rises off a body and fades: damage, MISS, CRIT. Shape and word carry it, not colour alone.
-func _float(at: Vector3, text: String, color: Color, big := 1.0) -> void:
+func _float(at: Vector3, text: String, color: Color, big := 1.0, wait := 0.0) -> void:
 	var l := Label3D.new()
 	l.text = text
 	l.font_size = 96
@@ -647,7 +714,8 @@ func _float(at: Vector3, text: String, color: Color, big := 1.0) -> void:
 	if s != null and s.has_method("text_scale"):
 		l.pixel_size *= s.text_scale()
 	l.position = at
-	l.set_meta("age", 0.0)
+	l.set_meta("age", -wait)                                       # a spark's number shows when the spark lands
+	l.visible = wait <= 0.0
 	_fx.add_child(l)
 	floats += 1
 
@@ -658,6 +726,9 @@ func _fx_tick(dt: float) -> void:
 			continue
 		var age: float = float(c.get_meta("age")) + dt
 		c.set_meta("age", age)
+		c.visible = age >= 0.0
+		if age < 0.0:
+			continue
 		c.position.y += dt * (1.4 - age) * 0.55
 		c.modulate.a = clampf(1.6 - age * 1.3, 0.0, 1.0)
 		c.outline_modulate.a = c.modulate.a
@@ -742,14 +813,40 @@ static func _soft_dot() -> GradientTexture2D:
 
 
 ## Where a swing has the right hand at time t (0..1): [offset, turn in degrees], eased between keys.
-static func swing_pose(t: float) -> Array:
-	for i in range(1, SWING.size()):
-		if t <= float(SWING[i][0]):
-			var a: Array = SWING[i - 1]
-			var b: Array = SWING[i]
+static func swing_pose(t: float, far := false) -> Array:
+	var keys: Array = POINT if far else SWING
+	for i in range(1, keys.size()):
+		if t <= float(keys[i][0]):
+			var a: Array = keys[i - 1]
+			var b: Array = keys[i]
 			var k := smoothstep(0.0, 1.0, (t - float(a[0])) / maxf(float(b[0]) - float(a[0]), 0.0001))
 			return [(a[1] as Vector3).lerp(b[1], k), (a[2] as Vector3).lerp(b[2], k)]
 	return [Vector3.ZERO, Vector3.ZERO]
+
+
+## How much of your right sleeve's open end is on the screen, in percent; -1 = there is no arm. It should be 0: an arm has to
+## come from somewhere. The bot asks at every moment of a swing.
+func sleeve_in_sight() -> int:
+	if _vm_right == null or _vm_right.get_child_count() < 2:
+		return -1
+	var fist: MeshInstance3D = _vm_right.get_child(1)
+	if not fist.has_meta("open"):                                  # the open end is what lies furthest from the fist
+		var all := fist.mesh.get_faces()
+		var reach := 0.0
+		for v in all:
+			reach = maxf(reach, v.length())
+		var ends: PackedVector3Array = []
+		for v in all:
+			if v.length() > reach * 0.92:
+				ends.append(v)
+		fist.set_meta("open", ends)
+	var open: PackedVector3Array = fist.get_meta("open")
+	var screen := get_viewport().get_visible_rect()
+	var seen := 0
+	for v in open:
+		var w := fist.global_transform * v
+		seen += int((cam.global_transform.affine_inverse() * w).z < -cam.near and screen.has_point(cam.unproject_position(w)))
+	return ceili(100.0 * seen / maxi(open.size(), 1))
 
 
 func _hands(dt: float) -> void:
@@ -766,7 +863,7 @@ func _hands(dt: float) -> void:
 	var walking: bool = not _actors[watch].path.is_empty()
 	_bob += dt * (10.0 if walking else 1.7)
 	var sway := Vector3(sin(_bob * 0.5) * (0.014 if walking else 0.004), absf(sin(_bob)) * (0.022 if walking else 0.006), 0)
-	var k := swing_pose(_swing)
+	var k := swing_pose(_swing, _far)
 	var flinch := Vector3(0, -0.13, 0.07) * _recoil
 	_vm_right.position = (WIDE_RIGHT_AT if _wide else RIGHT_AT) + sway + (k[0] as Vector3) + flinch
 	_vm_right.rotation_degrees = RIGHT_TURN + (k[1] as Vector3) + Vector3(12, 0, -9) * _recoil

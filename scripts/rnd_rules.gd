@@ -9,6 +9,8 @@ extends RefCounted
 ##   - every action has an id and is applied at most once (no duplicate move, no reroll on resend)
 ## Narration is never written here: rules push "beats" and the table turns them into lines.
 
+const Growth = preload("res://scripts/rnd_growth.gd")
+
 const CELL := 4.0
 const DIRS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]   # N E S W
 const MAX_PLAYERS := 4
@@ -32,13 +34,14 @@ const ROOM: Array[String] = [
 
 ## The five heroes (Duff, Dec 21 2026: "Add a fifth": the bard). Each phone picks one in the lobby;
 ## a phone that never picks keeps the first free one, in this order. Four seats, five heroes, no two
-## alike. Knight, mage, rogue and barbarian play the same in this slice (the look is the choice); the
-## bard has one job of his own: a song that steadies the others' next blow, paid for with a lighter die.
+## alike. A new knight, mage, rogue or barbarian plays the same; each earns a move of their own as they
+## grow (rnd_growth.gd MOVES). The bard starts with a job of his own: a song that steadies the others'
+## next blow, paid for with a lighter die.
 const HEROES := [
-	{"cls": "knight", "name": "Knight", "line": "Plate and a sword. Plays like the rogue, mage and barbarian."},
-	{"cls": "mage", "name": "Mage", "line": "Robe and staff. Plays like the knight, rogue and barbarian."},
-	{"cls": "rogue", "name": "Rogue", "line": "Hood and knives. Plays like the knight, mage and barbarian."},
-	{"cls": "barbarian", "name": "Barbarian", "line": "Fur and an axe. Plays like the knight, mage and rogue."},
+	{"cls": "knight", "name": "Knight", "line": "Plate and a sword."},
+	{"cls": "mage", "name": "Mage", "line": "Robe and staff."},
+	{"cls": "rogue", "name": "Rogue", "line": "Hood and knives."},
+	{"cls": "barbarian", "name": "Barbarian", "line": "Fur and an axe."},
 	{"cls": "bard", "name": "Bard", "line": "Lute and a light blade. SING: the others get +2 on their next attack."}]
 const HANDS: Array[String] = ["torch", "blade", "lockpick", "empty"]
 const HAND_NAMES := {"torch": "Torch", "blade": "Blade", "lockpick": "Lockpick", "empty": "Empty hands"}
@@ -62,6 +65,9 @@ const DEFAULT_CFG := {
 	"blade_hit_bonus": 1, "torch_sight_bonus": 3, "empty_move_bonus": 1,
 	"chest_dc": 12, "draught_heal": 6, "listen_dc": 10,
 	"song_hit_bonus": 2, "bard_dmg_sides": 6,
+	# Heroes that grow: what the moves are worth, and how the cellar answers a party that has grown.
+	"spark_range": 3, "spark_sides": 6, "backstab_sides": 4, "backstab_sides_grand": 8, "guard_less": 2,
+	"tough_hp_pct": 3, "door_at": 3,
 }
 
 
@@ -143,7 +149,12 @@ static func los(state: Dictionary, ax: int, ay: int, bx: int, by: int) -> bool:
 static func sight_of(state: Dictionary, a: Dictionary) -> int:
 	var s: int = int(state.cfg.sight)
 	if str(a.get("hand", "")) == "torch":
-		s += int(state.cfg.torch_sight_bonus)
+		s += int(state.cfg.torch_sight_bonus) + (1 if Growth.using(a, "torch") >= 1 else 0)
+	elif str(a.get("kind", "")) == "pc":
+		for id in state.actors:                                    # a rank 3 torch lights the hero beside it too
+			var o: Dictionary = state.actors[id]
+			if bool(o.alive) and Growth.using(o, "torch") >= 3 and maxi(absi(int(o.x) - int(a.x)), absi(int(o.y) - int(a.y))) == 1:
+				return s + int(state.cfg.torch_sight_bonus)
 	return s
 
 
@@ -152,24 +163,34 @@ static func can_see(state: Dictionary, a: Dictionary, x: int, y: int) -> bool:
 	return d <= sight_of(state, a) and los(state, int(a.x), int(a.y), x, y)
 
 
-## Steps from the actor to every cell it could walk to: {Vector2i: steps}. Bodies block.
+## Steps from the actor to every cell it could walk to: {Vector2i: steps}. Bodies block, except that a
+## hero with rank 2 empty hands slips past a skeleton in a fight (through its tile, never onto it).
 static func reach(state: Dictionary, actor_id: String, max_steps: int) -> Dictionary:
 	var a: Dictionary = state.actors[actor_id]
 	var start := Vector2i(int(a.x), int(a.y))
 	var out := {start: 0}
 	var came := {}
 	var q: Array[Vector2i] = [start]
+	var slips: bool = bool(state.flags.get("fight", false)) and Growth.using(a, "empty") >= 2
+	var past: Array[Vector2i] = []
 	while not q.is_empty():
 		var c: Vector2i = q.pop_front()
 		if int(out[c]) >= max_steps:
 			continue
 		for d in DIRS:
 			var n := c + d
-			if out.has(n) or not walkable(state, n.x, n.y) or occupant(state, n.x, n.y) != "":
+			if out.has(n) or not walkable(state, n.x, n.y):
 				continue
+			var who := occupant(state, n.x, n.y)
+			if who != "" and not (slips and str(state.actors[who].kind) == "mob"):
+				continue
+			if who != "":
+				past.append(n)
 			out[n] = int(out[c]) + 1
 			came[n] = c
 			q.append(n)
+	for n in past:
+		out.erase(n)
 	out["_came"] = came
 	return out
 
@@ -198,7 +219,7 @@ static func new_state(game_seed: int, cfg: Dictionary = {}) -> Dictionary:
 		"actors": {}, "order": [], "turn": 0, "round": 1, "moves": 0, "acted": false,
 		"log": [], "next_log": 1, "beats": [], "done": [],
 		"flags": {"door": false, "chest": false, "fight": false, "first_roll": false, "looted": false},
-		"ending": "",
+		"ending": "", "recs": {}, "tough": 0, "growth": {},
 	}
 	var mobs := [["m", "minion", "Skeleton"], ["w", "warrior", "Skeleton Warrior"]]
 	for m in mobs:
@@ -214,7 +235,8 @@ static func new_state(game_seed: int, cfg: Dictionary = {}) -> Dictionary:
 
 
 ## Seat a hero in the lobby. Returns the actor id, or "" when the table is full or play began.
-static func add_hero(state: Dictionary, seat: String, player_name: String) -> String:
+## `grown` = what this player's phone says about its heroes (rnd_growth.gd): cleaned here, never trusted.
+static func add_hero(state: Dictionary, seat: String, player_name: String, grown: Variant = {}) -> String:
 	if state.phase != "lobby":
 		return ""
 	var n := 0
@@ -236,10 +258,23 @@ static func add_hero(state: Dictionary, seat: String, player_name: String) -> St
 		"seat": seat, "x": spot.x, "y": spot.y, "f": 1, "hp": int(c.pc_hp), "hpm": int(c.pc_hp),
 		"ac": int(c.pc_ac), "hit": int(c.pc_hit), "dn": int(c.pc_dmg_sides), "db": int(c.pc_dmg_bonus),
 		"alive": true, "seen": true, "shown": true, "hand": "", "secret": "", "inv": [], "inspired": 0,
+		"learn": {},
 		"auto_name": player_name == ""}                            # the game filled the name in: it follows the hero
+	remember_heroes(state, seat, grown)
 	_class_stats(state, state.actors[id])
 	state.rev += 1
 	return id
+
+
+## A seat's own heroes, in the lobby only: at START they are frozen into the table.
+static func remember_heroes(state: Dictionary, seat: String, grown: Variant) -> void:
+	if state.phase != "lobby":
+		return
+	state["recs"] = state.get("recs", {})
+	state.recs[seat] = Growth.clean(grown, HEROES.map(func(h): return h.cls))
+	var me := actor_of_seat(state, seat)
+	if me != "":
+		_class_stats(state, state.actors[me])
 
 
 static func hero_taken(state: Dictionary, cls: String) -> bool:
@@ -256,8 +291,11 @@ static func hero_info(cls: String) -> Dictionary:
 	return {}
 
 
-## What a hero's class changes in the numbers. Only the bard differs: a lighter weapon die.
+## What a hero's class changes in the numbers (the bard has a lighter weapon die), and how far this
+## player's hero of that class has grown.
 static func _class_stats(state: Dictionary, a: Dictionary) -> void:
+	a["rec"] = Growth.clean_record(state.get("recs", {}).get(str(a.seat), {}).get(str(a.cls), {}))
+	a["g"] = Growth.shown(a.rec)
 	a.dn = int(state.cfg.bard_dmg_sides) if str(a.cls) == "bard" else int(state.cfg.pc_dmg_sides)
 
 
@@ -351,7 +389,7 @@ static func apply(state: Dictionary, who: Dictionary, action: Dictionary) -> Dic
 		err = _pull_line(state, role)
 	elif t == "pick":
 		err = _pick(state, role, seat, action)
-	elif t in ["whisper", "say", "reveal", "start_fight", "skip", "dm_roll", "set_hp"]:
+	elif t in ["whisper", "say", "reveal", "start_fight", "skip", "dm_roll", "set_hp", "mark"]:
 		err = _dm_action(state, role, t, action) if role == "dm" else "only the dungeon master can do that"
 	else:
 		var me := actor_of_seat(state, seat)
@@ -406,6 +444,21 @@ static func _table_action(state: Dictionary, role: String, t: String, action: Di
 	return ""
 
 
+## The cellar answers a party that has grown, once everyone has chosen what to carry: its skeletons take more
+## to put down, by how much the growth is worth tonight and how many heroes came. tools/growth_sim.gd: with
+## tough_hp_pct 3 a grown party clears it about as often as a new one. From `door_at` on the skeletons also shove a shut door open (unless it is jammed).
+static func _toughen(state: Dictionary, hs: Array) -> void:
+	var t := Growth.party_power(hs.map(func(id): return state.actors[id]))
+	state["tough"] = t
+	if t == 0:
+		return
+	for id in mobs(state):
+		var m: Dictionary = state.actors[id]
+		m.hpm = int(round(int(m.hpm) * (1.0 + t * hs.size() * int(state.cfg.get("tough_hp_pct", 0)) / 100.0)))   # more swords, more bone
+		m.hp = m.hpm
+	say(state, "all", "sys", "", "The cellar has heard of you. Its skeletons are tougher tonight.")
+
+
 static func _hero_action(state: Dictionary, me: String, t: String, action: Dictionary) -> String:
 	var a: Dictionary = state.actors[me]
 	if t == "hand":
@@ -418,7 +471,8 @@ static func _hero_action(state: Dictionary, me: String, t: String, action: Dicti
 		if item != "empty":
 			a.inv.append(HAND_NAMES[item])
 		if item == "blade":
-			a.hit = int(a.hit) + int(state.cfg.blade_hit_bonus)
+			a.hit = int(a.hit) + int(state.cfg.blade_hit_bonus) + (1 if Growth.using(a, "blade") >= 1 else 0)
+			a.db = int(a.db) + (1 if Growth.using(a, "blade") >= 2 else 0)
 		var waiting := false
 		for id in heroes(state):
 			if str(state.actors[id].hand) == "":
@@ -439,10 +493,13 @@ static func _hero_action(state: Dictionary, me: String, t: String, action: Dicti
 		if t != "listen":
 			return "roll first"
 		var r := roll(state, 20)
-		var ok: bool = r >= int(state.cfg.listen_dc)
+		var ear := 2 if Growth.using(a, "torch") >= 2 else 0
+		var ok: bool = r + ear >= int(state.cfg.listen_dc)
 		state.flags.first_roll = true
+		if ok:
+			Growth.learn(a, "torch")
 		say(state, "all", "roll", me, "%s listens at the dark" % a.name,
-			{"sides": 20, "raw": r, "mod": 0, "total": r, "vs": int(state.cfg.listen_dc), "ok": ok, "label": "LISTEN"})
+			{"sides": 20, "raw": r, "mod": ear, "total": r + ear, "vs": int(state.cfg.listen_dc), "ok": ok, "label": "LISTEN"})
 		beat(state, "listen_ok" if ok else "listen_fail", {"who": a.name})
 		_start_turn(state)
 		return ""
@@ -474,6 +531,7 @@ static func _begin(state: Dictionary) -> void:
 	state.round = 1
 	state.moves = 0
 	state.acted = false
+	_toughen(state, heroes(state))
 	var hands: Array = []
 	for id in heroes(state):
 		hands.append(str(state.actors[id].hand))
@@ -483,8 +541,8 @@ static func _begin(state: Dictionary) -> void:
 static func _move_allowance(state: Dictionary, a: Dictionary) -> int:
 	var m: int = int(state.cfg.move_tiles)
 	if str(a.get("hand", "")) == "empty":
-		m += int(state.cfg.empty_move_bonus)
-	return m
+		m += int(state.cfg.empty_move_bonus) + (1 if Growth.using(a, "empty") >= 1 else 0)
+	return m + int(a.get("step_up", 0))                           # the bard's second verse
 
 
 static func _start_turn(state: Dictionary) -> void:
@@ -492,7 +550,10 @@ static func _start_turn(state: Dictionary) -> void:
 	if id == "":
 		return
 	state.moves = _move_allowance(state, state.actors[id])
+	state.actors[id]["step_up"] = 0
 	state.acted = false
+	state["again"] = false
+	state["swing"] = false
 
 
 static func _next_turn(state: Dictionary) -> void:
@@ -530,6 +591,8 @@ static func _move(state: Dictionary, me: String, action: Dictionary) -> String:
 		if _spot(state) and not bool(state.flags.fight):
 			_start_fight(state, me)
 			break
+	if int(state.moves) == 0 and active(state) == me:              # every step of the turn used
+		Growth.learn(a, "empty")
 	if tile(int(a.x), int(a.y)) == "x" and not bool(state.flags.get("exit_seen", false)):
 		state.flags["exit_seen"] = true
 		beat(state, "exit", {"who": a.name, "mobs": mobs(state).size()})
@@ -547,6 +610,7 @@ static func _spot(state: Dictionary) -> bool:
 			if can_see(state, state.actors[hid], int(m.x), int(m.y)):
 				m.seen = true
 				new_one = true
+				Growth.learn(state.actors[hid], "torch")
 				break
 	return new_one
 
@@ -579,46 +643,122 @@ static func adjacent(a: Dictionary, b: Dictionary) -> bool:
 	return absi(int(a.x) - int(b.x)) + absi(int(a.y) - int(b.y)) == 1
 
 
-static func _strike(state: Dictionary, from: String, to: String) -> void:
+## One blow. `far` = the mage's spark: no weapon behind it, so a lighter die until the third look.
+static func _strike(state: Dictionary, from: String, to: String, far := false) -> void:
 	var a: Dictionary = state.actors[from]
 	var d: Dictionary = state.actors[to]
-	a.f = DIRS.find(Vector2i(signi(int(d.x) - int(a.x)), signi(int(d.y) - int(a.y))))
+	var way := Vector2i(int(d.x) - int(a.x), int(d.y) - int(a.y))
+	a.f = DIRS.find(Vector2i(signi(way.x), 0) if absi(way.x) > absi(way.y) else Vector2i(0, signi(way.y)))
 	var r := roll(state, 20)
 	var mod := int(a.hit) + int(a.get("inspired", 0))              # the bard's song, used up by this swing
 	a.inspired = 0
 	var total := r + mod
-	var hit: bool = r == 20 or (r != 1 and total >= int(d.ac))
+	var big: bool = r == 20 or (r == 19 and Growth.using(a, "blade") >= 3)
+	var hit: bool = big or (r != 1 and total >= int(d.ac))
+	var extra := {}
+	if hit and Growth.using(d, "empty") >= 3 and not bool(d.get("dodged", false)):
+		d["dodged"] = true
+		hit = false
+		extra["dodge"] = true
 	var dmg := 0
 	if hit:
-		dmg = roll(state, int(a.dn)) + int(a.db)
-		if r == 20:
-			dmg += roll(state, int(a.dn))
+		var sides := int(a.dn)
+		var plus := int(a.db)
+		if far and Growth.look_of(a) < 3:
+			sides = mini(sides, int(state.cfg.spark_sides))
+			plus = 0
+		dmg = roll(state, sides) + plus
+		if big:
+			dmg += roll(state, sides)
+		if Growth.has_move(a, "rogue") and _friend_beside(state, from, d):
+			dmg += roll(state, int(state.cfg.backstab_sides_grand if Growth.look_of(a) >= 3 else state.cfg.backstab_sides))
+			extra["backstab"] = true
+		var guard := _guard_of(state, to) if a.kind == "mob" else ""
+		if guard != "":
+			var k: Dictionary = state.actors[guard]
+			var half := dmg / 2
+			var takes := maxi(0, half - (int(state.cfg.guard_less) if Growth.look_of(k) >= 3 else 0))
+			if half > 0 and int(k.hp) > takes:                       # she never falls for it: then the whole blow lands
+				k.hp = int(k.hp) - takes
+				dmg -= half
+				extra["guard"] = guard
+				extra["guard_dmg"] = takes
 		d.hp = maxi(0, int(d.hp) - dmg)
 		if int(d.hp) == 0:
 			d.alive = false
-	var word := "CRIT" if hit and r == 20 else ("HIT" if hit else "MISS")
-	say(state, "all", "roll", from, "%s attacks %s" % [a.name, d.name],
-		{"sides": 20, "raw": r, "mod": mod, "total": total, "vs": int(d.ac), "ok": hit,
-		"label": word, "dmg": dmg, "target": to})
+		Growth.learn(a, "blade")
+	var word := "CRIT" if hit and big else ("HIT" if hit else ("DODGED" if extra.has("dodge") else "MISS"))
+	var die := {"sides": 20, "raw": r, "mod": mod, "total": total, "vs": int(d.ac), "ok": hit,
+		"label": word, "dmg": dmg, "target": to}
+	if far:
+		die["far"] = true
+	die.merge(extra)
+	say(state, "all", "roll", from, "%s %s %s" % [a.name, "throws a spark at" if far else "attacks", d.name], die)
+	if extra.has("guard"):
+		say(state, "all", "sys", str(extra.guard), "%s takes %d of it for %s." % [state.actors[extra.guard].name, int(extra.guard_dmg), d.name])
 	var b := "miss"
 	if hit:
-		b = "kill" if not bool(d.alive) else ("crit" if r == 20 else "hit")
+		b = "kill" if not bool(d.alive) else ("crit" if big else "hit")
 	beat(state, ("pc_" if a.kind == "pc" else "mob_") + b, {"who": str(a.name), "target": str(d.name), "dmg": dmg})
 
 
+## A living hero other than `me` next to that body?
+static func _friend_beside(state: Dictionary, me: String, body: Dictionary) -> bool:
+	return heroes(state, true).any(func(id): return id != me and adjacent(state.actors[id], body))
+
+
+## The knight who takes half of a blow meant for `who`, or "".
+static func _guard_of(state: Dictionary, who: String) -> String:
+	for id in heroes(state, true):
+		if id != who and Growth.has_move(state.actors[id], "knight") and adjacent(state.actors[id], state.actors[who]):
+			return id
+	return ""
+
+
+## A phone's view in the shape the rules read: it keeps the door and the fight at the top, the host keeps them in `flags`.
+static func as_state(s: Dictionary) -> Dictionary:
+	if s.has("flags"):
+		return s
+	return {"flags": {"door": bool(s.get("door", false)), "fight": bool(s.get("fight", false))}, "actors": s.actors, "cfg": s.get("cfg", {})}
+
+
+## Can this hero hit that skeleton from here: "near" (next to it), "far" (the mage's spark), or ""?
+## One question for the host and for the phone's button and its map taps. Works on the state or on a phone's view.
+static func hit_from(s: Dictionary, me: String, target: String) -> String:
+	s = as_state(s)
+	if not s.actors.has(me) or not s.actors.has(target):
+		return ""
+	var a: Dictionary = s.actors[me]
+	var m: Dictionary = s.actors[target]
+	if adjacent(a, m):
+		return "near"
+	var far := absi(int(a.x) - int(m.x)) + absi(int(a.y) - int(m.y)) <= int(s.cfg.get("spark_range", 0))
+	return "far" if far and Growth.has_move(a, "mage") and bool(m.get("seen", true)) \
+		and los(s, int(a.x), int(a.y), int(m.x), int(m.y)) else ""
+
+
 static func _attack(state: Dictionary, me: String, target: String) -> String:
-	if bool(state.acted):
+	if bool(state.acted) and not bool(state.get("swing", false)):
 		return "you already acted this turn"
 	if not state.actors.has(target) or state.actors[target].kind != "mob" or not bool(state.actors[target].alive):
 		return "nothing there to hit"
-	if not adjacent(state.actors[me], state.actors[target]):
+	var how := hit_from(state, me, target)
+	if how == "":
 		return "too far to hit"
 	if not bool(state.flags.fight):
 		_start_fight(state, me)
 		if active(state) != me:                                   # someone else won initiative
 			return ""
-	_strike(state, me, target)
+	_strike(state, me, target, how == "far")
 	state.acted = true
+	state["swing"] = false
+	var a: Dictionary = state.actors[me]
+	var big: bool = str(state.log.filter(func(e): return str(e.kind) == "roll")[-1].roll.label) == "CRIT"
+	if Growth.has_move(a, "barbarian") and not bool(state.get("again", false)) and not mobs(state).is_empty() \
+			and (not bool(state.actors[target].alive) or (big and Growth.look_of(a) >= 3)):
+		state["again"] = true                                      # once a turn
+		state["swing"] = true                                      # a blow and nothing else: the action itself stays spent
+		say(state, "all", "sys", me, "%s follows through: one more swing." % a.name)
 	if mobs(state).is_empty():
 		state.flags.fight = false
 		state.phase = "explore"
@@ -649,6 +789,11 @@ static func _interact(state: Dictionary, me: String) -> String:
 	match in_reach(state.actors, me, bool(state.flags.chest)):
 		"door":
 			state.flags.door = not bool(state.flags.door)
+			state.flags["jam"] = not bool(state.flags.door) and Growth.using(a, "lockpick") >= 3
+			if bool(state.flags.door):
+				Growth.learn(a, "lockpick")
+			elif bool(state.flags.jam):
+				say(state, "all", "sys", me, "%s jams the door shut." % a.name)
 			beat(state, "door", {"who": a.name, "open": bool(state.flags.door)})
 			return ""
 		"chest":
@@ -663,9 +808,11 @@ static func _interact(state: Dictionary, me: String) -> String:
 				say(state, "all", "roll", me, "%s forces the chest" % a.name,
 					{"sides": 20, "raw": r, "mod": 0, "total": r, "vs": int(state.cfg.chest_dc), "ok": ok, "label": "FORCE"})
 				state.flags.chest = ok
-			state.acted = true
+			state.acted = Growth.using(a, "lockpick") < 1               # rank 1: quick fingers, the action is still yours
 			if bool(state.flags.chest):
-				a.inv.append("Healing draught")
+				Growth.learn(a, "lockpick")
+				for n in 2 if Growth.using(a, "lockpick") >= 2 else 1:
+					a.inv.append("Healing draught")
 				state.flags.looted = true
 				beat(state, "chest_open", {"who": a.name})
 			else:
@@ -703,13 +850,21 @@ static func _song(state: Dictionary, me: String) -> String:
 	if heard.is_empty():
 		return "nobody in sight needs the song"
 	var names: PackedStringArray = []
+	var plus := song_bonus(state, a)
 	for id in heard:
-		state.actors[id].inspired = int(state.cfg.song_hit_bonus)
+		state.actors[id].inspired = plus
+		if Growth.look_of(a) >= 2:
+			state.actors[id]["step_up"] = 1
 		names.append(str(state.actors[id].name))
 	state.acted = true
-	say(state, "all", "sys", me, "%s plays a rousing song: %s +%d on the next attack." % [a.name, ", ".join(names), int(state.cfg.song_hit_bonus)])
+	say(state, "all", "sys", me, "%s plays a rousing song: %s +%d on the next attack%s." % [a.name, ", ".join(names), plus,
+		" and 1 more step" if Growth.look_of(a) >= 2 else ""])
 	beat(state, "song", {"who": str(a.name), "target": names[0] if names.size() == 1 else "the party"})
 	return ""
+
+
+static func song_bonus(s: Dictionary, a: Dictionary) -> int:
+	return int(s.cfg.get("song_hit_bonus", 2)) + (1 if Growth.look_of(a) >= 3 else 0)
 
 
 ## Who the bard's song would reach: every other standing hero in his sight who isn't already
@@ -792,6 +947,16 @@ static func _dm_action(state: Dictionary, _role: String, t: String, action: Dict
 			say(state, "all" if open else "dm", "roll", "dm", "The DM rolls" if open else "The DM rolls behind the screen",
 				{"sides": sides, "raw": r, "mod": 0, "total": r, "vs": 0, "ok": true, "label": "d%d" % sides})
 			return ""
+		"mark":                                                    # one a night, for a great idea
+			var lucky := actor_of_seat(state, str(action.get("to", "")))
+			if lucky == "" or not state.phase in ["explore", "fight"]:
+				return "a mark for whom?"
+			if bool(state.get("dm_marked", false)):
+				return "you gave tonight's mark already"
+			state["dm_marked"] = true
+			state.actors[lucky]["dm_mark"] = str(state.actors[lucky].hand)
+			say(state, "all", "sys", "dm", "The DM gives %s a mark for a great idea." % state.actors[lucky].name)
+			return ""
 		"set_hp":                                                  # the human DM has the last word
 			var who := str(action.get("target", ""))
 			if not state.actors.has(who):
@@ -810,6 +975,7 @@ static func _check_end(state: Dictionary) -> void:
 	if state.ending != "" and state.phase != "ended":
 		state.phase = "ended"
 		state.flags.fight = false
+		_settle(state)
 		beat(state, "ending_" + str(state.ending), {"looted": bool(state.flags.looted)})
 	elif state.phase == "fight" and mobs(state).is_empty():        # a DM ruling ended it
 		state.flags.fight = false
@@ -819,6 +985,23 @@ static func _check_end(state: Dictionary) -> void:
 		_start_turn(state)
 	elif state.phase in ["explore", "fight"] and active(state) != "" and not bool(state.actors[active(state)].alive):
 		_next_turn(state)
+
+
+## The night is over: work out once what every hero learned (rnd_growth.gd settle). Each seat hears its own.
+static func _settle(state: Dictionary) -> void:
+	var leader := 0
+	for id in heroes(state):
+		var a: Dictionary = state.actors[id]
+		if str(state.ending) == "cleared" and bool(a.alive):
+			Growth.learn(a, str(a.hand))                            # home safe, job done
+		leader = maxi(leader, Growth.total(a.get("rec", {})))
+	state["growth"] = {}
+	for id in heroes(state):
+		var a: Dictionary = state.actors[id]
+		var night := Growth.settle(a, leader, str(state.ending) == "fallen")
+		state.growth[str(a.seat)] = night
+		for u in night.up:                                          # the whole table hears about a new rank
+			say(state, "all", "sys", id, "%s: %s rank %d." % [a.name, Growth.SKILL_NAMES[u[0]], int(u[1])])
 
 
 # ---------------------------------------------------------------- skeletons (the engine plays them)
@@ -836,7 +1019,9 @@ static func mob_step(state: Dictionary) -> void:
 	var me := active(state)
 	var m: Dictionary = state.actors[me]
 	var target := _nearest_hero(state, m)
-	if target != "":
+	if target != "" and _shove_door(state, me, target):
+		pass
+	elif target != "":
 		if not adjacent(m, state.actors[target]):
 			var r := reach(state, me, int(state.cfg.move_tiles))
 			var best := Vector2i(int(m.x), int(m.y))
@@ -861,6 +1046,31 @@ static func mob_step(state: Dictionary) -> void:
 	state.rev = int(state.rev) + 1
 	_next_turn(state)
 	_check_end(state)
+
+
+## Skeletons that have met a grown party don't stop at a shut door: with no other way to the hero, one walks
+## to it and shoves it open, which is its whole turn. True when that is what this turn was.
+static func _shove_door(state: Dictionary, me: String, target: String) -> bool:
+	if bool(state.flags.door) or bool(state.flags.get("jam", false)) or int(state.get("tough", 0)) < int(state.cfg.get("door_at", 99)):
+		return false
+	var t: Dictionary = state.actors[target]
+	var all := reach(state, me, 99)
+	for c in all:
+		if c is Vector2i and absi(c.x - int(t.x)) + absi(c.y - int(t.y)) == 1:
+			return false                                             # it can get there without the door
+	var m: Dictionary = state.actors[me]
+	var door: Vector2i = find_tiles("D")[0]
+	var best := Vector2i(int(m.x), int(m.y))
+	for c in reach(state, me, int(state.cfg.move_tiles)):
+		if c is Vector2i and absi(c.x - door.x) + absi(c.y - door.y) < absi(best.x - door.x) + absi(best.y - door.y):
+			best = c
+	m.x = best.x
+	m.y = best.y
+	if absi(best.x - door.x) + absi(best.y - door.y) == 1:
+		m.f = DIRS.find(door - best)
+		state.flags.door = true
+		say(state, "all", "sys", me, "%s shoves the door open." % m.name)
+	return true
 
 
 static func _nearest_hero(state: Dictionary, m: Dictionary) -> String:
@@ -891,6 +1101,8 @@ static func view_for(state: Dictionary, role: String, seat: String) -> Dictionar
 		var c := {"id": id, "kind": a.kind, "cls": a.cls, "name": a.name, "x": int(a.x), "y": int(a.y),
 			"f": int(a.f), "alive": bool(a.alive), "hand": a.hand, "hpm": int(a.hpm), "hp": int(a.hp),
 			"inspired": int(a.get("inspired", 0))}
+		if a.kind == "pc":
+			c["g"] = a.get("g", {}).duplicate()
 		if role == "dm" or id == me:
 			c["inv"] = a.inv.duplicate()
 			c["secret"] = a.secret
@@ -898,6 +1110,9 @@ static func view_for(state: Dictionary, role: String, seat: String) -> Dictionar
 			c["hit"] = int(a.hit)
 			c["seat"] = a.seat
 			c["seen"] = bool(a.seen)
+			if a.kind == "pc":
+				c["rec"] = a.get("rec", {}).duplicate()
+				c["learn"] = a.get("learn", {}).duplicate()
 		elif a.kind == "mob" and not bool(a.shown):
 			c.erase("hp")                                          # health only once the DM shows it
 			c.erase("hpm")
@@ -913,13 +1128,15 @@ static func view_for(state: Dictionary, role: String, seat: String) -> Dictionar
 			order.append(id)
 	return {
 		"rev": int(state.rev), "phase": state.phase, "round": int(state.round), "active": active(state),
-		"order": order, "moves": int(state.moves), "acted": bool(state.acted),
+		"order": order, "moves": int(state.moves), "acted": bool(state.acted), "swing": bool(state.get("swing", false)),
 		"door": bool(state.flags.door), "chest": bool(state.flags.chest), "fight": bool(state.flags.fight),
 		"first_roll": bool(state.flags.first_roll), "ending": state.ending, "dm": state.dm,
 		"persona": state.persona, "tone": str(state.get("tone", "spooky")), "you": me, "role": role, "actors": actors, "log": lines.slice(-30),
 		"cfg": {"move_tiles": int(state.cfg.move_tiles), "sight": int(state.cfg.sight),
 			"torch_sight_bonus": int(state.cfg.torch_sight_bonus), "empty_move_bonus": int(state.cfg.empty_move_bonus),
-			"song_hit_bonus": int(state.cfg.song_hit_bonus)},
+			"song_hit_bonus": int(state.cfg.song_hit_bonus), "spark_range": int(state.cfg.get("spark_range", 0))},
+		"grow": state.get("growth", {}).get(seat, {}).duplicate(true) if role == "player" else {},
+		"dm_marked": bool(state.get("dm_marked", false)) if role == "dm" else false,
 	}
 
 
@@ -948,7 +1165,7 @@ static func card_lines(log: Array) -> Dictionary:
 
 
 ## Client-side helper: what would the big context button do for `me` in this view? One of
-## "listen", "attack:<id>", "open", "song" (the bard, in a fight), "use", "leave", "" (nothing).
+## "listen", "attack:<id>", "spark:<id>" (a grown mage), "open", "song" (the bard, in a fight), "use", "leave", "" (nothing).
 ## The host still decides (a song with nobody in sight is refused there).
 static func context_action(view: Dictionary) -> String:
 	var me := str(view.get("you", ""))
@@ -959,19 +1176,28 @@ static func context_action(view: Dictionary) -> String:
 	var a: Dictionary = view.actors[me]
 	var fwd: Vector2i = DIRS[int(a.f)]
 	var best := ""
+	var can_hit := not bool(view.acted) or bool(view.get("swing", false))
 	for id in view.actors:
 		var m: Dictionary = view.actors[id]
-		if m.kind == "mob" and bool(m.alive) and adjacent(a, m) and not bool(view.acted):
+		if m.kind == "mob" and bool(m.alive) and adjacent(a, m) and can_hit:
 			if best == "" or Vector2i(int(m.x) - int(a.x), int(m.y) - int(a.y)) == fwd:
 				best = id
 	if best != "":
 		return "attack:" + best
+	var here := as_state(view)
+	if can_hit:
+		for id in view.actors:                                     # the mage's spark, at the nearest one it reaches
+			var m: Dictionary = view.actors[id]
+			if m.kind == "mob" and bool(m.alive) and hit_from(here, me, id) == "far" and (best == ""
+					or _steps(a, m) < _steps(a, view.actors[best])):
+				best = id
+		if best != "":
+			return "spark:" + best
 	var what := in_reach(view.actors, me, bool(view.chest))
 	if what == "door" or (what == "chest" and not bool(view.acted)):
 		return "open"
 	if str(a.get("cls", "")) == "bard" and bool(view.get("fight", false)) and not bool(view.acted):
-		var seen := {"flags": {"door": bool(view.get("door", false))}, "actors": view.actors, "cfg": view.get("cfg", {})}
-		if not song_targets(seen, me).is_empty():
+		if not song_targets(here, me).is_empty():
 			return "song"
 	if tile(int(a.x), int(a.y)) == "x":
 		return "leave"
@@ -980,12 +1206,15 @@ static func context_action(view: Dictionary) -> String:
 	return ""
 
 
+static func _steps(a: Dictionary, b: Dictionary) -> int:
+	return absi(int(a.x) - int(b.x)) + absi(int(a.y) - int(b.y))
+
+
 ## Client-side reach for tap-to-move highlights, from a view (same walking rules as the host).
 static func view_reach(view: Dictionary) -> Dictionary:
 	var me := str(view.get("you", ""))
 	if me == "" or str(view.get("active", "")) != me or not bool(view.first_roll):
 		return {}
-	var s := {"flags": {"door": bool(view.door)}, "actors": view.actors}
-	var r := reach(s, me, int(view.moves))
+	var r := reach(as_state(view), me, int(view.moves))
 	r.erase("_came")
 	return r

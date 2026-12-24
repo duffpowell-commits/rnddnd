@@ -3131,3 +3131,536 @@ func test_wide_a_whisper_leaves_the_card_with_the_next_public_line() -> void:
 	check(mine.call(bo) == "Whisper: Not you." and mine.call(ann) == "" and mine.call(tv) == "", "a new whisper is Bo's alone, and Ann's old one doesn't come back")
 	var card: Dictionary = Rules.card_lines([{"kind": "hint", "vis": "dm", "text": "Say this"}, {"kind": "say", "vis": "all", "text": "Said"}])
 	check(str(card.mine) == "Prompt: Say this", "a human DM's prompt card is not a whisper and stays")
+
+
+# ---------------------------------------------------------------- heroes that grow (Duff, Dec 24: "Use your picks")
+
+const Growth = preload("res://scripts/rnd_growth.gd")
+const HeroGrowth = preload("res://scripts/hero_growth.gd")
+
+
+## A fight in the east chamber: heroes [[class, hand, marks in that thing, marks in the rest], ...] and one
+## skeleton at (10, 5). Everyone stands where the test puts them; the first hero is up.
+func _grown_fight(who: Array, at: Array) -> Dictionary:
+	var s := Rules.new_state(31)
+	for i in who.size():
+		var rec := {}
+		for k in Growth.SKILLS:
+			rec[k] = int(who[i][2]) if k == who[i][1] else int(who[i][3])
+		Rules.add_hero(s, "s%d" % (i + 1), "", {who[i][0]: rec})
+		Rules.apply(s, {"seat": "s%d" % (i + 1), "role": "player"}, {"t": "pick", "cls": who[i][0]})
+	for i in who.size():                                              # again: the class may have been taken a moment ago
+		Rules.apply(s, {"seat": "s%d" % (i + 1), "role": "player"}, {"t": "pick", "cls": who[i][0]})
+	s.actors.erase("mob_warrior")
+	s.cfg.tough_hp_pct = 0
+	Rules.apply(s, {"seat": "s1", "role": "player", "host": true}, {"t": "start"})
+	for i in who.size():
+		Rules.apply(s, {"seat": "s%d" % (i + 1), "role": "player"}, {"t": "hand", "item": who[i][1]})
+	s.flags.first_roll = true
+	s.flags.fight = true
+	s.phase = "fight"
+	var m: Dictionary = s.actors.mob_minion
+	m.seen = true
+	m.x = 10
+	m.y = 5
+	m.hp = 40
+	m.hpm = 40
+	for i in at.size():
+		s.actors["pc_%d" % (i + 1)].x = at[i][0]
+		s.actors["pc_%d" % (i + 1)].y = at[i][1]
+	s.order = Rules.heroes(s) + ["mob_minion"]
+	s.turn = 0
+	Rules._start_turn(s)
+	return s
+
+
+## Turn the table's dice so the next d20 shows `raw`.
+func _load_d20(s: Dictionary, raw: int) -> void:
+	for i in 4000:
+		var t := {"rng": i * 7919 + 13}
+		if Rules.roll(t, 20) == raw:
+			s.rng = i * 7919 + 13
+			return
+
+
+func _do(s: Dictionary, seat: String, a: Dictionary) -> Dictionary:
+	return Rules.apply(s, {"seat": seat, "role": "player"}, a)
+
+
+func _last_roll(s: Dictionary) -> Dictionary:
+	return s.log.filter(func(e): return str(e.kind) == "roll")[-1].roll
+
+
+func test_grow_only_possible_marks_get_in() -> void:
+	var all: Array = Rules.HEROES.map(func(h): return h.cls)
+	var got := Growth.clean({"knight": {"blade": 99, "torch": -4, "lockpick": "15", "empty": 2.0, "gold": 7}, "lamplighter": {"blade": 3}, "mage": "no"}, all)
+	check(got == {"knight": {"blade": 15, "torch": 0, "lockpick": 0, "empty": 2}, "mage": Growth.fresh()}, "too high, negative, words and unknown heroes: %s" % [got])
+	for junk in [null, 7, "x", [], {"knight": null}]:
+		var s := Rules.new_state(1)
+		check(Rules.add_hero(s, "s1", "", junk) != "" and Growth.total(s.actors.pc_1.rec) == 0, "a phone that says %s sits down as a new hero" % [junk])
+	check(Growth.MOVES.size() == 5 and all.all(func(c): return Growth.MOVES.has(c)), "every hero has a move of their own")
+
+
+func test_grow_ranks_and_looks() -> void:
+	var want := {0: 0, 2: 0, 3: 1, 7: 1, 8: 2, 14: 2, 15: 3}
+	for n in want:
+		check(Growth.rank(n) == want[n], "%d marks are rank %d" % [n, want[n]])
+	check(Growth.look({"blade": 3}) == 1 and Growth.look({"blade": 8}) == 2 and Growth.look({"blade": 3, "torch": 3}) == 2, "two ranks make a hero seasoned")
+	check(Growth.look({"blade": 15, "torch": 3}) == 2 and Growth.look({"blade": 15, "torch": 8}) == 3, "five make a hero grand")
+
+
+func test_grow_what_you_carry_teaches_most() -> void:
+	var a := {"kind": "pc", "hand": "torch"}
+	for i in 9:
+		Growth.learn(a, "torch")
+		Growth.learn(a, "blade")
+	check(a.learn == {"torch": 3, "blade": 1}, "three marks for the torch in hand, one for the rest: %s" % [a.learn])
+	check(not Growth.learn({"kind": "mob", "hand": "blade"}, "blade"), "skeletons learn nothing")
+
+
+func test_grow_the_end_of_a_night() -> void:
+	var a := {"cls": "knight", "hand": "blade", "rec": {"blade": 6, "torch": 2}, "learn": {"blade": 3, "torch": 1}}
+	var n := Growth.settle(a, 8, false)
+	check(n.after.blade == 9 and n.after.torch == 3 and n.up == [["blade", 2], ["torch", 1]] and n.look_from == 1 and n.look_to == 2 and not n.doubled,
+		"marks add up, two new ranks, seasoned")
+	n = Growth.settle(a, 8, true)
+	check(n.after.blade == 8 and n.after.torch == 3 and n.halved, "everyone fell: half of 3 is 2, half of 1 is 1 (rounded up)")
+	check(Growth.settle({"cls": "mage", "hand": "torch", "rec": {"torch": 5}}, 5, true).after.torch == 5, "a night that taught nothing takes nothing")
+	a.rec = {}
+	n = Growth.settle(a, 30, false)
+	check(n.doubled and n.after.blade == 6 and n.after.torch == 2, "next to a grown hero, a new one learns twice as fast")
+	n = Growth.settle(a, 5, false)
+	check(Growth.total(n.after) == 5, "but only until they catch up: %s" % [n.after])
+	n = Growth.settle(a, 2, false)
+	check(Growth.total(n.after) == 4, "and never less than what they earned")
+	a.rec = {"blade": 14}
+	check(Growth.settle(a, 60, false).after.blade == 15, "15 is the top")
+	a.rec = {}
+	a["dm_mark"] = "blade"
+	check(Growth.settle(a, 0, false).after.blade == 4, "the DM's mark comes on top")
+	check(Growth.merge({"blade": 9, "torch": 1}, {"blade": 7, "torch": 3}) == {"blade": 9, "torch": 3, "lockpick": 0, "empty": 0}, "marks only go up")
+
+
+func test_grow_the_hero_comes_along_and_is_frozen_at_start() -> void:
+	var rig := Rig.new(3101)
+	var a: RefCounted = rig.join("player", "Ann")
+	var b: RefCounted = rig.join("player", "Bo")
+	var tv: RefCounted = rig.join("tv", "TV")
+	b.heroes = {"bard": {"torch": 8, "blade": 3}}
+	rig.cut(b)
+	rig.online[1] = true
+	b.hello()                                                         # back in the lobby, and now it says what its heroes know
+	b.act({"t": "pick", "cls": "bard"})
+	var bh := str(b.view.you)
+	check(int(b.view.actors[bh].g.torch) == 2 and int(b.view.actors[bh].g.look) == 2 and int(b.view.actors[bh].rec.torch) == 8, "Bo's bard sits down seasoned")
+	check(int(a.view.actors[bh].g.torch) == 2 and not a.view.actors[bh].has("rec") and not tv.view.actors[bh].has("rec"), "the others see his ranks, not his marks")
+	b.act({"t": "pick", "cls": "rogue"})
+	check(int(b.view.actors[bh].g.look) == 1, "his rogue is still new")
+	b.act({"t": "pick", "cls": "bard"})
+	a.act({"t": "start"})
+	b.heroes = {"bard": {"torch": 15, "blade": 15, "lockpick": 15, "empty": 15}}
+	rig.cut(b)
+	rig.online[1] = true
+	b.hello()
+	check(int(b.view.actors[bh].rec.torch) == 8, "after START a phone can't bring a better hero back")
+
+
+func test_grow_the_blade() -> void:
+	var s := _grown_fight([["knight", "blade", 15, 0]], [[9, 5]])
+	var k: Dictionary = s.actors.pc_1
+	check(int(k.hit) == 4 + 1 + 1 and int(k.db) == 2 + 1, "+1 to hit and +1 damage on top of the blade's own")
+	_load_d20(s, 19)
+	_do(s, "s1", {"t": "attack", "target": "mob_minion"})
+	check(_last_roll(s).label == "CRIT", "a 19 is a big hit at rank 3")
+	s = _grown_fight([["knight", "torch", 0, 15]], [[9, 5]])
+	check(int(s.actors.pc_1.hit) == 4 and int(s.actors.pc_1.db) == 2, "none of it without the blade in hand")
+	_load_d20(s, 19)
+	_do(s, "s1", {"t": "attack", "target": "mob_minion"})
+	check(_last_roll(s).label == "HIT", "and a 19 is just a hit")
+
+
+func test_grow_the_torch() -> void:
+	var s := _grown_fight([["knight", "torch", 15, 0], ["rogue", "blade", 0, 0]], [[1, 5], [2, 5]])
+	check(Rules.sight_of(s, s.actors.pc_1) == 9 + 3 + 1, "sees one tile further than the torch alone")
+	check(Rules.sight_of(s, s.actors.pc_2) == 9 + 3, "and lights the hero beside it")
+	s.actors.pc_2.x = 3
+	check(Rules.sight_of(s, s.actors.pc_2) == 9, "but not one two tiles away")
+	s.actors.pc_2.x = 2
+	s.actors.pc_1.alive = false
+	check(Rules.sight_of(s, s.actors.pc_2) == 9, "nor once its light is out")
+	s = Rules.new_state(5)
+	Rules.add_hero(s, "s1", "", {"knight": {"torch": 8}})
+	Rules.apply(s, {"seat": "s1", "role": "player", "host": true}, {"t": "start"})
+	_do(s, "s1", {"t": "hand", "item": "torch"})
+	_load_d20(s, 8)
+	_do(s, "s1", {"t": "listen"})
+	check(bool(_last_roll(s).ok) and int(_last_roll(s).total) == 10, "+2 when you listen turns an 8 into a 10")
+	check(int(s.actors.pc_1.learn.torch) == 1, "hearing something teaches the torch")
+
+
+func test_grow_the_lockpick() -> void:
+	var s := _grown_fight([["rogue", "lockpick", 15, 0], ["knight", "blade", 0, 0]], [[8, 2], [8, 3]])
+	s.actors.mob_minion.x = 12
+	check(Rules.ROOM[1][8] == "c", "setup: the chest is at (8, 1)")
+	_do(s, "s1", {"t": "interact"})
+	check(bool(s.flags.chest) and s.actors.pc_1.inv.count("Healing draught") == 2, "one more draught in the chest")
+	check(not bool(s.acted), "and it didn't use up the action")
+	check(int(s.actors.pc_1.learn.lockpick) == 1, "the chest teaches the lockpick")
+	s.actors.pc_1.x = 6
+	s.flags.door = true
+	_do(s, "s1", {"t": "interact"})
+	check(not bool(s.flags.door) and bool(s.flags.jam), "rank 3 jams the door it shuts")
+	_do(s, "s1", {"t": "interact"})
+	check(bool(s.flags.door) and not bool(s.flags.jam), "a hero can still open it")
+
+
+func test_grow_empty_hands() -> void:
+	var s := _grown_fight([["barbarian", "empty", 15, 0]], [[9, 5]])
+	check(int(s.moves) == 4 + 1 + 1, "one more step than empty hands alone")
+	s.actors.pc_1.x = 9
+	s.actors.pc_1.y = 6
+	s.actors.mob_minion.x = 10
+	s.actors.mob_minion.y = 6
+	var r := Rules.reach(s, "pc_1", 6)
+	check(not r.has(Vector2i(10, 6)) and int(r.get(Vector2i(11, 6), 0)) == 2, "slips past the skeleton, never onto it")
+	var v := Rules.view_for(s, "player", "s1")
+	check(Rules.view_reach(v).keys().size() == r.keys().size() - 1 and Rules.view_reach(v).has(Vector2i(11, 6)), "the phone lights the same tiles the host allows")
+	check(_do(s, "s1", {"t": "move", "to": [10, 6]}).ok == false and _do(s, "s1", {"t": "move", "to": [11, 6]}).ok, "and the host walks it")
+	s.flags.fight = false
+	check(int(Rules.reach(s, "pc_1", 2).get(Vector2i(9, 6), 99)) == 99, "only in a fight")
+	s.flags.fight = true
+	var hp := int(s.actors.pc_1.hp)
+	_load_d20(s, 20)
+	Rules._strike(s, "mob_minion", "pc_1")
+	check(int(s.actors.pc_1.hp) == hp and _last_roll(s).label == "DODGED" and not bool(_last_roll(s).ok), "the first blow of the night is dodged, whatever the roll")
+	_load_d20(s, 20)
+	Rules._strike(s, "mob_minion", "pc_1")
+	check(int(s.actors.pc_1.hp) < hp, "the second one lands")
+
+
+func test_grow_guard() -> void:
+	for look in [1, 2, 3]:
+		var marks: int = [0, 8, 15][look - 1]
+		var s := _grown_fight([["mage", "torch", 0, 0], ["knight", "blade", marks, 8 if look == 3 else 0]], [[9, 5], [9, 6]])
+		s.actors.mob_minion.dn = 1
+		s.actors.mob_minion.db = 7                                     # every hit is 8
+		_load_d20(s, 18)
+		Rules._strike(s, "mob_minion", "pc_1")
+		var lost := [12 - int(s.actors.pc_1.hp), 12 - int(s.actors.pc_2.hp)]
+		check(lost == [[8, 0], [4, 4], [4, 2]][look - 1], "look %d: a blow of 8 on the mage costs mage and knight %s" % [look, lost])
+		s.actors.pc_2.hp = 2
+		s.actors.pc_1.hp = 12
+		_load_d20(s, 18)
+		Rules._strike(s, "mob_minion", "pc_1")
+		check(int(s.actors.pc_2.hp) >= 1 and (look == 3 or 12 - int(s.actors.pc_1.hp) == 8), "guarding never drops her: too much for her, and the mage takes it all")
+		s.actors.pc_2.hp = 12
+		s.actors.pc_2.y = 7
+		s.actors.pc_2.x = 1
+		s.actors.pc_1.hp = 12
+		_load_d20(s, 18)
+		Rules._strike(s, "mob_minion", "pc_1")
+		check(int(s.actors.pc_1.hp) == 4 and int(s.actors.pc_2.hp) == 12, "from across the room she can't")
+
+
+## Codex on PR #15: a full skill used up the doubling and then threw it away.
+func test_grow_catching_up_past_a_full_skill() -> void:
+	var a := {"cls": "knight", "hand": "blade", "rec": {"blade": 15}, "learn": {"blade": 1, "torch": 1}}
+	var n := Growth.settle(a, 18, false)
+	check(int(n.after.blade) == 15 and int(n.after.torch) == 2 and n.got == {"torch": 2} and bool(n.doubled), "the full skill doesn't eat the torch's double: %s" % [n.got])
+	n = Growth.settle({"cls": "knight", "hand": "blade", "rec": {"blade": 15}, "learn": {"blade": 3}}, 40, false)
+	check(n.got.is_empty() and not bool(n.doubled) and n.after == n.before, "nothing gained, so nothing was doubled")
+	n = Growth.settle({"cls": "knight", "hand": "blade", "rec": {"blade": 14}, "learn": {"blade": 2, "torch": 1}}, 17, false)
+	check(int(n.after.blade) == 15 and int(n.after.torch) == 2, "nearly full: one mark fits, and the double goes to the torch: %s" % [n.got])
+
+
+func test_grow_spark() -> void:
+	var s := _grown_fight([["mage", "torch", 8, 0]], [[10, 4]])
+	s.actors.mob_minion.x = 10
+	s.actors.mob_minion.y = 6
+	var v := Rules.view_for(s, "player", "s1")
+	check(Rules.context_action(v) == "spark:mob_minion", "the button offers the spark: %s" % Rules.context_action(v))
+	s.actors.pc_1.db = 50                                             # a blow up close would show it
+	_load_d20(s, 18)
+	check(_do(s, "s1", {"t": "attack", "target": "mob_minion"}).ok, "and the host throws it")
+	check(bool(_last_roll(s).get("far", false)) and int(_last_roll(s).dmg) in range(1, 7), "a d6, nothing added: %d" % int(_last_roll(s).dmg))
+	check(_do(s, "s1", {"t": "attack", "target": "mob_minion"}).ok == false, "one a turn")
+	for bad in [["a new mage", "mage", 0, [10, 4], [10, 6]], ["a knight", "knight", 8, [10, 4], [10, 6]], ["four tiles", "mage", 8, [8, 6], [12, 6]],
+			["through the wall", "mage", 8, [6, 5], [8, 5]]]:
+		s = _grown_fight([[bad[1], "torch", bad[2], 0]], [bad[3]])
+		s.actors.mob_minion.x = bad[4][0]
+		s.actors.mob_minion.y = bad[4][1]
+		check(not Rules.context_action(Rules.view_for(s, "player", "s1")).begins_with("spark") and not _do(s, "s1", {"t": "attack", "target": "mob_minion"}).ok,
+			"no spark: " + str(bad[0]))
+	s = _grown_fight([["mage", "torch", 15, 8]], [[10, 4]])
+	s.actors.mob_minion.y = 6
+	_load_d20(s, 18)
+	_do(s, "s1", {"t": "attack", "target": "mob_minion"})
+	check(int(_last_roll(s).dmg) >= 3, "grand: as hard as a blow (d8 + 2)")
+
+
+## Codex on PR #15: the phone asked this with its own view, which keeps the door in another place than the host does.
+func test_grow_spark_through_the_door() -> void:
+	var door: Vector2i = Rules.find_tiles("D")[0]
+	for open in [true, false]:
+		var s := _grown_fight([["mage", "torch", 8, 0]], [[door.x - 1, door.y]])
+		s.actors.mob_minion.x = door.x + 1
+		s.actors.mob_minion.y = door.y
+		s.actors.mob_minion.seen = true
+		s.flags.door = open
+		var v := Rules.view_for(s, "player", "s1")
+		if not v.actors.has("mob_minion"):                            # remembered from before the door shut
+			v.actors["mob_minion"] = s.actors.mob_minion.duplicate(true)
+		var says := Rules.hit_from(v, "pc_1", "mob_minion")
+		check(says == ("far" if open else "") and says == Rules.hit_from(s, "pc_1", "mob_minion"),
+			"door %s: the phone and the host agree: '%s'" % ["open" if open else "shut", says])
+
+
+func test_grow_backstab() -> void:
+	var worth := {}
+	for look in [1, 2, 3]:
+		for friend in [false, true]:
+			var sum := 0
+			for i in 60:
+				var s := _grown_fight([["rogue", "torch", [0, 8, 15][look - 1], 8 if look == 3 else 0], ["mage", "torch", 0, 0]], [[9, 5], [10, 6] if friend else [1, 1]])
+				s.rng = i * 104729
+				s.actors.pc_1.hit = 100
+				_do(s, "s1", {"t": "attack", "target": "mob_minion"})
+				sum += int(_last_roll(s).dmg)
+				if bool(_last_roll(s).ok):
+					check(bool(_last_roll(s).get("backstab", false)) == (friend and look >= 2), "backstab only with a friend beside it, once seasoned")
+			worth[[look, friend]] = sum
+	check(worth[[1, true]] == worth[[1, false]] and worth[[2, true]] > worth[[2, false]] and worth[[3, true]] > worth[[2, true]], "harder with a friend, harder still when grand: %s" % [worth])
+
+
+func test_grow_follow_through() -> void:
+	var s := _grown_fight([["barbarian", "torch", 8, 0]], [[9, 5]])
+	var other: Dictionary = s.actors.mob_minion.duplicate(true)
+	other.id = "mob_two"
+	other.x = 9
+	other.y = 6
+	s.actors["mob_two"] = other
+	s.actors.mob_minion.hp = 1
+	_load_d20(s, 18)
+	_do(s, "s1", {"t": "attack", "target": "mob_minion"})
+	check(not bool(s.actors.mob_minion.alive) and Rules.context_action(Rules.view_for(s, "player", "s1")) == "attack:mob_two", "a kill gives one more swing, and the button says so")
+	var third: Dictionary = other.duplicate(true)
+	third.id = "mob_three"
+	third.x = 8
+	third.y = 5
+	s.actors["mob_three"] = third
+	other.hp = 1
+	_load_d20(s, 18)
+	_do(s, "s1", {"t": "attack", "target": "mob_two"})
+	check(not bool(other.alive) and not _do(s, "s1", {"t": "attack", "target": "mob_three"}).ok and bool(third.alive), "once a turn")
+	for look in [2, 3]:
+		s = _grown_fight([["barbarian", "torch", [8, 15][look - 2], 8 if look == 3 else 0]], [[9, 5]])
+		_load_d20(s, 20)
+		_do(s, "s1", {"t": "attack", "target": "mob_minion"})
+		check(_do(s, "s1", {"t": "attack", "target": "mob_minion"}).ok == (look == 3), "a big hit gives it too, but only when grand (look %d)" % look)
+
+
+## Codex on PR #15: the extra swing gave the whole action back, so a kill also bought a drink or another try at the chest.
+func test_grow_follow_through_is_only_a_swing() -> void:
+	for what in ["drink", "chest", "swing", "after a walk"]:
+		var s := _grown_fight([["barbarian", "torch", 8, 0]], [[9, 5]])
+		var far: Dictionary = s.actors.mob_minion.duplicate(true)
+		far.id = "mob_two"
+		far.x = 12
+		far.y = 5
+		s.actors["mob_two"] = far
+		s.actors.mob_minion.hp = 1
+		s.actors.pc_1.hp = 3
+		s.actors.pc_1.inv.append("Healing draught")
+		_load_d20(s, 18)
+		_do(s, "s1", {"t": "attack", "target": "mob_minion"})
+		check(not bool(s.actors.mob_minion.alive), what + ": the kill")
+		var v := Rules.view_for(s, "player", "s1")
+		match what:
+			"drink":
+				check(Rules.context_action(v) != "use", "the button doesn't offer a drink")
+				check(not _do(s, "s1", {"t": "use"}).ok and int(s.actors.pc_1.hp) == 3 and s.actors.pc_1.inv.has("Healing draught"), "no drink with the extra swing")
+			"chest":
+				var chest: Vector2i = Rules.find_tiles("c")[0]
+				for d in Rules.DIRS:
+					if Rules.walkable(s, chest.x + d.x, chest.y + d.y):
+						s.actors.pc_1.x = chest.x + d.x
+						s.actors.pc_1.y = chest.y + d.y
+				check(Rules.context_action(Rules.view_for(s, "player", "s1")) != "open", "the button doesn't offer the chest")
+				check(not _do(s, "s1", {"t": "open"}).ok and not bool(s.flags.chest), "nor the chest")
+			_:
+				if what == "after a walk":
+					s = JSON.parse_string(JSON.stringify(s))               # a table put to sleep between the two swings
+				s.actors.mob_two.x = 10
+				_load_d20(s, 18)
+				check(_do(s, "s1", {"t": "attack", "target": "mob_two"}).ok, "a second blow is still his")
+				check(not _do(s, "s1", {"t": "attack", "target": "mob_two"}).ok, "and it's used up")
+	var t := _grown_fight([["barbarian", "torch", 8, 0], ["knight", "blade", 0, 0]], [[9, 5], [8, 6]])
+	var left: Dictionary = t.actors.mob_minion.duplicate(true)
+	left.id = "mob_two"
+	left.x = 12
+	t.actors["mob_two"] = left
+	t.actors.mob_minion.hp = 1
+	_load_d20(t, 18)
+	_do(t, "s1", {"t": "attack", "target": "mob_minion"})
+	_do(t, "s1", {"t": "end"})
+	t.actors.mob_two.x = 9
+	t.actors.mob_two.y = 6
+	t.actors.pc_2.hp = 3
+	t.actors.pc_2.inv.append("Healing draught")
+	check(_do(t, "s2", {"t": "use"}).ok, "the next hero drinks")
+	check(not _do(t, "s2", {"t": "attack", "target": "mob_two"}).ok, "a swing he didn't take isn't handed to the next hero")
+
+
+func test_grow_second_verse() -> void:
+	for look in [1, 2, 3]:
+		var s := _grown_fight([["bard", "torch", [0, 8, 15][look - 1], 8 if look == 3 else 0], ["knight", "blade", 0, 0]], [[8, 6], [9, 6]])
+		s.actors.mob_minion.x = 12
+		_do(s, "s1", {"t": "song"})
+		check(int(s.actors.pc_2.inspired) == (3 if look == 3 else 2), "look %d: +%d" % [look, int(s.actors.pc_2.inspired)])
+		_do(s, "s1", {"t": "end"})
+		check(int(s.moves) == (4 if look == 1 else 5), "look %d: the knight's next turn has %d steps" % [look, int(s.moves)])
+		_do(s, "s2", {"t": "end"})
+		Rules.mob_step(s)
+		_do(s, "s1", {"t": "end"})
+		check(int(s.moves) == 4, "one turn only")
+
+
+func test_grow_the_cellar_answers() -> void:
+	var hp := {}
+	for marks in [0, 15]:
+		var s := Rules.new_state(9)
+		for i in 2:
+			Rules.add_hero(s, "s%d" % (i + 1), "", {"knight": {"blade": marks, "torch": marks}, "mage": {"blade": marks, "torch": marks}})
+		Rules.apply(s, {"seat": "s1", "role": "player", "host": true}, {"t": "start"})
+		check(int(s.actors.mob_minion.hp) == 7, "nothing changes until everyone has chosen what to carry")
+		for i in 2:
+			_do(s, "s%d" % (i + 1), {"t": "hand", "item": "blade"})
+		hp[marks] = [int(s.actors.mob_minion.hp), int(s.actors.mob_warrior.hp)]
+		check((int(s.tough) > 0) == (marks > 0), "tough: %d" % int(s.tough))
+	check(hp[0] == [7, 12] and hp[15][0] > 7 and hp[15][1] > 12, "new heroes meet today's skeletons, grown ones tougher ones: %s" % [hp])
+
+
+func test_grow_a_shut_door_and_a_jam() -> void:
+	for t in [[0, false, false], [3, false, true], [3, true, false]]:
+		var s := _grown_fight([["rogue", "lockpick", 0, 0]], [[3, 2]])
+		s.tough = t[0]
+		s.flags.jam = t[1]
+		s.actors.mob_minion.x = 9
+		s.actors.mob_minion.y = 2
+		s.turn = 1
+		Rules.mob_step(s)
+		check(bool(s.flags.door) == t[2], "toughness %d, jammed %s: the skeleton %s the door" % [t[0], t[1], "opens" if t[2] else "stops at"])
+		check(int(s.actors.pc_1.hp) == 12 and Rules.active(s) == "pc_1", "and that was its turn")
+
+
+func test_grow_one_mark_from_a_human_dm() -> void:
+	var rig := Rig.new(3107)
+	var dm: RefCounted = rig.join("dm", "Dee")
+	var a: RefCounted = rig.join("player", "Ann")
+	var b: RefCounted = rig.join("player", "Bo")
+	dm.act({"t": "mark", "to": a.seat})
+	check(not bool(rig.table.state.get("dm_marked", false)), "not in the lobby")
+	dm.act({"t": "start"})
+	a.act({"t": "hand", "item": "lockpick"})
+	b.act({"t": "hand", "item": "blade"})
+	b.act({"t": "mark", "to": b.seat})
+	check(not bool(rig.table.state.get("dm_marked", false)), "a player can't")
+	dm.act({"t": "mark", "to": a.seat})
+	dm.act({"t": "mark", "to": b.seat})
+	check(bool(dm.view.dm_marked) and str(rig.table.state.actors[str(a.view.you)].dm_mark) == "lockpick" and str(rig.table.state.actors[str(b.view.you)].get("dm_mark", "")) == "",
+		"one a night, for what that hero carries")
+
+
+## Whole nights through the phones: each phone keeps its own hero, hears about nobody else's, and sits down
+## with it the next night.
+func test_grow_night_after_night() -> void:
+	var kept := [{}, {}]
+	var looks := 0
+	for n in 12:
+		var rig := Rig.new(500 + n * 3)
+		var cs := []
+		for i in 2:
+			var c: RefCounted = Client.new()
+			c.persist = false
+			c.heroes = kept[i].duplicate(true)
+			c.grew.connect(func(cls: String, rec: Dictionary): kept[i][cls] = Growth.merge(kept[i].get(cls, {}), rec))
+			c.role = "player"
+			c.player_name = ["Ann", "Bo"][i]
+			rig.clients.append(c)
+			rig.online[i] = true
+			c.send.connect(func(m: Dictionary): rig.table.handle(i, JSON.parse_string(JSON.stringify(m))))
+			c.hello()
+			cs.append(c)
+		var had: Array = kept.map(func(k): return Growth.total(k.values()[0]) if not k.is_empty() else 0)
+		cs[0].act({"t": "start"})
+		rig.play()
+		check(str(rig.table.state.phase) == "ended", "night %d ends" % (n + 1))
+		for i in 2:
+			check(kept[i].size() == 1 and Growth.total(kept[i].values()[0]) >= had[i], "phone %d keeps one hero, never with less" % i)
+			check(str(cs[i].view.grow.get("cls", "")) == str(kept[i].keys()[0]), "and its card is its own")
+			looks = maxi(looks, Growth.look(kept[i].values()[0]))
+	check(looks >= 2, "a dozen nights make a seasoned hero")
+
+
+func test_grow_lasts_through_a_handoff_and_an_old_table() -> void:
+	var rig := Rig.new(3110)
+	var a: RefCounted = rig.join("player", "Ann")
+	a.act({"t": "start"})
+	a.act({"t": "hand", "item": "blade"})
+	rig.table.state.actors[str(a.view.you)].learn = {"blade": 2, "torch": 1}
+	var back: RefCounted = Table.restore(JSON.to_native(JSON.parse_string(JSON.stringify(JSON.from_native(rig.table.snapshot())))))
+	check(back.state.actors[str(a.view.you)].learn == {"blade": 2, "torch": 1}, "tonight's marks move to the new host")
+	var old: Dictionary = back.state                                  # a night saved by a build from before growth
+	for k in ["recs", "tough", "growth", "again"]:
+		old.erase(k)
+	for id in old.actors:
+		for k in ["rec", "g", "learn", "step_up"]:
+			old.actors[id].erase(k)
+	for k in ["spark_range", "spark_sides", "backstab_sides", "backstab_sides_grand", "guard_less", "tough_hp_pct", "door_at"]:
+		old.cfg.erase(k)
+	var r2 := Rig.new(1)
+	r2.table = back
+	r2.table.outbox.connect(r2._deliver)
+	var again: RefCounted = r2.join("player", "Ann", a.token)
+	r2.play()
+	check(str(back.state.phase) == "ended" and again.view.grow.has("after"), "it plays on to its end, and that night counts")
+
+
+func test_grow_the_phone_keeps_heroes_in_its_profile() -> void:
+	var save: Node = load("res://scripts/save_game.gd").new()
+	save.name = "Save"
+	save.path = "user://test_grow_run.json"
+	save.profile_path = "user://test_grow_profile.json"
+	var had := root.get_node_or_null("Save")
+	if had != null:
+		had.name = "SaveAway"
+	root.add_child(save)
+	save.write_profile({"stars": 3})
+	var net: Node = Net.new()
+	root.add_child(net)
+	net.keep_hero("mage", {"torch": 4})
+	net.keep_hero("mage", {"torch": 2, "blade": 1})
+	net.keep_hero("lamplighter", {"torch": 4})
+	var p: Dictionary = save.read_profile()
+	check(int(p.get("stars", 0)) == 3 and Growth.clean(p.heroes, ["mage", "lamplighter"]) == {"mage": {"blade": 1, "torch": 4, "lockpick": 0, "empty": 0}}, "kept beside what was there: %s" % [p.get("heroes")])
+	save.clear()
+	net._own_heroes(net.client)
+	check(int(net.client.heroes.mage.torch) == 4, "a finished run clears the run, not the heroes")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save.profile_path))
+	net.free()
+	save.free()
+	if had != null:
+		had.name = "Save"
+
+
+func test_grow_the_card_says_it() -> void:
+	var n := Growth.settle({"cls": "knight", "hand": "blade", "rec": {"blade": 6, "torch": 2}, "learn": {"blade": 3, "torch": 1}}, 8, false)
+	var news := HeroGrowth.news(n)
+	check(news.size() == 3 and news[0].begins_with("NEW MOVE, GUARD:") and news[1] == "BLADE RANK 2: +1 damage." and news[2].begins_with("TORCH RANK 1:"), "the move first, then the ranks: %s" % [news])
+	check("keep half" in HeroGrowth.notes(Growth.settle({"cls": "mage", "hand": "torch", "learn": {"torch": 2}}, 0, true)), "a lost night says you keep half")
+	check("twice as fast" in HeroGrowth.notes(Growth.settle({"cls": "mage", "hand": "torch", "learn": {"torch": 2}}, 9, false)), "a newer hero is told why")
+	check(HeroGrowth.lobby_line(Rules.hero_info("knight"), Growth.shown({})) == "Plate and a sword. Grows into GUARD.", "the lobby says what a new hero can become")
+	check(HeroGrowth.lobby_line(Rules.hero_info("mage"), Growth.shown({"torch": 8})) == "Robe and staff. SEASONED: Torch 2. SPARK.", "and what a grown one is: " + HeroGrowth.lobby_line(Rules.hero_info("mage"), Growth.shown({"torch": 8})))
+	for cls in Growth.MOVES:
+		for w in Growth.MOVES[cls]:
+			check(not "\u2014" in w and w.length() < 90, "short words: " + w)

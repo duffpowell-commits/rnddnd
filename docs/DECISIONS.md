@@ -1,5 +1,13 @@
 # Decisions log (catch-up file for Claude, Grok and any agent)
 
+## 2026-12-24: heroes grow between nights
+Duff locked the scope on Dec 24, 2026 ("Use your picks"). Builder's calls inside it:
+- Growing doesn't make the cellar easier. Skeletons get 3% more health per hero per step of the party, by simulation:
+  12% made grown parties lose far more often than new ones.
+- Ranks work only for the thing in your hands, so the opening choice still matters for a grown hero.
+- Marks are kept on the phone and trusted up to the cap (15 a skill). This is a game among friends; there is no account.
+- On a sideways phone the YOU sheet puts your secret on the left and your marks on the right, and CLOSE never scrolls away.
+
 ## 2026-12-22: the room in Duff's locked look
 Duff locked rnddnd's look on Dec 21, 2026 and ruled out a lamplighter hero; the bard is the fifth hero.
 Builder's calls inside that, open to his eye:

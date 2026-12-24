@@ -15,6 +15,7 @@ var failed := false
 const HeroTile = preload("res://scripts/hero_tile.gd")
 const UI = preload("res://scripts/ui.gd")
 const Rules = preload("res://scripts/rnd_rules.gd")
+const Growth = preload("res://scripts/rnd_growth.gd")
 const Bot = preload("res://scripts/rnd_bot.gd")
 const Table = preload("res://scripts/rnd_table.gd")
 const Host = preload("res://scripts/rnd_host.gd")
@@ -344,7 +345,7 @@ func _run() -> void:
 	for e in net.table.state.log:
 		if e.roll.has("target"):
 			fights += 1
-	_shot("ending")
+	await _shot("ending")
 	_check(game.turn_waits >= 1, "TURN AFTER BLOW PASS (in the bot's own fight your turn waited %d times for a blow to finish)" % game.turn_waits)
 	_check(fights > rolls0 and game.fight_seen_fp, "FIGHT PASS (one first-person fight: %d attack rolls, all rolled by the host engine)" % fights)
 	var rv: Node3D = game.rv
@@ -358,6 +359,7 @@ func _run() -> void:
 	var profile: Dictionary = save.read_profile()
 	_check(wrote_profile and int(profile.get("stars", 0)) == 2 and int(profile.get("_version", 0)) == save.PROFILE_VERSION,
 		"PROFILE PASS (updated progress survives game over)")
+	await _growth_checks(game)
 	await _click("TITLE")
 	await _wait_scene("Title")
 	await _frames(5)
@@ -932,6 +934,120 @@ func _shot(name: String) -> void:
 
 
 ## The visible, enabled button whose text starts with `prefix` (topmost sheet wins).
+## Heroes that grow: the night's card, the phone keeping it, and the next night starting with it.
+func _growth_checks(game: Control) -> void:
+	var save: Node = get_node("/root/Save")
+	var net: Node = get_node("/root/Net")
+	var night: Dictionary = game.view.get("grow", {})
+	var card := game.find_child("Night", true, false) as Control
+	var cls := str(night.get("cls", ""))
+	var kept: Dictionary = save.read_profile().get("heroes", {}).get(cls, {})
+	_check(card != null and card.is_visible_in_tree() and not night.get("got", {}).is_empty() and Growth.clean_record(kept) == Growth.clean_record(night.get("after")),
+		"NIGHT LEARNED PASS (the ending shows what the %s learned, %s, and the phone kept it)" % [cls, night.get("got", {})])
+	var fits := card != null
+	if card != null:
+		for l in card.find_children("*", "Label", true, false):
+			fits = fits and card.get_global_rect().grow(2.0).encloses((l as Label).get_global_rect())
+	_check(fits, "NIGHT FITS PASS (every word on the card is inside it)")
+	# A dozen nights later: a seasoned mage at the next table.
+	net.keep_hero("mage", {"blade": 3, "torch": 8})
+	net.start_solo("torch", "")
+	net.client.act({"t": "pick", "cls": "mage"})
+	var st: Dictionary = net.table.state
+	var me: Dictionary = st.actors[str(net.client.view.you)]
+	_check(str(me.cls) == "mage" and int(me.g.torch) == 2 and int(me.g.look) == 2, "GROWN HERO PASS (the mage sits down at the next table with torch %d and SPARK)" % int(me.g.torch))
+	net.client.act({"t": "start"})
+	net.client.act({"t": "hand", "item": "torch"})
+	net.client.act({"t": "listen"})
+	get_tree().change_scene_to_file("res://scenes/game.tscn")
+	await _wait_scene("Game")
+	game = get_tree().current_scene
+	await _frames(10)
+	var m: Dictionary = st.actors.mob_minion                         # two tiles down the hall, in plain sight
+	m.merge({"x": int(me.x) + 2, "y": int(me.y), "hp": 30, "hpm": 30, "seen": true}, true)
+	st.flags.fight = true
+	st.phase = "fight"
+	st.order = [str(net.client.view.you), "mob_minion"]
+	st.turn = 0
+	st.acted = false
+	net.table.refresh()
+	await _frames(10)
+	var spark := _find("SPARK")
+	var before: int = game.rv.sparks
+	if spark != null:
+		Engine.time_scale = 0.12                                   # slow enough to look at it in the air
+		await _click("SPARK")
+		await _until(func(): return game.rv.sparks > before, 3.0)
+	var flew: PackedVector2Array = []                              # where it was on the screen, look by look
+	for i in 400:
+		var it: Node3D = game.rv._fx.get_node_or_null("Spark")
+		if it == null:
+			break
+		if it.visible and it.has_meta("at"):
+			var p: Vector2 = game.rv.cam.unproject_position(it.get_meta("at"))
+			if flew.is_empty() or flew[-1].distance_to(p) > 1.0:
+				flew.append(p)
+			if flew.size() == 3:
+				await _shot("spark")
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+	var view_box := get_viewport().get_visible_rect()
+	_check(spark != null and game.rv.sparks == before + 1 and bool(st.acted) and flew.size() >= 3 and Array(flew).all(func(p): return view_box.has_point(p)),
+		"SPARK PASS (the button says SPARK, one tap throws it, and it crosses the screen from the staff to the skeleton: seen in %d places)" % flew.size())
+	await _until(func(): return not game.rv.blow_showing() and game._dice_left <= 0.0, 8.0)
+	# The same spark by a tap on the skeleton itself, through a doorway: Codex found the phone tripping over its own view here.
+	var gate: Vector2i = Rules.find_tiles("D")[0]
+	var home := Vector2i(int(me.x), int(me.y))
+	var tapped := {}
+	for open in [false, true]:
+		me.merge({"x": gate.x - 1, "y": gate.y, "f": Rules.DIRS.find(Vector2i(1, 0))}, true)
+		m.merge({"x": gate.x + 1, "y": gate.y, "hp": 30, "seen": true, "alive": true}, true)
+		st.flags.door = open
+		st.acted = false
+		net.table.refresh()
+		game.map_open = true
+		game._on_view()
+		await _settle(game)
+		await _frames(20)
+		var thrown: int = game.rv.sparks
+		game.tap(game.rv.screen_of_cell(Vector2i(int(m.x), int(m.y))))
+		await _frames(12)
+		tapped[open] = game.rv.sparks - thrown
+		await _until(func(): return not game.rv.blow_showing() and game._dice_left <= 0.0, 8.0)
+	_check(tapped == {false: 0, true: 1}, "SPARK TAP PASS (a tap on the skeleton past the door throws a spark when it's open, and nothing when it's shut: %s)" % tapped)
+	me.merge({"x": home.x, "y": home.y}, true)
+	game.map_open = false
+	st.flags.door = false
+	net.table.refresh()
+	game._on_view()
+	await _frames(10)
+	game._sheet()
+	await _frames(10)
+	var rows := game.find_child("Skills", true, false) as Control
+	_check(rows != null and rows.is_visible_in_tree() and rows.get_node("Skill_torch/Name").text.begins_with("TORCH 2"), "SHEET GROWTH PASS (the YOU sheet shows your ranks)")
+	await _shot("grown_sheet")
+	for sh in get_tree().get_nodes_in_group("sheet"):
+		sh.queue_free()
+	await _frames(2)
+	var small: int = get_node("/root/Settings").get_value("text_size")
+	get_node("/root/Settings").set_value("text_size", 3)
+	game._sheet()
+	await _frames(10)
+	var shut := _find("CLOSE")
+	var seen := shut != null and get_viewport().get_visible_rect().encloses(shut.get_global_rect())
+	if shut != null:
+		await _finger(shut.get_global_rect().get_center())
+		await _frames(5)
+	_check(seen and get_tree().get_nodes_in_group("sheet").is_empty(), "GROWN SHEET SHUTS PASS (largest text, a move to read: CLOSE is on the screen and one touch closes it)")
+	get_node("/root/Settings").set_value("text_size", small)
+	await _frames(4)
+	st.ending = "slipped"                                            # and home, so the rest of the run starts where it did
+	net.client.act({"t": "face", "f": 1})
+	await _until(func(): return game.over, 8.0)
+	save.write_profile({"stars": 2})                                 # new heroes again: the checks after this count on them
+	await _frames(10)
+
+
 func _find(prefix: String) -> Button:
 	var found: Button = null
 	for b in get_tree().root.find_children("*", "Button", true, false):
@@ -2279,6 +2395,8 @@ func _wide_checks(game: Node) -> void:
 	var kinds := 0
 	var captions := 0
 	var put_off := 0
+	var loose: PackedStringArray = []
+	var poses := 0
 	for shape in WIDE_SHAPES:
 		get_window().size = shape[1]
 		UI.cutout = shape[2]
@@ -2291,6 +2409,17 @@ func _wide_checks(game: Node) -> void:
 				get_node("/root/Net").table.refresh()
 				await _frames(4)
 				held["%s with the %s" % [cls, item]] = _held_points(game)
+			for far in [false, true]:                                # the whole swing, and the spark: the arm never ends in mid-air
+				for i in 21:
+					game.rv._far = far
+					game.rv._swing = i / 20.0
+					game.rv._hands(0.0)
+					poses += 1
+					var open: int = game.rv.sleeve_in_sight()
+					if open != 0:
+						loose.append("%s, %s, %s at %d%%: %d%% of the open sleeve shows" % [shape[0], cls, "spark" if far else "blow", i * 5, open])
+			game.rv._far = false
+			game.rv._swing = 1.0
 		hero.cls = was[3]
 		hero.hand = was[4]
 		get_node("/root/Net").table.refresh()
@@ -2376,6 +2505,7 @@ func _wide_checks(game: Node) -> void:
 	get_node("/root/Battery")._idle = 0.0                            # nobody touched the screen meanwhile
 	await _frames(8)
 	_check(bad.is_empty() and seen == 144, "WIDE FIT PASS (%d screens: 3 phone shapes, 4 text sizes, each in both hands, a camera hole at the end%s)" % [seen, "" if bad.is_empty() else ": " + "; ".join(bad.slice(0, 6)) + " (%d in all)" % bad.size()])
+	_check(loose.is_empty() and poses == 630, "WHOLE ARM PASS (%d moments of all five heroes' blows and the spark, 3 phone shapes: the arm always runs off the screen%s)" % [poses, "" if loose.is_empty() else ": " + "; ".join(loose.slice(0, 4)) + " (%d in all)" % loose.size()])
 	_check(put_off == 24, "SLEEP PUT OFF PASS (the \"table fell asleep\" pop-up closed by hand is forgotten by the next view, %d of 24)" % put_off)
 	_check(hidden.is_empty() and looks == 48 * kinds and kinds == 15 and captions == 24, "WIDE VIEW PASS (%d looks: every weapon and everything in the other hand, above the fist, filled in on a 6-unit grid, and the whole ring of the tile ahead are on the screen and under no panel, with a caption, a roll and the longest lines showing too%s)" % [looks, "" if hidden.is_empty() else ": " + "; ".join(hidden.slice(0, 6)) + " (%d in all)" % hidden.size()])
 
