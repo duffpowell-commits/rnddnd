@@ -35,7 +35,8 @@ static func paint(piece_name: String, shader := "town") -> ShaderMaterial:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/%s.gdshader" % shader)
 		for k in ["col", "orm", "nrm"]:
-			m.set_shader_parameter("t_" + k, Small.open(file(piece_name + "_" + k, "webp")))
+			var t := Small.open(file(piece_name + "_" + k, "webp"))
+			m.set_shader_parameter("t_" + k, t if t != null else Small.plain(k))
 		if not (m.get_shader_parameter("t_col") as Texture2D).has_alpha():      # Dec 24 2026: the engine says no for every phone-packed file, so nothing glows by its paint. That is the look Duff approved; a true yes turns the mage's green gem white
 			m.set_shader_parameter("emit", 0.0)               # nothing on this piece glows, so its paint ships without that channel
 		m.set_shader_parameter("hemi", _hemi * (BODY_FILL if shader == "town_body" else 1.0))

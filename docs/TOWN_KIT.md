@@ -78,7 +78,9 @@ All fifteen on the pick screen: `docs/renders/town_outfits.jpg`.
 ## Size of a build
 A phone build keeps the graphics chip's own format as it is, so paint is most of the app. `addons/small_paint` squeezes every town paint file at
 export (lossless) and `scripts/small_paint.gd` opens it again when it's first needed (about 10 ms for a whole body). In the editor and the tests the plain
-`.webp` loads. `check_packs.py` fails a build that carries raw paint or misses a file. The outfits first made the app 161 MB bigger; squeezed, the
+`.webp` loads. `check_packs.py` fails a build that carries raw paint or misses a file. It also takes every
+paint file out of the finished build and has the game's own code open it and compare it with the source (`open_paint.gd`). On a phone, a missing or
+damaged file is logged and the piece turns plain grey; the game goes on. The outfits first made the app 161 MB bigger; squeezed, the
 whole set is about 5 MB more than before them.
 
 ## Limits the tests hold

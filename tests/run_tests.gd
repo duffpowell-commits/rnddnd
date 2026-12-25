@@ -2619,7 +2619,16 @@ func test_town_paint_is_small_and_unchanged() -> void:
 		check(b.size() < was.get_data_size() * 0.85, "%s is smaller: %d of %d" % [one, b.size(), was.get_data_size()])
 		check(ImageTexture.create_from_image(now).has_alpha() == (load(path) as Texture2D).has_alpha(), "%s glows as much as it did (Town.paint)" % one)
 		check(Small.open(path) == load(path), "nothing squeezed here: the ordinary file")
-	check(Small.unpack(PackedByteArray([1, 2, 3])) == null, "a cut-off file is no picture")
+	var src0 := (load("res://assets/models/town/rnddnd_town_fist_mage_col_v1.webp") as Texture2D).get_image()
+	var good := Small.pack(src0)
+	check(Small.bytes_for(src0.get_width(), src0.get_height(), src0.get_format()) == src0.get_data_size(), "it knows how big a picture is before opening it")
+	for no in [["three bytes", func(b: PackedByteArray): return b.slice(0, 3)], ["only a header", func(b: PackedByteArray): return b.slice(0, 16)],
+			["cut off", func(b: PackedByteArray): return b.slice(0, b.size() / 2)], ["a width of nothing", func(b: PackedByteArray): b.encode_u32(0, 0); return b],
+			["too wide", func(b: PackedByteArray): b.encode_u32(0, 65536); return b], ["an odd width", func(b: PackedByteArray): b.encode_u32(0, 1000); return b],
+			["another size", func(b: PackedByteArray): b.encode_u32(4, 512); return b], ["a format we don't ship", func(b: PackedByteArray): b.encode_u32(8, 9999); return b],
+			["a length that would eat the phone", func(b: PackedByteArray): b.encode_u32(12, 0x7fffffff); return b], ["no squeezed data", func(b: PackedByteArray): b[16] = 0; return b]]:
+		var hurt: PackedByteArray = (no[1] as Callable).call(good.duplicate())
+		check(Small.unpack(hurt) == null, "%s is no picture" % no[0])
 	var f := FileAccess.open("user://t.webp" + Small.EXT, FileAccess.WRITE)
 	var src := (load("res://assets/models/town/rnddnd_town_fist_mage_col_v1.webp") as Texture2D).get_image()
 	f.store_buffer(Small.pack(src))
@@ -2628,6 +2637,26 @@ func test_town_paint_is_small_and_unchanged() -> void:
 	check(opened != null and opened.get_image() != null and opened.get_image().get_data() == src.get_data(), "and a squeezed one opens by its ordinary name")
 	DirAccess.remove_absolute("user://t.webp" + Small.EXT)
 	check(str(ProjectSettings.get_setting("editor_plugins/enabled", [])).contains("small_paint"), "the squeezer is on for exports")
+	# Vig on 1a56878: a missing or damaged file must not stop the game. The piece turns plain grey and the game goes on.
+	var hurt := FileAccess.open("user://t.webp" + Small.EXT, FileAccess.WRITE)
+	hurt.store_buffer(good.slice(0, 900))
+	hurt.close()
+	check(Small.open("user://t.webp") == null and Small.open("user://nowhere.webp") == null, "damaged and missing both say so")
+	DirAccess.remove_absolute("user://t.webp" + Small.EXT)
+	Town._mats.erase("no_such_piece|town")
+	var m := Town.paint("no_such_piece")
+	for k in ["col", "orm", "nrm"]:
+		check(m.get_shader_parameter("t_" + k) is Texture2D, "a piece with no paint still gets a plain %s" % k)
+	Town._mats.erase("no_such_piece|town")
+	# and what checks a finished build says no to a picture that opens but isn't the right one
+	const Opened = preload("res://tools/town/open_paint.gd")
+	for one in [["fist_mage_col", ""], ["fist_mage_nrm", "is not the same picture"]]:
+		var c := ConfigFile.new()
+		c.load("res://assets/models/town/rnddnd_town_%s_v1.webp.import" % one[0])
+		var t := CompressedTexture2D.new()
+		t.load(c.get_value("remap", "path.etc2"))
+		check(Opened.fault("res://assets/models/town/rnddnd_town_fist_mage_col_v1.webp", Small.pack(t.get_image())) == one[1], "%s as the mage's sleeve: %s" % [one[0], one[1]])
+	check(Opened.fault("res://assets/models/town/rnddnd_town_fist_mage_col_v1.webp", good.slice(0, 900)) == "can't be opened", "nor to a damaged one")
 
 
 ## Vig, Dec 24 2026, took the empty marks (tall thin frames) for letters the font didn't have. A mark still to earn is a small dot now,

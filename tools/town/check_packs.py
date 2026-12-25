@@ -2,9 +2,10 @@
 """What art a finished build really carries (Codex on bba71ad: the source check can't see the packages).
 Usage: python3 tools/town/check_packs.py build/android/rnddnd.apk [build/web/index.pck]      (or --self-test)
 A phone build must hold the full set and the light one, plus the browser copy it serves; a browser build only the light one.
-KayKit must be in neither. Paint must be there and squeezed (addons/small_paint): raw, the outfits alone made the app 160 MB bigger. Reads the packages' own file lists (zip, and the Godot pack's directory), not loose text.
+KayKit must be in neither. Paint must be there and squeezed (addons/small_paint): raw, the outfits alone made the app 160 MB bigger. Every paint file is opened by the game's own code and compared with its source (open_paint.gd). Reads the packages' own file lists (zip, and the Godot pack's directory), not loose text.
 Prints the list; last line TOWN PACKS PASS, or FAIL lines and exit 1."""
-import io, os, re, struct, sys, tempfile, zipfile
+import io, os, re, struct, subprocess, sys, tempfile, zipfile
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BODIES = ["knight", "mage", "rogue", "barbarian", "bard", "guest", "footman"]
 CARRIED = ["sword", "staff", "knife", "axe", "rapier"]                   # one per hero, on the body
 FIRST_PERSON = ["fist_" + b for b in BODIES[:5]] + ["prop_blade", "prop_lamp", "prop_key"]  # your own hands, and what only they hold
@@ -14,10 +15,16 @@ NEED = ["body_" + b for b in BODIES] + DRESSED + ["prop_" + h for h in CARRIED] 
 
 def pack_files(blob):
     """The file list of a Godot 4 pack, from its directory."""
+    return list(pack_dir(blob))
+
+
+def pack_dir(blob):
+    """name -> (where, size) of every file in a Godot 4 pack."""
     if blob[:4] != b"GDPC":
         raise ValueError("not a Godot pack")
     ver, _, _, _, flags = struct.unpack_from("<IIIII", blob, 4)
     at = 24
+    base = struct.unpack_from("<Q", blob, 24)[0] if flags & 2 else 0      # offsets count from here
     if ver >= 3:
         _, at = struct.unpack_from("<QQ", blob, 24)
     elif ver == 2:
@@ -28,10 +35,11 @@ def pack_files(blob):
         raise ValueError("the pack's directory is encrypted")
     n, = struct.unpack_from("<I", blob, at)
     at += 4
-    out = []
+    out = {}
     for _ in range(n):
         size, = struct.unpack_from("<I", blob, at)
-        out.append(blob[at + 4:at + 4 + size].rstrip(b"\0").decode().removeprefix("res://"))
+        where, long = struct.unpack_from("<QQ", blob, at + 4 + size)
+        out[blob[at + 4:at + 4 + size].rstrip(b"\0").decode().removeprefix("res://")] = (base + where, long)
         at += 4 + size + 8 + 8 + 16 + 4
     return out
 
@@ -64,6 +72,39 @@ def look(files):
                 bad.append("FAIL apk: no browser copy inside")
         else:
             bad += judge("web", pack_files(open(f, "rb").read()), ["town_lo"], ["town", "kaykit"])
+    return bad
+
+
+def paints(files):
+    """Every squeezed paint file in these builds: (build, set, file name, bytes)."""
+    def inside(label, blob):
+        return [(label, n, blob[a:a + z]) for n, (a, z) in pack_dir(blob).items()]
+    got = []
+    for f in files:
+        if f.endswith(".apk"):
+            z = zipfile.ZipFile(f)
+            got += [("apk", n.removeprefix("assets/"), z.read(n)) for n in z.namelist() if n.endswith(".paint")]
+            got += inside("browser copy in the apk", z.read("assets/webclient/index.pck"))
+        else:
+            got += inside("web", open(f, "rb").read())
+    return [(label, n.split("/")[-2], n.split("/")[-1], b) for label, n, b in got if n.endswith(".paint")]
+
+
+def open_paints(files):
+    """The names can all be right and a file still be damaged: the game's own code opens each one and compares it with the source."""
+    bad, by = [], {}
+    for label, d, n, b in paints(files):
+        by.setdefault(label, []).append((d, n, b))
+    for label, all_ in by.items():
+        with tempfile.TemporaryDirectory() as t:
+            for d, n, b in all_:
+                os.makedirs(os.path.join(t, d), exist_ok=True)
+                open(os.path.join(t, d, n), "wb").write(b)
+            run = subprocess.run(["godot", "--headless", "--path", ROOT, "--script", "tools/town/open_paint.gd", "--", t], capture_output=True, text=True, timeout=240)
+        said = [x for x in run.stdout.splitlines() if x.startswith(("FAIL", "PAINT PASS"))]
+        print("%s: %s" % (label, said[-1] if said else "no answer from open_paint.gd"))
+        if run.returncode != 0 or not said or said[-1] != "PAINT PASS (%d files)" % len(all_):
+            bad += ["FAIL %s: %s" % (label, x) for x in (said or ["paint could not be checked"])]
     return bad
 
 
@@ -144,5 +185,6 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     faults = look(sys.argv[1:])
+    faults = faults or open_paints(sys.argv[1:])
     print("\n".join(faults) if faults else "TOWN PACKS PASS (%d packages)" % len(sys.argv[1:]))
     sys.exit(1 if faults else 0)

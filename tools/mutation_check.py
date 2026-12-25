@@ -33,7 +33,10 @@ MUTS = [
  ("tonight's marks look like the old ones", "scripts/hero_growth.gd", 'if what == "new" else (floor_y - 2.0) * 0.62', 'if false else (floor_y - 2.0) * 0.62'),
  ("a seasoned look needs one rank more", "scripts/rnd_growth.gd", 'n >= LOOK_AT[0]', 'n > LOOK_AT[0]'),
  # Squeezed paint in a finished build (Dec 24 2026)
- ("a squeezed file is never opened", "scripts/small_paint.gd", 'if not FileAccess.file_exists(path + EXT):', 'if true:'),
+ ("a squeezed file is never opened", "scripts/small_paint.gd", 'if FileAccess.file_exists(path + EXT):', 'if false:'),
+ ("a damaged paint file stops the game", "scripts/rnd_town.gd", 't if t != null else Small.plain(k)', 't'),
+ ("a paint file's size is taken on trust", "scripts/small_paint.gd", 'if n == 0 or b.decode_u32(12) != n or b.slice(16, 20) != ZSTD:', 'if b.slice(16, 20) != ZSTD:'),
+ ("the build check takes any picture for the right one", "tools/town/open_paint.gd", 'return "" if i.get_data() == was.get_data() else "is not the same picture"', 'return ""'),
  ("the paint is stored raw after all", "scripts/small_paint.gd", 'raw.compress(FileAccess.COMPRESSION_ZSTD)', 'raw'),
  ("a cut-off paint file is opened anyway", "scripts/small_paint.gd", 'if b.size() < 17:', 'if false:'),
  # The outfit follows the look you earned (Dec 24 2026)
