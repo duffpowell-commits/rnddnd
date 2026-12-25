@@ -4,6 +4,7 @@ extends RefCounted
 ## opens it again. In the editor and in the tests there is nothing to open: the ordinary .webp loads.
 const EXT := ".paint"
 const MOST := 4096                                    # no paint of ours is wider
+const TOO_BIG := 23 * 1024 * 1024                     # a 4096 x 4096 picture with every smaller copy, not squeezed at all, is 22 MB
 const BLOCK := {Image.FORMAT_ETC2_RGB8: 8, Image.FORMAT_ETC2_RGBA8: 16, Image.FORMAT_DXT1: 8, Image.FORMAT_DXT5: 16}      # bytes per 4 x 4 pixels
 static var ZSTD := PackedByteArray([0x28, 0xB5, 0x2F, 0xFD])      # how a squeezed block begins
 
@@ -53,7 +54,7 @@ static func bytes_for(w: int, h: int, f: int) -> int:
 ## The picture at this path, however this build carries it, or null (told in the log) if it is missing or damaged.
 static func open(path: String) -> Texture2D:
 	if FileAccess.file_exists(path + EXT):
-		var i := unpack(FileAccess.get_file_as_bytes(path + EXT))
+		var i := unpack(_read(path + EXT))
 		if i != null:
 			return ImageTexture.create_from_image(i)
 		push_warning("damaged paint: " + path)
@@ -62,6 +63,12 @@ static func open(path: String) -> Texture2D:
 		return load(path) as Texture2D
 	push_warning("missing paint: " + path)
 	return null
+
+
+## The file's bytes, or none if it is bigger than any squeezed picture of ours could be: measured before a byte is read.
+static func _read(file: String) -> PackedByteArray:
+	var f := FileAccess.open(file, FileAccess.READ)
+	return f.get_buffer(f.get_length()) if f != null and f.get_length() <= TOO_BIG else PackedByteArray()
 
 
 ## What a piece wears when its own paint can't be opened: plain grey, flat, dull. It looks wrong, and the game goes on.

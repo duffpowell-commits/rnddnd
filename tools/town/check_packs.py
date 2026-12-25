@@ -13,6 +13,14 @@ DRESSED = [w + b + n for w in ("body_", "fist_") for b in BODIES[:5] for n in ("
 NEED = ["body_" + b for b in BODIES] + DRESSED + ["prop_" + h for h in CARRIED] + FIRST_PERSON
 
 
+def source_paint(d):
+    """Every paint file the project itself has for that set: a build must carry each one, walls and floors too (Codex on 1efd0cf)."""
+    got = sorted(n for n in os.listdir(os.path.join(ROOT, "assets", "models", d)) if n.endswith(".webp"))
+    if len(got) < 3 * len(NEED):
+        raise ValueError("%s: only %d paint files in the project" % (d, len(got)))
+    return got
+
+
 def pack_files(blob):
     """The file list of a Godot 4 pack, from its directory."""
     return list(pack_dir(blob))
@@ -49,10 +57,10 @@ def judge(label, names, want, ban):
     for d in want:
         have = {m.group(1) for n in names for m in [re.search(r"assets/models/%s/rnddnd_town_(\w+)_v1\.(?:res|scn)(?:\.remap)?$" % d, n)] if m}
         bad += ["FAIL %s: %s has no %s" % (label, d, x) for x in NEED if x not in have]
-        paint = {m.groups() for n in names for m in [re.search(r"assets/models/%s/rnddnd_town_(\w+)_(col|orm|nrm)_v1\.webp\.paint$" % d, n)] if m}
-        bad += ["FAIL %s: %s has no %s paint for %s" % (label, d, k, x) for x in NEED for k in ("col", "orm", "nrm") if (x, k) not in paint]
+        carried = {n.rsplit("/", 1)[-1] for n in names if "assets/models/%s/" % d in n and n.endswith(".paint")}
+        bad += ["FAIL %s: %s has no paint file %s" % (label, d, n) for n in source_paint(d) if n + ".paint" not in carried]
         print("%s: %s holds %d pieces and bodies: %s" % (label, d, len(have), " ".join(sorted(have))))
-    raw = [n for n in names if re.search(r"rnddnd_town_\w+\.webp-\w+(\.\w+)?\.ctex$", n)]
+    raw = [n for n in names if re.search(r"rnddnd_town_\w+\.webp-\w+(\.\w+)?\.ctex$|assets/models/town(_lo)?/[^/]+\.webp(\.remap|\.import)?$", n)]
     bad += ["FAIL %s: %d paint files are raw, first %s" % (label, len(raw), raw[0])] if raw else []
     for d in ban:
         n = [x for x in names if "assets/models/%s/" % d in x]
@@ -128,7 +136,7 @@ def self_test():
         return [file(d, n) for n in NEED if n != skip] + paint(d)
 
     def paint(d, skip=None):
-        return ["assets/models/%s/rnddnd_town_%s_%s_v1.webp.paint" % (d, n, k) for n in NEED for k in ("col", "orm", "nrm") if (n, k) != skip]
+        return ["assets/models/%s/%s.paint" % (d, n) for n in source_paint(d) if n != skip]
 
     def run(full=art("town"), lo=art("town_lo"), more=(), inside=art("town_lo"), inside_loose=b"", alone=art("town_lo"), alone_loose=b""):
         with tempfile.TemporaryDirectory() as t:
@@ -165,7 +173,18 @@ def self_test():
     cases += [("raw paint in the app", run(more=[raw]), ["FAIL apk: 1 paint files are raw, first assets/" + raw]),
               ("raw paint in the browser copy inside", run(inside=art("town_lo") + [raw]), ["FAIL %s: 1 paint files are raw, first %s" % (IN, raw)]),
               ("raw paint in the browser pack", run(alone=art("town_lo") + [raw]), ["FAIL %s: 1 paint files are raw, first %s" % (OUT, raw)]),
-              ("one paint file gone", run(full=whole + paint("town", ("body_bard1", "nrm"))), ["FAIL apk: town has no nrm paint for body_bard1"])]
+              ("one paint file gone", run(full=whole + paint("town", "rnddnd_town_body_bard1_nrm_v1.webp")), ["FAIL apk: town has no paint file rnddnd_town_body_bard1_nrm_v1.webp"])]
+    floor, lit = "rnddnd_town_floor0_col_v1.webp", [file("town_lo", n) for n in NEED]      # not in NEED: only the project's own list knows it
+    gone = lambda where, d: ["FAIL %s: %s has no paint file %s" % (where, d, floor)]
+    cases += [("a floor's paint gone from the app", run(full=whole + paint("town", floor)), gone("apk", "town")),
+              ("a floor's light paint gone from the app", run(lo=lit + paint("town_lo", floor)), gone("apk", "town_lo")),
+              ("a floor's paint gone from the browser copy inside", run(inside=lit + paint("town_lo", floor)), gone(IN, "town_lo")),
+              ("a floor's paint gone from the browser pack", run(alone=lit + paint("town_lo", floor)), gone(OUT, "town_lo"))]
+    for tail in ("", ".remap", ".import"):                           # the ordinary file, beside its squeezed one
+        n = "assets/models/town_lo/" + floor + tail
+        cases += [("the ordinary paint%s in the app" % tail, run(more=[n]), ["FAIL apk: 1 paint files are raw, first assets/" + n]),
+                  ("the ordinary paint%s in the browser copy inside" % tail, run(inside=art("town_lo") + [n]), ["FAIL %s: 1 paint files are raw, first %s" % (IN, n)]),
+                  ("the ordinary paint%s in the browser pack" % tail, run(alone=art("town_lo") + [n]), ["FAIL %s: 1 paint files are raw, first %s" % (OUT, n)])]
     for n in NEED:                                                   # every piece, in each of the four places
         cases += [("no full " + n, run(full=art("town", n)), lacks("apk", "town", n)), ("no light " + n, run(lo=art("town_lo", n)), lacks("apk", "town_lo", n)),
                   ("no %s in the browser copy inside" % n, run(inside=art("town_lo", n)), lacks(IN, "town_lo", n)),
