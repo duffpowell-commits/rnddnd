@@ -1,8 +1,8 @@
 """python3 skin.py bard|ragged: joints and vertex weights for the game's skeleton (bone names and rest turns come from the game's own heroes)"""
 import sys,json; from bard import *
 if sys.argv[1] in("guest","footman"): from drown import *
-if sys.argv[1] in("knight","mage","rogue","barbarian"): from party import trig_
-n=sys.argv[1]; PFX='lo_' if float(os.environ.get('LOWF',0)) else ''; J=trig_(n) if n in('knight','mage','rogue','barbarian') else trig(); d=np.load(core.OUT+PFX+'bd_'+n+'_skin.npz'); V=d['V']; names=d['names'][d['part']]
+if sys.argv[1].rstrip("123") in("knight","mage","rogue","barbarian"): from party import trig_
+n=sys.argv[1]; PFX='lo_' if float(os.environ.get('LOWF',0)) else ''; J=trig_(n.rstrip('123')) if n.rstrip('123') in('knight','mage','rogue','barbarian') else trig(); d=np.load(core.OUT+PFX+'bd_'+n+'_skin.npz'); V=d['V']; names=d['names'][d['part']]
 pl,nk=J['pel'],J['neck']; B={'root':A([0,0,0.]),'pelvis':pl-A([0,0,.005]),'spine_01':pl+A([0,0,.105]),'spine_02':pl+A([0,0,.215]),'spine_03':pl+A([0,0,.325]),'neck_01':nk+A([0,.004,.0]),'Head':nk+A([0,-.010,.060])}; FG=('index','middle','ring','pinky'); HL=1.0; HJ={}
 for k,s in(('L','_l'),('R','_r')):
     m=1 if k=='L' else -1; wr=J['wr'+k]; B['clavicle'+s]=nk+A([m*.022,-.02,-.035]); B['upperarm'+s]=J['sh'+k]; B['lowerarm'+s]=J['el'+k]; B['hand'+s]=wr; B['thigh'+s]=J['hip'+k]; B['calf'+s]=J['kn'+k]; B['foot'+s]=J['an'+k]; B['ball'+s]=A([J['an'+k][0],J['an'+k][1]-.105,.024])
@@ -38,6 +38,9 @@ P=lambda *p: np.array([any(str(q).startswith(k) for k in p) for q in d['names']]
 done=np.zeros(len(V),bool)
 def grp(m): global done; m=m&~done; done|=m; return m
 for q_ in {str(x) for x in d['names'] if str(x).startswith('b:')}: b_=q_[2:].split('#')[0]; put(grp(np.isin(names,[q_])),**{b_:1.})
+m=grp(P('bare'))       # chest and arms in one skin: the trunk's weights run into the arm's across the shoulder
+if m.any():
+    torso(m); T0=W[m].copy(); W[m]=0; arm(m&L,'l'); arm(m&~L,'r'); T1=W[m].copy(); k=(S(.06,.17,ax)*S(nk[2]-.21,nk[2]-.11,z))[m][:,None]; W[m]=T0*(1-k)+T1*k
 put(grp(P('face','eyes','brow','hair','hbd','hat','hband','hpin','hplm','hoop','cap')),Head=1.)
 m=grp(P('neck')); t=S(nk[2]-.005,nk[2]+.045,z); put(m,Head=t*.6,neck_01=t*.4+(1-t)*.35,spine_03=(1-t)*.65)
 m=grp(P('ruff','cowl','scarf')); put(m,spine_03=.70,neck_01=.30)
@@ -46,6 +49,7 @@ for s,K in(('l','L'),('r','R')):
     put(grp(np.isin(names,[p+K for p in('cuf','lace')])),**{'lowerarm_'+s:1.}); arm(grp(np.isin(names,[p+K for p in('puff','pbnd','slv','cuf','lace','arm')])|P('wrp'+K)),s); leg(grp(np.isin(names,[p+K for p in('leg','boot','sole','shin','roll')])|P('cuff'+K,'bs'+K,'bb'+K)),s)
 m=grp(P('tails','skrt','ropeb','ropec','sash')); t=S(hz+.0,hz-.30,z)*.88; sd=S(-.09,.09,x); put(m,pelvis=1-t,thigh_l=t*sd,thigh_r=t*(1-sd))
 m=grp(P('belt','bk','pch','rope')); put(m,pelvis=.75,spine_01=.25)
+m=grp(P('clk')); t=S(nk[2]-.12,pl[2]-.05,z); put(m,spine_03=1-t*.85,pelvis=t*.85)
 m=grp(P('reed','rcord','shawl')); a=S(.13,.30,ax)*.62; put(m,spine_03=1-a); put(m&L,upperarm_l=a); put(m&~L,upperarm_r=a)
 torso(grp(np.ones(len(V),bool)),1.)
 W/=np.maximum(W.sum(1),1e-9)[:,None]; o=np.argsort(-W,1)[:,:4]; w4=np.take_along_axis(W,o,1); w4/=w4.sum(1)[:,None]; assert np.isfinite(w4).all() and (w4.sum(1)>.99).all()

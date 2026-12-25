@@ -5,6 +5,7 @@ extends Node3D
 ## what it may not know.
 
 const Rules = preload("res://scripts/rnd_rules.gd")
+const Growth = preload("res://scripts/rnd_growth.gd")
 const Town = preload("res://scripts/rnd_town.gd")
 
 const EYE := 1.9
@@ -348,7 +349,7 @@ func sync(v: Dictionary) -> void:
 	for id in v.get("actors", {}):
 		var a: Dictionary = v.actors[id]
 		seen[id] = true
-		if _actors.has(id) and str(_actors[id].cls) != str(a.cls):   # a hero picked in the lobby: new body
+		if _actors.has(id) and (str(_actors[id].cls) != str(a.cls) or int(_actors[id].look) != Growth.look_of(a)):   # a hero picked in the lobby: new body
 			_actors[id].node.queue_free()
 			_actors.erase(id)
 		if not _actors.has(id):
@@ -388,11 +389,11 @@ func sync(v: Dictionary) -> void:
 
 func _spawn(id: String, a: Dictionary) -> void:
 	var cls := str(a.cls)
-	var node := Town.body(str(BODY.get(cls, "knight")))
+	var node := Town.body(Town.dressed(str(BODY.get(cls, "knight")), Growth.look_of(a)))
 	node.position = Rules.cell_center(int(a.x), int(a.y))
 	add_child(node)
 	var anim: AnimationPlayer = node.find_child("AnimationPlayer", true, false)
-	var e := {"node": node, "anim": anim, "cls": cls, "path": [], "yaw": 0.0, "alive": bool(a.alive),
+	var e := {"node": node, "anim": anim, "cls": cls, "look": Growth.look_of(a), "path": [], "yaw": 0.0, "alive": bool(a.alive),
 		"cell": Vector2i(int(a.x), int(a.y)), "busy": 0.0, "now": "", "lunge": 0.0, "lunge_dir": Vector3.ZERO, "flash": 0.0, "meshes": []}
 	for m in node.find_children("*", "MeshInstance3D", true, false):
 		if (m as MeshInstance3D).visible:
@@ -749,7 +750,7 @@ func _tint(e: Dictionary) -> void:
 
 # ---------------------------------------------------------------- first-person hands
 
-func _build_hands(cls: String, hand: String) -> void:
+func _build_hands(cls: String, hand: String, look := 2) -> void:
 	if _vm != null:
 		_vm.queue_free()
 		_vm = null
@@ -759,7 +760,7 @@ func _build_hands(cls: String, hand: String) -> void:
 	cam.add_child(_vm)
 	_vm_right = Node3D.new()
 	_vm.add_child(_vm_right)
-	var fist := str(FIST.get(cls, FIST["knight"]))
+	var fist := Town.dressed(str(FIST.get(cls, FIST["knight"])), look)      # the sleeve you earned
 	for what in [str(WEAPON.get(cls, WEAPON["knight"])), fist]:
 		var part := Town.piece(what, HAND_SIZE / Town.SCALE)
 		part.position = HAND_RAISE
@@ -852,10 +853,10 @@ func sleeve_in_sight() -> int:
 func _hands(dt: float) -> void:
 	var a: Dictionary = view.get("actors", {}).get(watch, {})
 	var show := mode == "fp" and _actors.has(watch) and bool(a.get("alive", false))
-	var key := ("%s|%s" % [a.get("cls", ""), a.get("hand", "")]) if show else ""
+	var key := ("%s|%s|%d" % [a.get("cls", ""), a.get("hand", ""), Growth.look_of(a)]) if show else ""
 	if key != _vm_key:
 		_vm_key = key
-		_build_hands(str(a.get("cls", "")) if show else "", str(a.get("hand", "")))
+		_build_hands(str(a.get("cls", "")) if show else "", str(a.get("hand", "")), Growth.look_of(a))
 	if _vm == null:
 		return
 	_swing = minf(1.0, _swing + dt / maxf(swing_time, 0.05))

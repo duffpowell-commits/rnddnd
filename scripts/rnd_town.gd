@@ -8,6 +8,7 @@ extends RefCounted
 const SCALE := 1.2
 const WALL := 4.0                       # a wall's height in game units
 
+const Small = preload("res://scripts/small_paint.gd")
 static var _mats := {}
 static var _hemi := 0.22
 
@@ -34,8 +35,9 @@ static func paint(piece_name: String, shader := "town") -> ShaderMaterial:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/%s.gdshader" % shader)
 		for k in ["col", "orm", "nrm"]:
-			m.set_shader_parameter("t_" + k, load(file(piece_name + "_" + k, "webp")))
-		if not (load(file(piece_name + "_col", "webp")) as Texture2D).has_alpha():
+			var t := Small.open(file(piece_name + "_" + k, "webp"))
+			m.set_shader_parameter("t_" + k, t if t != null else Small.plain(k))
+		if not (m.get_shader_parameter("t_col") as Texture2D).has_alpha():      # Dec 24 2026: the engine says no for every phone-packed file, so nothing glows by its paint. That is the look Duff approved; a true yes turns the mage's green gem white
 			m.set_shader_parameter("emit", 0.0)               # nothing on this piece glows, so its paint ships without that channel
 		m.set_shader_parameter("hemi", _hemi * (BODY_FILL if shader == "town_body" else 1.0))
 		_mats[key] = m
@@ -99,28 +101,43 @@ const BODY_FILL := 1.7                    # people give themselves more light th
 const BACK := {"bard": "prop_lute"}       # slung across the back
 
 
+## Heroes grow (Duff, Dec 24 2026): three outfits on the same body. 1 = worn, 2 = seasoned (the plain name), 3 = grand.
+## The guest and the footman have one each.
+const HEROES := ["knight", "mage", "rogue", "barbarian", "bard"]
+
+## The body, fist or picture a hero wears at that look: dressed("fist_knight", 3) -> "fist_knight3".
+static func dressed(what: String, look: int) -> String:
+	return what + ["1", "", "3"][clampi(look, 1, 3) - 1] if person(what).trim_prefix("fist_") in HEROES else what
+
+
+## Who that is, whatever they wear: person("knight3") -> "knight".
+static func person(body_name: String) -> String:
+	return body_name.rstrip("13")
+
+
 static func has_body(body_name: String) -> bool:
-	return HOLDS.has(body_name) and ResourceLoader.exists(file("body_" + body_name, "scn"))
+	return HOLDS.has(person(body_name)) and ResourceLoader.exists(file("body_" + body_name, "scn"))
 
 
 ## A whole person (or what's left of one), feet at the origin, facing +Z, in game units.
 static func body(body_name: String) -> Node3D:
 	var root := Node3D.new()
 	var b: Node3D = (load(file("body_" + body_name, "scn")) as PackedScene).instantiate()
-	b.scale = Vector3.ONE * SCALE * float(SIZE.get(body_name, 1.0))
+	var who := person(body_name)
+	b.scale = Vector3.ONE * SCALE * float(SIZE.get(who, 1.0))
 	root.add_child(b)
 	(b.find_child("Mesh", true, false) as MeshInstance3D).material_override = paint("body_" + body_name, "town_body")
-	if str(HOLDS[body_name]) != "":
+	if str(HOLDS[who]) != "":
 		var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
 		var rest := sk.get_bone_global_rest(sk.find_bone("hand_r"))
-		var p := piece(str(HOLDS[body_name]), 1.0 / SCALE)
+		var p := piece(str(HOLDS[who]), 1.0 / SCALE)
 		# the kit's grips point up +Y; in the hand they point toward the thumb
-		p.transform = rest.affine_inverse() * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), rest.origin + grip_at(str(HOLDS[body_name])))
+		p.transform = rest.affine_inverse() * Transform3D(Basis(Vector3.RIGHT, PI / 2.0), rest.origin + grip_at(str(HOLDS[who])))
 		b.find_child("At_hand_r", true, false).add_child(p)
-	if BACK.has(body_name):
+	if BACK.has(who):
 		var sp: Skeleton3D = b.find_child("Skeleton3D", true, false)
 		var chest := sp.get_bone_global_rest(sp.find_bone("spine_03"))
-		var l := piece(str(BACK[body_name]), 1.0 / SCALE)
+		var l := piece(str(BACK[who]), 1.0 / SCALE)
 		l.transform = chest.affine_inverse() * Transform3D(Basis(Vector3.BACK, deg_to_rad(-32.0)) * Basis(Vector3.UP, PI), chest.origin + Vector3(0.03, 0.025, -0.215))
 		b.find_child("At_spine_03", true, false).add_child(l)
 	return root
@@ -147,7 +164,7 @@ static func pose(body_name: String) -> Node3D:
 
 ## What stands on its own in a pose: [piece, where in the body's space]. Kit grips are at the origin and point up +Y.
 static func pose_prop(body_name: String) -> Array:
-	match body_name:
+	match person(body_name):
 		"knight":                             # point on the floor, both hands on the pommel
 			return ["prop_sword", Transform3D(Basis(Vector3.RIGHT, PI) * Basis(Vector3.UP, 0.25), Vector3(0.0, 0.868, 0.254))]
 		"mage":
@@ -162,5 +179,5 @@ static func pose_prop(body_name: String) -> Array:
 
 
 ## A hero's small picture, for buttons (tools/town/pick_pictures.gd). The same for phones and browsers.
-static func portrait(cls: String) -> String:
-	return "res://assets/ui/rnddnd_ui_hero_%s_v1.webp" % cls
+static func portrait(cls: String, look := 2) -> String:
+	return "res://assets/ui/rnddnd_ui_hero_%s_v1.webp" % dressed(cls, look)

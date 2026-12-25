@@ -1,7 +1,8 @@
 extends RefCounted
 ## What a hero has learned, on screen: the end-of-night card (`night`) and the rows on the YOU sheet (`rows`).
-## Marks are cells in a row, with a wider gap where a rank begins. Three states, none told by colour alone:
-## an empty cell is a frame, an old mark is a small block, tonight's mark fills its cell and has "+2" written beside it.
+## Marks stand on a line, one line for each rank. Three states, none told by colour alone: a mark still to earn is only a dot,
+## an old mark is a short bar, tonight's mark is a tall one and has "+2" written beside it.
+## (Empty marks used to be tall thin frames. Vig, Dec 24 2026, took them for letters the font didn't have.)
 
 const UI = preload("res://scripts/ui.gd")
 const Town = preload("res://scripts/rnd_town.gd")
@@ -24,23 +25,31 @@ class Marks:
 		if shown < after:
 			shown = minf(float(after), shown + dt * 5.0)
 			queue_redraw()
-	func _draw() -> void:
+	## Where mark i goes in a row this big, for what it is: "todo", "old" or "new".
+	static func cell(i: int, what: String, big: Vector2) -> Rect2:
 		var gap := 3.0
-		var wide := 11.0
-		var w := (size.x - gap * 12.0 - wide * 2.0) / float(Growth.TOP)
-		var x := 0.0
+		var wide := 13.0
+		var w := (big.x - gap * 12.0 - wide * 2.0) / float(Growth.TOP)
+		var x := i * (w + gap)
+		for at in Growth.RANK_AT:
+			x += wide - gap if at > 0 and i >= at and at < Growth.TOP else 0.0
+		var floor_y := big.y - 4.0
+		var dot := minf(4.0, w)
+		if what == "todo":
+			return Rect2(x + (w - dot) * 0.5, floor_y - 4.0 - dot, dot, dot)
+		var tall := floor_y - 2.0 if what == "new" else (floor_y - 2.0) * 0.62
+		return Rect2(x, floor_y - 2.0 - tall, w, tall)
+	func what(i: int) -> String:
+		return "old" if i < before else ("new" if i < int(shown + 0.001) else "todo")
+	func _draw() -> void:
 		for i in Growth.TOP:
-			if i > 0:
-				x += wide if i in Growth.RANK_AT else gap
-			var r := Rect2(x, 0, w, size.y)
-			if i < before:
-				draw_rect(r.grow_individual(-w * 0.16, -size.y * 0.2, -w * 0.16, -size.y * 0.2), UI.ink())
-				draw_rect(r, UI.DIM, false, 1.0)
-			elif i < int(shown + 0.001):
-				draw_rect(r, UI.ink() if UI.contrast() else UI.ACCENT)
-			else:
-				draw_rect(r, Color(UI.DIM, 0.75), false, 1.5)
-			x += w
+			var k := what(i)
+			draw_rect(cell(i, k, size), UI.DIM if k == "todo" else UI.ink() if k == "old" or UI.contrast() else UI.ACCENT)
+		for at in Growth.RANK_AT.size():                              # the line under each rank's marks
+			var from := 0 if at == 0 else int(Growth.RANK_AT[at - 1])
+			var a := cell(from, "new", size)
+			var b := cell(int(Growth.RANK_AT[at]) - 1, "new", size)
+			draw_rect(Rect2(a.position.x, size.y - 3.0, b.end.x - a.position.x, 1.5), UI.DIM)
 
 
 ## The four skills: name and rank, the marks, tonight's gain. `rec` before tonight, `now` with tonight's marks.
@@ -120,7 +129,7 @@ static func night_card(night: Dictionary, wide: bool) -> Control:
 	var who := VBoxContainer.new()
 	who.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var pic := TextureRect.new()
-	pic.texture = load(Town.portrait(str(night.cls)))
+	pic.texture = load(Town.portrait(str(night.cls), int(night.look_to)))
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	pic.custom_minimum_size = Vector2(118, 118) if wide else Vector2(92, 110)

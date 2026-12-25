@@ -27,7 +27,26 @@ MUTS = [
  ("the song works outside a fight", "scripts/rnd_rules.gd", '	if not bool(state.flags.fight):\n		return "the song is for a fight"', '	if false:\n		return "the song is for a fight"'),
  ("the song re-inspires someone already inspired", "scripts/rnd_rules.gd", '		if id != me and str(o.kind) == "pc" and bool(o.alive) and int(o.get("inspired", 0)) == 0', '		if id != me and str(o.kind) == "pc" and bool(o.alive)'),
  ("a typed name is renamed on pick", "scripts/rnd_rules.gd", '	if bool(a.get("auto_name", false)):', '	if true:'),
- ("a picked hero keeps the old body", "scripts/rnd_room_view.gd", "		if _actors.has(id) and str(_actors[id].cls) != str(a.cls):", "		if false:"),
+ ("a picked hero keeps the old body", "scripts/rnd_room_view.gd", "(str(_actors[id].cls) != str(a.cls) or int(_actors[id].look) != Growth.look_of(a)):", "false:"),
+ # Marks a player can read, and a tester's saves (Dec 24 2026)
+ ("a mark still to earn is a tall box again", "scripts/hero_growth.gd", 'if what == "todo":', 'if false:'),
+ ("tonight's marks look like the old ones", "scripts/hero_growth.gd", 'if what == "new" else (floor_y - 2.0) * 0.62', 'if false else (floor_y - 2.0) * 0.62'),
+ ("a seasoned look needs one rank more", "scripts/rnd_growth.gd", 'n >= LOOK_AT[0]', 'n > LOOK_AT[0]'),
+ # Squeezed paint in a finished build (Dec 24 2026)
+ ("a squeezed file is never opened", "scripts/small_paint.gd", 'if FileAccess.file_exists(path + EXT):', 'if false:'),
+ ("a damaged paint file stops the game", "scripts/rnd_town.gd", 't if t != null else Small.plain(k)', 't'),
+ ("a paint file's size is taken on trust", "scripts/small_paint.gd", 'if n == 0 or b.decode_u32(12) != n or b.slice(16, 20) != ZSTD:', 'if b.slice(16, 20) != ZSTD:'),
+ ("the build check takes any picture for the right one", "tools/town/open_paint.gd", 'return "" if i.get_data() == was.get_data() else "is not the same picture"', 'return ""'),
+ ("the paint is stored raw after all", "scripts/small_paint.gd", 'raw.compress(FileAccess.COMPRESSION_ZSTD)', 'raw'),
+ # The outfit follows the look you earned (Dec 24 2026)
+ ("every hero wears the middle outfit forever", "scripts/rnd_town.gd", '["1", "", "3"][clampi(look, 1, 3) - 1]', '["", "", ""][clampi(look, 1, 3) - 1]'),
+ ("a look out of range has no body", "scripts/rnd_town.gd", '[clampi(look, 1, 3) - 1]', '[look - 1]'),
+ ("the body keeps last night's outfit", "scripts/rnd_room_view.gd", " or int(_actors[id].look) != Growth.look_of(a)):", "):"),
+ ("your own sleeve never changes", "scripts/rnd_room_view.gd", 'str(FIST.get(cls, FIST["knight"])), look)', 'str(FIST.get(cls, FIST["knight"])), 2)'),
+ ("the sleeve you see waits for a new weapon", "scripts/rnd_room_view.gd", 'a.get("hand", ""), Growth.look_of(a)]) if show', 'a.get("hand", ""), 0]) if show'),
+ ("a grand hero forgets how to hold a weapon", "scripts/rnd_town.gd", 'return body_name.rstrip("13")', 'return body_name.rstrip("1")'),
+ ("the night's card shows the old outfit", "scripts/hero_growth.gd", 'str(night.cls), int(night.look_to)', 'str(night.cls), int(night.look_from)'),
+ ("the lobby's button shows the plain picture", "scripts/hero_tile.gd", 'Town.portrait(str(h.cls), look)', 'Town.portrait(str(h.cls))'),
  # Slice 2 fix: a phone gone on its own turn (Dec 22 2026)
  ("a gone phone's turn never passes", "scripts/rnd_table.gd", "	if _away_wait < away_pass:\n		return", "	if true:\n		return"),
  ("the turn passes the moment a phone drops", "scripts/rnd_table.gd", "	if _away_wait < away_pass:\n		return", "	if false:\n		return"),

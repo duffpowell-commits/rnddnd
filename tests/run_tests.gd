@@ -1841,6 +1841,9 @@ func _town_names() -> Array[String]:
 		for k in d:
 			if str(d[k]) != "":
 				out.append(str(d[k]))
+	for k in RoomView.FIST:
+		for look in [1, 3]:
+			out.append(Town.dressed(RoomView.FIST[k], look))
 	return out
 
 
@@ -1878,8 +1881,9 @@ func test_town_bodies_can_play_every_move_the_room_asks_for() -> void:
 
 func _town_bodies(light: bool, limit: int) -> void:
 	Town.light = light
-	for cls in RoomView.BODY:
-		var name: String = RoomView.BODY[cls]
+	for one in _town_dressed():
+		var cls: String = one[0]
+		var name: String = one[1]
 		check(Town.has_body(name), "no body for " + name)
 		if not Town.has_body(name):
 			continue
@@ -1894,6 +1898,18 @@ func _town_bodies(light: bool, limit: int) -> void:
 		var tris: int = (b.find_child("Mesh", true, false) as MeshInstance3D).mesh.surface_get_array_index_len(0) / 3
 		check(tris <= limit, "%s is %d triangles (limit %d)" % [name, tris, limit])
 		b.free()
+
+
+## Everyone the room can show, in everything they can wear: [class, body].
+func _town_dressed() -> Array:
+	var out := []
+	for cls in RoomView.BODY:
+		var seen := {}
+		for look in [1, 2, 3]:
+			seen[Town.dressed(RoomView.BODY[cls], look)] = true
+		for name in seen:
+			out.append([cls, name])
+	return out
 
 
 ## Where a clip puts every bone at time t, in the body's own space (no scene tree needed).
@@ -2331,8 +2347,9 @@ func test_town_pose_puts_the_carried_thing_where_the_pose_wants_it() -> void:
 ## The lobby's hero buttons show who you are picking.
 func test_town_every_hero_has_a_picture_for_the_pick_screen() -> void:
 	var seen := {}
-	for h in Rules.HEROES:
-		var f: String = Town.portrait(h.cls)
+	for one in Rules.HEROES.size() * 3:
+		var h: Dictionary = Rules.HEROES[one / 3]
+		var f: String = Town.portrait(h.cls, one % 3 + 1)
 		check(ResourceLoader.exists(f), "no picture of the " + str(h.cls))
 		if ResourceLoader.exists(f):
 			var t: Texture2D = load(f)
@@ -2417,9 +2434,10 @@ func test_town_every_hand_closes_on_what_it_holds() -> void:
 	for light in [false, true]:
 		Town.light = light
 		var shafts := {}
-		for cls in RoomView.BODY:
-			var name: String = RoomView.BODY[cls]
-			var piece := str(Town.HOLDS.get(name, ""))
+		for one in _town_dressed():
+			var cls: String = one[0]
+			var name: String = one[1]
+			var piece := str(Town.HOLDS.get(Town.person(name), ""))
 			if piece == "":
 				continue
 			var b := Town.body(name)
@@ -2452,11 +2470,12 @@ func test_town_every_hand_closes_on_what_it_holds() -> void:
 				var moved := rest.affine_inverse() * Transform3D(Basis(), by) * rest * on
 				check(_town_hold_fault(b, right, held, hand * moved, g0) != "", "%s with the piece moved %s in the hand is caught (light %s)" % [name, by, light])
 			b.free()
-		for h in Rules.HEROES:                                         # and on the pick screen, through a whole breath
+		for one in Rules.HEROES.size() * 3:                            # and on the pick screen, through a whole breath, in every outfit
+			var h: Dictionary = Rules.HEROES[one / 3]
 			var prop := Town.pose_prop(h.cls)
 			if h.cls == "bard":
 				continue                                             # a lute isn't gripped
-			var b := Town.pose(h.cls)
+			var b := Town.pose(Town.dressed(h.cls, one % 3 + 1))
 			var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
 			var long: float = (b.find_child("AnimationPlayer", true, false) as AnimationPlayer).get_animation("Pose").length
 			for side in {"knight": ["r", "l"], "barbarian": ["r", "l"]}.get(h.cls, ["r"]):
@@ -2550,8 +2569,9 @@ func _town_touches(held: PackedVector3Array, fist: PackedVector3Array) -> bool:
 func test_town_every_fist_touches_what_it_holds() -> void:
 	for light in [false, true]:
 		Town.light = light
-		for cls in RoomView.FIST:
-			var fist: Mesh = load(Town.file(RoomView.FIST[cls], "res"))
+		for one in RoomView.FIST.size() * 3:
+			var cls: String = RoomView.FIST.keys()[one / 3]
+			var fist: Mesh = load(Town.file(Town.dressed(RoomView.FIST[cls], one % 3 + 1), "res"))
 			for what in [RoomView.WEAPON[cls]] + RoomView.LEFT.values():
 				check(_town_touches(_town_faces(what), fist.get_faces()), "%s touches the %s's hand (light %s)" % [what, cls, light])
 			var stem := CylinderMesh.new()                       # the old key's stem: it must not pass
@@ -2580,6 +2600,193 @@ func test_town_every_fist_touches_what_it_holds() -> void:
 						and held.transform == fist.transform, "%s with %s: %s in %s (light %s)" % [cls, item, held.mesh.resource_path.get_file(), fist.mesh.resource_path.get_file(), light])
 		rv.free()
 	st.values["low_graphics"] = was
+
+
+## Heroes grow: what you've earned is what everyone sees, on the body, on your own hands, in the lobby and on the night's card.
+## Dec 24 2026: fifteen painted bodies made the app 160 MB bigger, so a build carries its paint squeezed (scripts/small_paint.gd).
+## Not a pixel may change, nor what glows, and a broken file is no picture.
+func test_town_paint_is_small_and_unchanged() -> void:
+	const Small = preload("res://scripts/small_paint.gd")
+	for one: String in ["body_mage3_col", "body_mage3_nrm", "fist_knight1_col", "wall0_col"]:
+		var path := "res://assets/models/town/rnddnd_town_%s_v1.webp" % one
+		var was := (load(path) as Texture2D).get_image()
+		var b := Small.pack(was)
+		var now := Small.unpack(b)
+		check(now != null, "%s opens again" % one)
+		if now == null:
+			continue
+		check(now.get_data() == was.get_data() and now.get_size() == was.get_size() and now.get_format() == was.get_format() and now.has_mipmaps() and was.has_mipmaps(), "%s comes back the same" % one)
+		check(b.size() < was.get_data_size() * 0.85, "%s is smaller: %d of %d" % [one, b.size(), was.get_data_size()])
+		check(ImageTexture.create_from_image(now).has_alpha() == (load(path) as Texture2D).has_alpha(), "%s glows as much as it did (Town.paint)" % one)
+		check(Small.open(path) == load(path), "nothing squeezed here: the ordinary file")
+	var src0 := (load("res://assets/models/town/rnddnd_town_fist_mage_col_v1.webp") as Texture2D).get_image()
+	var good := Small.pack(src0)
+	check(Small.bytes_for(src0.get_width(), src0.get_height(), src0.get_format()) == src0.get_data_size(), "it knows how big a picture is before opening it")
+	for no in [["three bytes", func(b: PackedByteArray): return b.slice(0, 3)], ["only a header", func(b: PackedByteArray): return b.slice(0, 16)],
+			["cut off", func(b: PackedByteArray): return b.slice(0, b.size() / 2)], ["a width of nothing", func(b: PackedByteArray): b.encode_u32(0, 0); return b],
+			["too wide", func(b: PackedByteArray): b.encode_u32(0, 65536); return b], ["an odd width", func(b: PackedByteArray): b.encode_u32(0, 1000); return b],
+			["another size", func(b: PackedByteArray): b.encode_u32(4, 512); return b], ["a format we don't ship", func(b: PackedByteArray): b.encode_u32(8, 9999); return b],
+			["a length that would eat the phone", func(b: PackedByteArray): b.encode_u32(12, 0x7fffffff); return b], ["no squeezed data", func(b: PackedByteArray): b[16] = 0; return b]]:
+		var hurt: PackedByteArray = (no[1] as Callable).call(good.duplicate())
+		check(Small.unpack(hurt) == null, "%s is no picture" % no[0])
+	var f := FileAccess.open("user://t.webp" + Small.EXT, FileAccess.WRITE)
+	var src := (load("res://assets/models/town/rnddnd_town_fist_mage_col_v1.webp") as Texture2D).get_image()
+	f.store_buffer(Small.pack(src))
+	f.close()
+	var opened := Small.open("user://t.webp")
+	check(opened != null and opened.get_image() != null and opened.get_image().get_data() == src.get_data(), "and a squeezed one opens by its ordinary name")
+	DirAccess.remove_absolute("user://t.webp" + Small.EXT)
+	check(str(ProjectSettings.get_setting("editor_plugins/enabled", [])).contains("small_paint"), "the squeezer is on for exports")
+	# Vig on 1a56878: a missing or damaged file must not stop the game. The piece turns plain grey and the game goes on.
+	var hurt := FileAccess.open("user://t.webp" + Small.EXT, FileAccess.WRITE)
+	hurt.store_buffer(good.slice(0, 900))
+	hurt.close()
+	check(Small.open("user://t.webp") == null and Small.open("user://nowhere.webp") == null, "damaged and missing both say so")
+	hurt = FileAccess.open("user://t.webp" + Small.EXT, FileAccess.WRITE)
+	hurt.store_buffer(good)
+	hurt.seek(Small.TOO_BIG)
+	hurt.store_8(0)
+	hurt.close()
+	check(Small._read("user://t.webp" + Small.EXT).is_empty() and Small.open("user://t.webp") == null, "a file bigger than any of ours isn't even read")
+	check(Small.bytes_for(Small.MOST, Small.MOST, Image.FORMAT_ETC2_RGBA8) + 16 <= Small.TOO_BIG, "and the biggest real one fits")
+	DirAccess.remove_absolute("user://t.webp" + Small.EXT)
+	Town._mats.erase("no_such_piece|town")
+	var m := Town.paint("no_such_piece")
+	check(m != null, "a piece with no paint at all is still made")
+	for k in ["col", "orm", "nrm"] if m != null else []:
+		check(m.get_shader_parameter("t_" + k) is Texture2D, "a piece with no paint still gets a plain %s" % k)
+	Town._mats.erase("no_such_piece|town")
+	# and what checks a finished build says no to a picture that opens but isn't the right one
+	const Opened = preload("res://tools/town/open_paint.gd")
+	for one in [["fist_mage_col", ""], ["fist_mage_nrm", "is not the same picture"]]:
+		var c := ConfigFile.new()
+		c.load("res://assets/models/town/rnddnd_town_%s_v1.webp.import" % one[0])
+		var t := CompressedTexture2D.new()
+		t.load(c.get_value("remap", "path.etc2"))
+		check(Opened.fault("res://assets/models/town/rnddnd_town_fist_mage_col_v1.webp", Small.pack(t.get_image())) == one[1], "%s as the mage's sleeve: %s" % [one[0], one[1]])
+	check(Opened.fault("res://assets/models/town/rnddnd_town_fist_mage_col_v1.webp", good.slice(0, 900)) == "can't be opened", "nor to a damaged one")
+
+
+## Vig, Dec 24 2026, took the empty marks (tall thin frames) for letters the font didn't have. A mark still to earn is a small dot now,
+## and the three kinds differ in shape, not only in colour.
+func test_grow_empty_marks_do_not_look_like_missing_letters() -> void:
+	const Marks = preload("res://scripts/hero_growth.gd").Marks
+	for big in [Vector2(150, 22), Vector2(92, 22), Vector2(320, 22)]:
+		var last := 0.0
+		for i in Growth.TOP:
+			var todo := Marks.cell(i, "todo", big)
+			var old := Marks.cell(i, "old", big)
+			var fresh := Marks.cell(i, "new", big)
+			check(is_equal_approx(todo.size.x, todo.size.y) and todo.size.y <= big.y * 0.25, "mark %d is a dot: %s" % [i, todo])
+			check(old.size.y > todo.size.y * 2.0 and fresh.size.y > old.size.y * 1.4, "and an old one is short, tonight's tall")
+			check(fresh.position.x >= last - 0.01 and fresh.end.x <= big.x + 0.01 and fresh.position.y >= 0.0 and fresh.end.y < big.y - 3.0, "each in its own place, above the line: %s in %s" % [fresh, big])
+			if i in Growth.RANK_AT:
+				check(fresh.position.x - last > 9.0, "a wider step where rank %d begins" % (Growth.RANK_AT.find(i) + 2))
+			last = fresh.end.x
+	var m := Marks.new(3, 5)
+	m.shown = 4.0
+	check([m.what(2), m.what(3), m.what(4), m.what(5)] == ["old", "new", "todo", "todo"], "old, tonight's as they count up, and the rest")
+	m.free()
+
+
+## The saves for a play tester (tools/play_saves.gd): earned looks, and a fight one tap from a blow.
+func test_play_saves_still_open() -> void:
+	for one in [["seasoned", 2, "mage"], ["grand", 3, "knight"]]:
+		var dir := "res://docs/play_saves/%s/" % one[0]
+		var profile: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(dir + "profile.json"))
+		var all := Growth.clean(profile.heroes, Growth.MOVES.keys())
+		for h in Rules.HEROES:
+			check(Growth.look(all.get(h.cls, {})) == one[1], "the %s %s has look %d (else run tools/play_saves.gd again)" % [one[0], h.cls, one[1]])
+		var net := Net.new()
+		root.add_child(net)
+		check(net.resume(JSON.parse_string(FileAccess.get_file_as_string(dir + "run.json"))), "%s run opens" % one[0])
+		var me: Dictionary = net.table.state.actors.pc_1
+		check(str(me.cls) == one[2] and Growth.look_of(me) == one[1] and str(net.table.state.phase) == "fight", "%s: the %s in a fight" % [one[0], one[2]])
+		check(str(Bot.next_action(net.client.view, str(me.hand)).get("t", "")) == "attack", "with a skeleton in reach")
+		net.stop()
+		net.free()
+
+
+## Dec 24 2026: thinned for browsers, a boot came apart and its sole stood alone on the floor. From the sole to the shin there must be a
+## leg at every height, both feet: how wide it is there, in metres, smallest first.
+func _town_thinnest_leg(b: Node3D, side: String) -> float:
+	var sk: Skeleton3D = b.find_child("Skeleton3D", true, false)
+	var mesh := b.find_child("Mesh", true, false) as MeshInstance3D
+	var foot := sk.get_bone_global_rest(sk.find_bone("foot_" + side)).origin
+	var faces := mesh.mesh.get_faces()
+	var least := 9.0
+	for k in 8:
+		var y := 0.045 + 0.025 * k
+		var lo := Vector2.ONE * 9.0
+		var hi := -lo
+		for t in range(0, faces.size(), 3):
+			for e in 3:
+				var p := faces[t + e]
+				var q := faces[t + (e + 1) % 3]
+				if (p.y - y) * (q.y - y) >= 0.0:
+					continue
+				var c := p.lerp(q, (y - p.y) / (q.y - p.y))
+				if Vector2(c.x - foot.x, c.z - foot.z).length() < 0.10:
+					lo = lo.min(Vector2(c.x, c.z))
+					hi = hi.max(Vector2(c.x, c.z))
+		least = minf(least, minf(hi.x - lo.x, hi.y - lo.y))
+	return least
+
+
+func test_town_every_hero_stands_in_whole_boots() -> void:
+	for light in [false, true]:
+		Town.light = light
+		for h in Rules.HEROES:
+			for look in [1, 2, 3]:
+				var b := Town.body(Town.dressed(h.cls, look))
+				for side in ["r", "l"]:
+					var wide := _town_thinnest_leg(b, side)
+					check(wide > 0.05, "%s's %s boot is %.0f mm wide at its thinnest (light %s)" % [Town.dressed(h.cls, look), side, wide * 1000.0, light])
+				b.free()
+	Town.light = false
+
+
+func test_grow_the_outfit_follows_the_look() -> void:
+	check(Town.dressed("knight", 1) == "knight1" and Town.dressed("knight", 2) == "knight" and Town.dressed("fist_bard", 3) == "fist_bard3" and Town.dressed("guest", 3) == "guest",
+		"worn, today's, grand; the dead have one outfit")
+	for odd in [[0, "mage1"], [-4, "mage1"], [9, "mage3"]]:
+		check(Town.dressed("mage", odd[0]) == odd[1], "a look of %d is still an outfit: %s" % [odd[0], Town.dressed("mage", odd[0])])
+	check(Town.person("fist_rogue3") == "fist_rogue" and Town.person("barbarian1") == "barbarian", "and who it is, whatever they wear")
+	var st: Node = root.get_node("Settings")
+	var was: bool = bool(st.values.get("low_graphics", false))
+	for light in [false, true]:
+		st.values["low_graphics"] = light
+		var rv: Node3D = RoomView.new()
+		root.add_child(rv)
+		for h in Rules.HEROES:
+			for rec in [[{}, 1, "1"], [{"blade": 8}, 2, ""], [{"blade": 15, "torch": 8}, 3, "3"]]:
+				var s := Rules.new_state(5)
+				Rules.add_hero(s, "s1", "", {h.cls: rec[0]})
+				Rules.apply(s, {"seat": "s1", "role": "player"}, {"t": "pick", "cls": h.cls})
+				var v := Rules.view_for(s, "player", "s1")
+				rv.watch = "pc_1"
+				rv.sync(v)                                                  # the same seat, the same class, another look: the body changes too
+				var body: Node3D = rv._actors.pc_1.node
+				var paint: ShaderMaterial = (body.find_child("Mesh", true, false) as MeshInstance3D).material_override
+				var dir := "town_lo" if light else "town"
+				check((paint.get_shader_parameter("t_col") as Texture2D).resource_path == "res://assets/models/%s/rnddnd_town_body_%s%s_col_v1.webp" % [dir, h.cls, rec[2]],
+					"%s at look %d wears it (light %s): %s" % [h.cls, rec[1], light, (paint.get_shader_parameter("t_col") as Texture2D).resource_path.get_file()])
+				rv.mode = "fp"
+				rv._hands(0.0)
+				var fist := rv._vm_right.get_child(1) as MeshInstance3D
+				check(fist.mesh.resource_path.get_file() == "rnddnd_town_fist_%s%s_v1.res" % [h.cls, rec[2]], "and on their own hands: " + fist.mesh.resource_path.get_file())
+				check(RoomView.WEAPON[h.cls] in (rv._vm_right.get_child(0) as MeshInstance3D).mesh.resource_path, "with the same weapon")
+				check(Town.pose_prop(h.cls + rec[2]) == Town.pose_prop(h.cls), "and the same pose")
+		rv.free()
+	st.values["low_graphics"] = was
+	var night := Growth.settle({"cls": "mage", "hand": "torch", "rec": {"torch": 7}, "learn": {"torch": 3}}, 0, false)
+	var card: Control = load("res://scripts/hero_growth.gd").night_card(night, true)
+	var pic := card.find_children("*", "TextureRect", true, false)[0] as TextureRect
+	check(pic.texture.resource_path == Town.portrait("mage", 2) and int(night.look_from) == 1, "the card shows the outfit the night earned: " + pic.texture.resource_path.get_file())
+	card.free()
+	var tile: Button = load("res://scripts/hero_tile.gd").make(Rules.HEROES[0], "", true, func(): pass, 3)
+	check((tile.find_child("Picture", true, false) as TextureRect).texture.resource_path == Town.portrait(Rules.HEROES[0].cls, 3), "and the lobby's button too")
+	tile.free()
 
 
 ## Codex on bba71ad: a hero could carry one weapon on the body and another in first person. hand_axe and prop_axe are the same axe.
