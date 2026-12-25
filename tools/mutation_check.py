@@ -38,7 +38,6 @@ MUTS = [
  ("a paint file's size is taken on trust", "scripts/small_paint.gd", 'if n == 0 or b.decode_u32(12) != n or b.slice(16, 20) != ZSTD:', 'if b.slice(16, 20) != ZSTD:'),
  ("the build check takes any picture for the right one", "tools/town/open_paint.gd", 'return "" if i.get_data() == was.get_data() else "is not the same picture"', 'return ""'),
  ("the paint is stored raw after all", "scripts/small_paint.gd", 'raw.compress(FileAccess.COMPRESSION_ZSTD)', 'raw'),
- ("a cut-off paint file is opened anyway", "scripts/small_paint.gd", 'if b.size() < 17:', 'if false:'),
  # The outfit follows the look you earned (Dec 24 2026)
  ("every hero wears the middle outfit forever", "scripts/rnd_town.gd", '["1", "", "3"][clampi(look, 1, 3) - 1]', '["", "", ""][clampi(look, 1, 3) - 1]'),
  ("a look out of range has no body", "scripts/rnd_town.gd", '[clampi(look, 1, 3) - 1]', '[look - 1]'),

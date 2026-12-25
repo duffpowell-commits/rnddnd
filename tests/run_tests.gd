@@ -2645,7 +2645,8 @@ func test_town_paint_is_small_and_unchanged() -> void:
 	DirAccess.remove_absolute("user://t.webp" + Small.EXT)
 	Town._mats.erase("no_such_piece|town")
 	var m := Town.paint("no_such_piece")
-	for k in ["col", "orm", "nrm"]:
+	check(m != null, "a piece with no paint at all is still made")
+	for k in ["col", "orm", "nrm"] if m != null else []:
 		check(m.get_shader_parameter("t_" + k) is Texture2D, "a piece with no paint still gets a plain %s" % k)
 	Town._mats.erase("no_such_piece|town")
 	# and what checks a finished build says no to a picture that opens but isn't the right one
