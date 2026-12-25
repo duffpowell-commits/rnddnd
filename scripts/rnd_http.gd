@@ -83,12 +83,20 @@ func _respond(head: String) -> PackedByteArray:
 	if ".." in path or "\\" in path or not path.begins_with("/"):
 		return _plain(400, "Bad path")
 	var file := root + path
-	if not FileAccess.file_exists(file):
-		if not has_client():
-			return _plain(503, "This build of the game does not carry the browser client. Use a build from CI (the APK does).")
-		return _plain(404, "Not found")
 	if not _cache.has(file):
-		_cache[file] = FileAccess.get_file_as_bytes(file)
+		if FileAccess.file_exists(file):
+			_cache[file] = FileAccess.get_file_as_bytes(file)
+		elif path in ["/index.png", "/index.icon.png", "/index.apple-touch-icon.png"] and ResourceLoader.exists(file, "Texture2D"):
+			# The APK keeps these three browser images as imported textures only.
+			var texture := ResourceLoader.load(file, "Texture2D") as Texture2D
+			var image := texture.get_image() if texture != null else null
+			if image == null or image.is_empty() or (image.is_compressed() and image.decompress() != OK):
+				return _plain(404, "Not found")
+			_cache[file] = image.save_png_to_buffer()
+		elif not has_client():
+			return _plain(503, "This build of the game does not carry the browser client. Use a build from CI (the APK does).")
+		else:
+			return _plain(404, "Not found")
 	var body: PackedByteArray = _cache[file]
 	var out := ("HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
 		% [TYPES.get(path.get_extension().to_lower(), "application/octet-stream"), body.size()]).to_utf8_buffer()

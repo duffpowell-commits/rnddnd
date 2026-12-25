@@ -3871,3 +3871,19 @@ func test_grow_the_card_says_it() -> void:
 	for cls in Growth.MOVES:
 		for w in Growth.MOVES[cls]:
 			check(not "\u2014" in w and w.length() < 90, "short words: " + w)
+
+
+func test_rnd_host_serves_imported_browser_splash() -> void:
+	# Android exports the splash as an imported texture, without the original PNG.
+	var http := preload("res://scripts/rnd_http.gd").new()
+	http.root = "res://tests/virtual_webclient"
+	var image := Image.create(3, 2, false, Image.FORMAT_RGBA8)
+	image.fill(Color.CORAL)
+	var texture := ImageTexture.create_from_image(image)
+	texture.take_over_path(http.root + "/index.png")
+	var reply: PackedByteArray = http._respond("GET /index.png HTTP/1.1\r\n\r\n")
+	var header: PackedByteArray = http._respond("HEAD /index.png HTTP/1.1\r\n\r\n")
+	check(header.get_string_from_ascii().begins_with("HTTP/1.1 200 OK\r\nContent-Type: image/png"), "Android guest splash is available")
+	var decoded := Image.new()
+	check(reply.size() > header.size() and decoded.load_png_from_buffer(reply.slice(header.size())) == OK and decoded.get_size() == image.get_size(), "GET contains the PNG described by HEAD")
+	check(http._respond("GET /../index.png HTTP/1.1").get_string_from_ascii().begins_with("HTTP/1.1 400"), "an invalid path stays invalid")
