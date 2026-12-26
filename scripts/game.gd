@@ -86,6 +86,7 @@ var _toast_left := 0.0
 var _press := Vector2.ZERO
 var _pressed := false
 var _ending_shown := false
+var _rescan_shown := false
 var fight_seen_fp := false            # the bot notes that the fight was fought in first person
 
 
@@ -196,6 +197,19 @@ func _bind_client() -> void:
 
 
 func _on_view() -> void:
+	# A replacement table is a terminal refusal even if the old seat still has its ending.
+	# Ordinary table closure keeps the ending and marks. Never retry with the stale link.
+	if _net.mode == "guest" and _net.status == "refused" and _net.refusal == "That table has changed. Scan the current table code.":
+		if not _rescan_shown:
+			_rescan_shown = true
+			over = true
+			if is_instance_valid(sheet_box):
+				UI.close_sheet(sheet_box)
+			sheet_box = UI.sheet(self)
+			sheet_box.add_child(UI.label("TABLE CHANGED", 30, UI.ACCENT))
+			sheet_box.add_child(UI.label(_net.refusal, 22))
+			sheet_box.add_child(UI.button("TITLE", quit_to_title))
+		return
 	_bind_client()
 	_sleep_sheet()
 	view = _net.client.view
@@ -1541,11 +1555,36 @@ func _process(dt: float) -> void:
 			toast.offset_bottom = toast.offset_top + UI.MIN_TOUCH
 		if _toast_left <= 0.0 and toast != null:
 			toast.text = ""
+	var watching: bool = fp and rv.watch != me()
+	var occupied: Array[Rect2] = []
 	for id in _tags:
 		var l: Label = _tags[id]
 		var p: Vector2 = rv.screen_of_actor(id)
 		l.visible = p.x > -900
 		l.position = p - Vector2(l.size.x * 0.5, l.size.y)
+		if watching and l.visible and view.actors[id].kind == "mob":
+			var bounds := l.get_rect().grow(l.get_theme_constant("outline_size"))
+			var shift := _spectator_shift(bounds, occupied)
+			l.position.y += shift
+			bounds.position.y += shift
+			occupied.append(bounds)
+
+
+## Only the text moves. Try the next row below, or above near the bottom of the screen.
+func _spectator_shift(bounds: Rect2, occupied: Array[Rect2]) -> float:
+	for i in range(1 + 2 * occupied.size()):
+		var dy := ceilf(i * 0.5) * (bounds.size.y + 2.0) * (1.0 if i % 2 else -1.0)
+		var row := Rect2(bounds.position + Vector2(0, dy), bounds.size)
+		if dy != 0.0 and (row.position.y < 0.0 or row.end.y > size.y):
+			continue
+		var clear := true
+		for other in occupied:
+			if row.intersects(other):
+				clear = false
+				break
+		if clear:
+			return dy
+	return 0.0
 
 
 # ---------------------------------------------------------------- the end

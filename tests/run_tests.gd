@@ -3887,3 +3887,142 @@ func test_rnd_host_serves_imported_browser_splash() -> void:
 	var decoded := Image.new()
 	check(reply.size() > header.size() and decoded.load_png_from_buffer(reply.slice(header.size())) == OK and decoded.get_size() == image.get_size(), "GET contains the PNG described by HEAD")
 	check(http._respond("GET /../index.png HTTP/1.1").get_string_from_ascii().begins_with("HTTP/1.1 400"), "an invalid path stays invalid")
+
+
+func test_rnd_local_links_are_bound_to_their_table() -> void:
+	var table := Table.open(55)
+	table.session = "new234"
+	var guest := Client.new()
+	guest.persist = false
+	guest.session = "old234"
+	guest.token = "old-seat"
+	guest.act({"t": "pick", "cls": "mage"})
+	var sent := []
+	var replies := []
+	guest.send.connect(func(msg: Dictionary): sent.append(msg))
+	table.outbox.connect(func(_peer: int, msg: Dictionary): replies.append(msg))
+	guest.hello()
+	table.handle(1, sent[0])
+	check(replies[0].t == "refused" and table.seats.is_empty(), "an old QR cannot seat a player at a new table on the same port")
+	# A guest may reconnect to an older build that does not check the session.
+	guest.on_msg({"t": "welcome", "session": table.session, "seat": "s1", "token": "other", "role": "player"})
+	guest.on_msg({"t": "view", "v": {"role": "player", "you": "pc_1"}})
+	check(guest.token == "old-seat" and guest.view.is_empty() and sent.size() == 1, "a mismatched welcome cannot replace the key, reveal a view or replay an action")
+	var current: Dictionary = sent[0].duplicate()
+	current["session"] = table.session
+	table.handle(2, current)
+	check(table.seat_of(2) != "", "a current link joins normally")
+	current.erase("session")
+	current.role = "tv"
+	table.handle(3, current)
+	check(table.seat_of(3) != "", "older clients without a session can still join")
+
+
+func test_rnd_local_link_requires_both_listeners() -> void:
+	var net := Net.new()
+	net.lan_ip_override = "192.168.43.1"
+	net.table = Table.open(56)
+	net.host = Net.Host.new()
+	net.host.http.port = 8377
+	check(net.join_url().is_empty(), "no QR without a socket listener")
+	net.host.ws_port = 8378
+	check(net.join_url() == "http://192.168.43.1:8377/?s=%s&w=8378" % net.table.session, "the QR names the actual table and both listeners")
+	net.host.http.port = 0
+	check(net.join_url().is_empty(), "no QR without the browser server")
+	net.host.free()
+	net.free()
+
+
+func test_rnd_stale_table_replaces_only_the_stale_ending() -> void:
+	var net: Node = root.get_node("Net")
+	var rig := Rig.new(3)
+	net.mode = "guest"
+	net.my_role = "player"
+	net.client = rig.join("player", "Guest")
+	net.client.view.phase = "ended"
+	net.client.view.ending = "fallen"
+	var game := Game.new()
+	game.size = Vector2(1170, 540)
+	root.add_child(game)
+	var old: Control = game.sheet_box.get_meta("sheet")
+	net.status = "refused"
+	net.refusal = Guest.OVER
+	net.status_changed.emit()
+	await process_frame
+	check(is_instance_valid(old) and old.is_visible_in_tree(), "ordinary table closure keeps the ending")
+	var replacement := Table.open(4)
+	replacement.outbox.connect(func(_peer: int, msg: Dictionary): net.client.on_msg(msg))
+	net.client.refused.connect(func(why: String):
+		net.refusal = why
+		net.status_changed.emit())
+	replacement.handle(1, {"t": "hello", "session": "expired"})
+	net.status_changed.emit()
+	await process_frame
+	await process_frame
+	var front: Control = game.sheet_box.get_meta("sheet")
+	var notice := false
+	for label in front.find_children("*", "Label", true, false):
+		if label.text == net.refusal and label.text.contains("Scan") and label.is_visible_in_tree():
+			notice = true
+	check(not is_instance_valid(old) and get_nodes_in_group("sheet").size() == 1, "stale ending retired once")
+	check(notice and front == game.get_child(-1) and front.mouse_filter == Control.MOUSE_FILTER_STOP, "rescan notice above the old table")
+	var buttons := front.find_children("*", "Button", true, false)
+	check(buttons.size() == 1 and buttons[0].text == "TITLE" and net.status == "refused" and replacement.seats.is_empty(), "only an exit, no automatic rejoin")
+	game.free()
+	net.stop()
+	for voice in root.get_node("Audio").get_children():
+		if voice is AudioStreamPlayer:
+			voice.stop()
+	await create_timer(0.1).timeout
+
+
+## The two projected heads in the 844 x 390 spectator capture, in the game's canvas units.
+class SpectatorRoom extends Node3D:
+	var mode := "fp"
+	var watch := "host"
+	var hurt := 0.0
+	var deck := 0.0
+	var inset := Rect2()
+	var points := {"one": Vector2(693, 204), "two": Vector2(737, 204)}
+
+	func screen_of_actor(id: String) -> Vector2:
+		return points[id]
+
+
+func test_rnd_spectator_can_read_both_skeleton_names() -> void:
+	var net: Node = root.get_node("Net")
+	net.mode = "guest"
+	net.my_role = "player"
+	var game := Game.new()
+	game.size = Vector2(1170, 540)
+	root.add_child(game)
+	game.set_process(false)
+	var room := SpectatorRoom.new()
+	game.rv = room
+	game.view = {"phase": "fight", "active": "host", "you": "guest", "actors": {
+		"one": {"kind": "mob", "name": "Skeleton", "alive": true},
+		"two": {"kind": "mob", "name": "Skeleton Warrior", "alive": true}}}
+	game._refresh_tags()
+	await process_frame
+	var a: Label = game._tags.one
+	var b: Label = game._tags.two
+	game._process(0.0)
+	check(a.visible and b.visible and not a.get_rect().grow(6).intersects(b.get_rect().grow(6)), "both skeleton labels and outlines clear")
+	check(a.mouse_filter == Control.MOUSE_FILTER_IGNORE and b.mouse_filter == Control.MOUSE_FILTER_IGNORE, "labels cannot take a tap")
+	room.watch = "guest"
+	game._process(0.0)
+	check(b.position.is_equal_approx(room.points.two - Vector2(b.size.x * 0.5, b.size.y)), "on-turn projection unchanged")
+	room.watch = "host"
+	room.points.two = Vector2(940, 204)
+	game._process(0.0)
+	check(b.position.is_equal_approx(room.points.two - Vector2(b.size.x * 0.5, b.size.y)), "separated label returns to its actor")
+	room.points.one = Vector2(-999, -999)
+	game._process(0.0)
+	check(not a.visible, "behind the spectator stays hidden")
+	game.free()
+	room.free()
+	net.stop()
+	for voice in root.get_node("Audio").get_children():
+		if voice is AudioStreamPlayer:
+			voice.stop()
+	await create_timer(0.1).timeout
