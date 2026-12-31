@@ -271,7 +271,7 @@ Counts on my last local run: `tools/test.sh` -> `TESTS PASS` (37 tests, 15 of th
 | First-person hands | `rnd_room_view.gd` (Dec 21): the weapon and off-hand item, no hand model | A gloved-hand model through Foxboard, if Duff wants hands like Lethemoor's |
 | Sounds | template placeholder `.wav` | Real sound through the audio inbox |
 | App icon, page-kit cover, page text | `icon.svg`, `page_kit/` | Made from real renders; Duff approves any page before it exists |
-| Game title "rnddnd" | `project.godot` | The repo name; no title was given |
+| Game title "Who Brought the Torch?" (Duff, Dec 31 2026; "rnddnd" until then) | `project.godot`, `export_presets.cfg` | Duff's pick |
 | Fox cameo | not in slice 1 | `docs/MASCOT.md` rule; Duff OKs fox art on a card first |
 
 ## 5. Left out on purpose or not reached

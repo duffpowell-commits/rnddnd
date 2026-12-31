@@ -86,6 +86,9 @@ func _run() -> void:
 	_check(backdrop != null and backdrop.mode == "show" and backdrop._torches.size() >= 5 and absf(backdrop.cam.rotation.y - yaw0) > 0.0001
 		and _find("PLAY SOLO") != null and _find("PLAY SOLO").get_global_rect().position.x > get_tree().current_scene.size.x * 0.5,
 		"TITLE ROOM PASS (the cellar is behind the menu: %d lanterns lit, the view drifting, the menu under the right thumb)" % (backdrop._torches.size() if backdrop != null else 0))
+	var logo := get_tree().current_scene.find_child("GameName", true, false) as TextureRect
+	_check(logo != null and logo.is_visible_in_tree() and logo.texture != null and preload("res://scripts/config.gd").game_title() == "Who Brought the Torch?",
+		"LOGO PASS (%s: its logo is on the title, %d x %d)" % [preload("res://scripts/config.gd").game_title(), logo.size.x if logo != null else 0.0, logo.size.y if logo != null else 0.0])
 	if "--only-remote" in OS.get_cmdline_user_args():              # dev shortcut: just the slice-2 checks
 		await _remote_checks()
 		print("REMOTE CHECKS DONE" if not failed else "REMOTE CHECKS FAILED")

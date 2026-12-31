@@ -6,7 +6,11 @@ config_version=5
 
 [application]
 
-config/name="rnddnd"
+config/name="Who Brought the Torch?"
+; Until Dec 31 2026 the game was called rnddnd, and its saves stay in the folder that name made, so nobody loses a hero
+; (browser and computer; Android goes by the package id). Never change or drop these two lines. Tested.
+config/use_custom_user_dir=true
+config/custom_user_dir_name="godot/app_userdata/rnddnd"
 run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 run/max_fps=60

@@ -1,4 +1,6 @@
-# rnddnd
+# Who Brought the Torch?
+
+(Called rnddnd until Dec 31 2026. The repo, the app's package id and the file names keep the old name on purpose, so updates and saves carry over.)
 
 Classic fantasy for friends in the same room. Everyone plays on their own phone, in first person,
 turn by turn; a TV shows the table; one friend (or a proud robot) is the dungeon master.

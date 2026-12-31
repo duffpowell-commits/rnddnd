@@ -1,5 +1,14 @@
 # Decisions log (catch-up file for Claude, Grok and any agent)
 
+## 2026-12-31: the game is called Who Brought the Torch?
+Duff asked for a name and picked "Who Brought the Torch?" on Dec 31, 2026. The old one, rnddnd, was the repo's name and leaned on somebody
+else's brand. Checked the same day (a lookup, not legal advice): no game of that name in Steam's, itch's or Google Play's search, and no
+US trademark with "brought" and "torch" or "who" and "torch" in it. Not checked: the App Store's own search and BoardGameGeek.
+Builder's calls inside it:
+- Only what a player reads changes. Package id, save folder, table card, repo and file names stay (docs/HANDOFF.md says why for each).
+- The logo's question mark is the torch: its flame is the hook. Letters are the game's own Cinzel, hewn from old wood, painted bone, moss at the foot.
+- HIGH CONTRAST shows the name in plain letters instead of the logo.
+
 ## 2026-12-24: the outfits heroes grow into
 Duff saw all five heroes in all three outfits, asked for fixes (the knight's stiff head, a cloak's lining, the barbarian's green cloak
 over his arms) and said "Yes, put them in". Builder's calls inside that:

@@ -123,6 +123,57 @@ func test_config_paths() -> void:
 	check(Config.release_url().begins_with("https://github.com/") and Config.release_url().ends_with("/releases/download/dev/"), "release url")
 
 
+## The game's name (Duff, Dec 31 2026: "Who Brought the Torch?"). It is written in two places Godot can't share.
+func test_the_game_has_its_name() -> void:
+	check(Config.game_title() == "Who Brought the Torch?", "the title, the browser tab and bug reports say it: " + Config.game_title())
+	var presets := ConfigFile.new()
+	check(presets.load("res://export_presets.cfg") == OK, "export presets read")
+	check(str(presets.get_value("preset.0.options", "package/name", "")) == Config.game_title(), "the phone's home screen says it too")
+	check("Who Brought the Torch?" in BugReport.report_text("it broke", self), "bug reports name the game")
+
+
+## The name changed; what an installed game is known by did not. A new package id would be a second app beside the old
+## one, a new save folder would lose every hero in the browser and on a computer (the folder follows the game's name
+## unless it is pinned), and a new word on the table card would hide old and new phones from each other.
+func test_the_new_name_keeps_old_installs() -> void:
+	var presets := ConfigFile.new()
+	presets.load("res://export_presets.cfg")
+	check(str(presets.get_value("preset.0.options", "package/unique_name", "")) == "com.studio3idfox.rnddnd", "an update still installs over the old game")
+	check(OS.get_user_data_dir().ends_with("/app_userdata/rnddnd"), "saves stay in the old name's folder: " + OS.get_user_data_dir())
+
+
+## The logo sits beside the menu on every phone shape, in both hands, at every text size, with a long CONTINUE button too.
+func test_the_logo_stays_clear_of_the_menu() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: Dictionary = st.values.duplicate()
+	st.values["low_graphics"] = true                                 # no room behind the menu: only the layout matters here
+	for shape in [[Vector2i(1170, 540), 45.0], [Vector2i(1169, 540), 57.0], [Vector2i(960, 540), 0.0], [Vector2i(540, 960), 0.0]]:
+		UI.cutout = shape[1]
+		for n in 16:
+			st.values["left_handed"] = n % 2 == 1
+			st.values["text_size"] = (n / 2) % 4
+			st.values["high_contrast"] = n >= 8
+			var vp := SubViewport.new()
+			vp.size = shape[0]
+			root.add_child(vp)
+			var title: Control = load("res://scenes/title.tscn").instantiate()
+			vp.add_child(title)
+			await process_frame
+			await process_frame
+			var where := "%s, text %d, %s-handed%s" % [shape[0], (n / 2) % 4, "left" if n % 2 == 1 else "right", ", high contrast" if n >= 8 else ""]
+			var game_name := title.find_child("GameName", true, false) as Control
+			check(game_name != null and (game_name is TextureRect) == (n < 8), "the logo, or plain letters for high contrast: " + where)
+			if game_name != null:
+				var at := game_name.get_global_rect()
+				check(at.size.x >= 400 and at.size.y >= 50 and Rect2(Vector2.ZERO, Vector2(shape[0])).encloses(at), "the whole name is on the screen: %s %s" % [where, at])
+				for b in title.find_children("*", "Button", true, false):
+					check(not at.intersects(b.get_global_rect()), "the name is clear of %s: %s" % [b.text, where])
+				check(not at.intersects(title.get_node("Version").get_global_rect()), "and of the version number: " + where)
+			vp.free()
+	UI.cutout = -1.0
+	st.values = was
+
+
 func test_bug_report_text() -> void:
 	var t := BugReport.report_text("it broke", self)
 	check(t.begins_with("it broke"), "note first")
