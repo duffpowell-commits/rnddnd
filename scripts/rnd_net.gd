@@ -346,7 +346,7 @@ func _checkpoint() -> void:
 
 ## Join a table as a guest. `session` lets this device find its old seat key (rejoin).
 func join(ip: String, port: int, role: String, player_name: String, session := "") -> void:
-	_join_url("ws://%s:%d" % [ip, port], role, player_name, Client.recall(session, role), true)
+	_join_url("ws://%s:%d" % [ip, port], role, player_name, Client.recall(session, role), true, session)
 
 
 ## Join a table from anywhere, through the server, by its 6-letter code (slice 2).
@@ -362,7 +362,7 @@ func join_remote(code: String, role: String, player_name: String, base := "", to
 		Client.remember("code:" + c, role, tok)
 
 
-func _join_url(url: String, role: String, player_name: String, token: String, direct := false) -> void:
+func _join_url(url: String, role: String, player_name: String, token: String, direct := false, session := "") -> void:
 	stop()
 	mode = "guest"
 	my_role = role
@@ -371,6 +371,7 @@ func _join_url(url: String, role: String, player_name: String, token: String, di
 	guest.direct = direct
 	add_child(guest)
 	client = guest.client
+	client.session = session  # Carry the local link through the first hello and every retry.
 	status = "connecting"
 	guest.status_changed.connect(func():
 		status = guest.status
@@ -556,7 +557,7 @@ func my_addresses() -> Array[String]:
 
 func join_url() -> String:
 	var ips := my_addresses()
-	if table == null or host == null or ips.is_empty():
+	if table == null or host == null or ips.is_empty() or host.http.port <= 0 or host.ws_port <= 0:
 		return ""
 	return "http://%s:%d/?s=%s&w=%d" % [ips[0], host.http.port, table.session, host.ws_port]
 

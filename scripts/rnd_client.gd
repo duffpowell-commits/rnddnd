@@ -35,6 +35,9 @@ func _init() -> void:
 
 func hello() -> void:
 	var m := {"t": "hello", "name": player_name, "role": role, "token": token, "app": app}
+	# Local addresses can be reused by a different table. Remote seats use their room code.
+	if session != "" and alias == "":
+		m["session"] = session
 	if role == "player" and not heroes.is_empty():
 		m["heroes"] = heroes
 	send.emit(m)
@@ -59,6 +62,13 @@ func on_msg(msg: Dictionary) -> void:
 				wrong_seat = true
 				view = {}
 				refused.emit("That seat is a different kind of seat. Join again.")
+				return
+			# Older hosts may accept the hello even if the link is stale. Keep the original
+			# key and pending actions on this device until the right table answers.
+			if session != "" and alias == "" and str(msg.get("session", "")) != session:
+				wrong_seat = true
+				view = {}
+				refused.emit("That table has changed. Scan the current table code.")
 				return
 			wrong_seat = false
 			seat = str(msg.get("seat", ""))
