@@ -3933,26 +3933,78 @@ func test_rnd_local_link_requires_both_listeners() -> void:
 	net.free()
 
 
-func test_rnd_stale_table_replaces_only_the_stale_ending() -> void:
+func test_rnd_local_join_sends_scanned_session() -> void:
+	# Read the first hello on the wire, before any welcome can supply a session.
+	var listener := TCPServer.new()
+	if listener.listen(0, "127.0.0.1") != OK:
+		check(false, "loopback listener for local join")
+		return
+	var net := Net.new()
+	root.add_child(net)
+	net.join("127.0.0.1", listener.get_local_port(), "player", "Guest", "old234")
+	net.client.persist = false
+	var ws := WebSocketPeer.new()
+	var hello := {}
+	var until := Time.get_ticks_msec() + 3000
+	while Time.get_ticks_msec() < until:
+		await process_frame
+		if listener.is_connection_available():
+			if ws.accept_stream(listener.take_connection()) != OK:
+				break
+		ws.poll()
+		if ws.get_available_packet_count() > 0:
+			hello = JSON.parse_string(ws.get_packet().get_string_from_utf8())
+			break
+	check(hello.get("t") == "hello" and hello.get("session") == "old234", "Net.join sends the scanned session on the first hello")
+	var replacement := Table.open(4)
+	replacement.session = "new234"
+	replacement.handle(1, hello)
+	check(replacement.seats.is_empty(), "the scanned link cannot leave a ghost seat at the new table")
+	net.stop()
+	net.free()
+	ws.close()
+	listener.stop()
+
+
+func test_rnd_replacement_keeps_guest_ending_and_marks() -> void:
+	await _check_replacement(true)
+
+
+func test_rnd_replacement_blocks_unfinished_guest() -> void:
+	await _check_replacement(false)
+
+
+func _check_replacement(finished: bool) -> void:
 	var net: Node = root.get_node("Net")
 	var rig := Rig.new(3)
 	net.mode = "guest"
 	net.my_role = "player"
 	net.client = rig.join("player", "Guest")
-	net.client.view.phase = "ended"
-	net.client.view.ending = "fallen"
+	net.client.act({"t": "start"})
+	net.client.act({"t": "hand", "item": "torch"})
+	net.client.act({"t": "listen"})
+	if finished:
+		net.client.view.phase = "ended"
+		net.client.view.ending = "fallen"
+		net.client.view.grow = Growth.settle({"cls": "mage", "hand": "torch", "learn": {"torch": 2}}, 0, true)
 	var game := Game.new()
 	game.size = Vector2(1170, 540)
 	root.add_child(game)
+	if not finished:
+		check(game.view.phase == "explore", "the guest is still playing")
+		game.pause()
 	var old: Control = game.sheet_box.get_meta("sheet")
-	net.status = "refused"
-	net.refusal = Guest.OVER
-	net.status_changed.emit()
-	await process_frame
-	check(is_instance_valid(old) and old.is_visible_in_tree(), "ordinary table closure keeps the ending")
+	var marks := old.find_child("Night", true, false)
+	if finished:
+		net.status = "refused"
+		net.refusal = Guest.OVER
+		net.status_changed.emit()
+		await process_frame
+		check(is_instance_valid(old) and old.is_visible_in_tree(), "ordinary table closure keeps the ending")
 	var replacement := Table.open(4)
 	replacement.outbox.connect(func(_peer: int, msg: Dictionary): net.client.on_msg(msg))
 	net.client.refused.connect(func(why: String):
+		net.status = "refused"
 		net.refusal = why
 		net.status_changed.emit())
 	replacement.handle(1, {"t": "hello", "session": "expired"})
@@ -3960,12 +4012,17 @@ func test_rnd_stale_table_replaces_only_the_stale_ending() -> void:
 	await process_frame
 	await process_frame
 	var front: Control = game.sheet_box.get_meta("sheet")
-	var notice := false
+	var notices := 0
 	for label in front.find_children("*", "Label", true, false):
 		if label.text == net.refusal and label.text.contains("Scan") and label.is_visible_in_tree():
-			notice = true
-	check(not is_instance_valid(old) and get_nodes_in_group("sheet").size() == 1, "stale ending retired once")
-	check(notice and front == game.get_child(-1) and front.mouse_filter == Control.MOUSE_FILTER_STOP, "rescan notice above the old table")
+			notices += 1
+	if finished:
+		check(is_instance_valid(old) and front == old, "PLAY AGAIN keeps the guest ending sheet")
+		check(is_instance_valid(marks) and marks.is_visible_in_tree() and front.is_ancestor_of(marks), "earned marks remain on the same card")
+	else:
+		check(not is_instance_valid(old) and game.over, "a stale in-play seat gets a blocking sheet instead of resume")
+	check(notices == 1 and get_nodes_in_group("sheet").size() == 1, "one rescan line even after another status signal")
+	check(front == game.get_child(-1) and front.mouse_filter == Control.MOUSE_FILTER_STOP, "notice above the old table")
 	var buttons := front.find_children("*", "Button", true, false)
 	check(buttons.size() == 1 and buttons[0].text == "TITLE" and net.status == "refused" and replacement.seats.is_empty(), "only an exit, no automatic rejoin")
 	game.free()

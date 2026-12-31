@@ -197,12 +197,17 @@ func _bind_client() -> void:
 
 
 func _on_view() -> void:
-	# A replacement table is a terminal refusal even if the old seat still has its ending.
-	# Ordinary table closure keeps the ending and marks. Never retry with the stale link.
+	# Never retry a stale link. PLAY AGAIN opens a different table while guests
+	# may still be reading the ending and marks from the night they just finished.
 	if _net.mode == "guest" and _net.status == "refused" and _net.refusal == "That table has changed. Scan the current table code.":
 		if not _rescan_shown:
 			_rescan_shown = true
 			over = true
+			if _ending_shown and is_instance_valid(sheet_box):
+				var notice := UI.label(_net.refusal, 20)
+				sheet_box.add_child(notice)
+				sheet_box.move_child(notice, 1)  # below the heading, before the epilogue and marks
+				return
 			if is_instance_valid(sheet_box):
 				UI.close_sheet(sheet_box)
 			sheet_box = UI.sheet(self)
