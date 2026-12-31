@@ -354,7 +354,7 @@ func _layout(sig: String) -> void:
 	var tv_box := VBoxContainer.new()
 	tv_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	talk.add_child(tv_box)
-	offline_label = UI.label("OFFLINE DM", 20 if role() == "tv" else 14, UI.DIM)
+	offline_label = UI.label("OFFLINE GM", 20 if role() == "tv" else 14, UI.DIM)
 	offline_label.name = "OfflineDM"
 	offline_label.visible = false
 	offline_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -741,7 +741,7 @@ func _lobby_wide(bottom: VBoxContainer) -> void:
 	if picks:
 		_hero_pick(sides[1])
 	else:
-		sides[1].add_child(UI.label("THE DUNGEON MASTER" if role() == "dm" else "YOUR SEAT", 22, UI.ACCENT))
+		sides[1].add_child(UI.label("THE GAME MASTER" if role() == "dm" else "YOUR SEAT", 22, UI.ACCENT))
 		sides[1].add_child(UI.label("You run the cellar. The players pick their heroes on their own phones." if role() == "dm" else "Waiting for a seat.", 19))
 	_lobby_start(sides[1].get_parent().get_parent().get_parent())
 
@@ -804,7 +804,7 @@ func _lobby_join(box: VBoxContainer) -> void:
 func _lobby_seats(box: VBoxContainer) -> void:
 	var names: PackedStringArray = []
 	for s in view.get("seats", []):
-		var tag := "TABLE SCREEN" if s.role == "tv" else ("DUNGEON MASTER" if s.role == "dm" else str(view.actors.get(str(s.actor), {}).get("cls", "hero")).to_upper())
+		var tag := "TABLE SCREEN" if s.role == "tv" else ("GAME MASTER" if s.role == "dm" else str(view.actors.get(str(s.actor), {}).get("cls", "hero")).to_upper())
 		names.append("%s %s%s" % [tag, ("· " + str(s.name)) if str(s.name) != "" else "", "" if bool(s.on) else " (away)"])
 	var who := UI.label("\n".join(names), 19)
 	who.name = "Seats"
@@ -815,7 +815,7 @@ func _lobby_dm(box: VBoxContainer) -> void:
 	if str(view.dm) == "robot":
 		var p := str(view.persona)
 		var order := ["torch", "enabler", "host"]
-		box.add_child(UI.button("ROBOT DM: %s" % str(Narrator.PERSONAS[p].name).to_upper(), func():
+		box.add_child(UI.button("ROBOT GM: %s" % str(Narrator.PERSONAS[p].name).to_upper(), func():
 			_net.client.act({"t": "persona", "persona": order[(order.find(p) + 1) % 3]})))
 		box.add_child(UI.label(str(Narrator.PERSONAS[p].blurb), 17, UI.DIM))
 		var tone := str(view.get("tone", "spooky"))
@@ -1123,7 +1123,7 @@ func _sheet() -> void:
 	said.add_child(UI.label(str(a.get("secret", "")), 20))
 	var under: Array = []
 	if str(view.get("dm", "")) == "robot":                    # table safety: anyone can pull the robot DM's last line
-		var pull := UI.button("SKIP THE DM'S LAST LINE", func():
+		var pull := UI.button("SKIP THE GM'S LAST LINE", func():
 			_net.client.act({"t": "pull_line"})
 			UI.close_sheet(box))
 		pull.name = "PullLine"
@@ -1245,7 +1245,7 @@ func _dm_say() -> void:
 
 func _dm_tools() -> void:
 	var box := UI.sheet(self)
-	box.add_child(UI.label("DM TOOLS", 26, UI.ACCENT))
+	box.add_child(UI.label("GM TOOLS", 26, UI.ACCENT))
 	var act := func(a: Dictionary):
 		_net.client.act(a)
 		UI.close_sheet(box)
@@ -1254,7 +1254,7 @@ func _dm_tools() -> void:
 	if not bool(view.fight):
 		box.add_child(UI.button("START THE FIGHT", func(): act.call({"t": "start_fight"})))
 	box.add_child(UI.button("SKIP THIS TURN", func(): act.call({"t": "skip"})))
-	box.add_child(UI.button("PULL THE LAST DM LINE", func(): act.call({"t": "pull_line"})))
+	box.add_child(UI.button("PULL THE LAST GM LINE", func(): act.call({"t": "pull_line"})))
 	for id in view.actors:
 		var a: Dictionary = view.actors[id]
 		if a.kind == "mob" and bool(a.alive):
@@ -1275,9 +1275,9 @@ const TONE_NAMES := {"family": "Family", "spooky": "Spooky", "grim": "Grim"}
 static func ai_budget_note(ai: Dictionary) -> String:
 	if bool(ai.get("capped", false)):
 		var r := str(ai.get("resets", ""))
-		return "AI DM budget used up this month%s. Built-in lines tonight." % ((" (back " + r + ")") if r != "" else "")
+		return "AI GM budget used up this month%s. Built-in lines tonight." % ((" (back " + r + ")") if r != "" else "")
 	if bool(ai.get("warn", false)):
-		return "AI DM: %d%% of this month's $5 used." % int(float(ai.get("percent", 80)))
+		return "AI GM: %d%% of this month's $5 used." % int(float(ai.get("percent", 80)))
 	return ""
 
 

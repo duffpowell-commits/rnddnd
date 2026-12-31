@@ -108,7 +108,7 @@ static func notes(night: Dictionary) -> String:
 	if bool(night.get("doubled", false)):
 		out.append("You learn twice as fast until you catch up with the others.")
 	if bool(night.get("dm_mark", false)):
-		out.append("One mark is from the DM, for a great idea.")
+		out.append("One mark is from the GM, for a great idea.")
 	var c := str(night.get("carried", ""))
 	if out.is_empty() and night.up.is_empty() and Growth.SKILL_NAMES.has(c):
 		var next := Growth.next_words(int(night.after[c]))

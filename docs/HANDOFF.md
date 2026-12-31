@@ -2,10 +2,13 @@
 
 **Dec 31 2026, the name (Duff: "Who Brought the Torch?"), branch `duff/project-thread-uy4vnv`:** the game is called
 **Who Brought the Torch?**, question mark included, wherever a player reads it: the phone's home screen, the browser tab, the title,
-bug reports. The title shows a logo (`assets/ui/rnddnd_ui_logo_v1.webp`, made by `tools/town/src/logo.py`); HIGH CONTRAST gets plain letters.
+bug reports. The title shows a logo (`assets/ui/rnddnd_ui_title_v1.webp`, made by `tools/town/src/logo.py`); HIGH CONTRAST gets plain letters.
 **Kept as rnddnd on purpose:** the repo and APK file name, the package id (a new one would be a second app), the save folder
 (pinned in `project.godot`; it follows the game's name otherwise, and every hero on a browser or a computer would be gone), the `"g": "rnddnd"` word on the
 table card (old and new phones still find each other), the settings keys and the art's file names. Two rule tests hold that.
+**The one who runs the night is the GAME MASTER, GM for short** (Duff, Dec 31, shown the logo and this swap together: "Yes to both"). A rule test reads every
+line a player can see. In the code, the server and these notes the seat is still `dm`: saves and phones on an older build know it by that.
+A night saved before this can still show an old "The DM rolls" line in its story; new lines say GM.
 
 **Dec 24 2026, heroes that grow, step 2, the outfits (Duff, after seeing all fifteen: "Yes, put them in"), branch `claude/rnddnd-looks`:**
 each hero has three outfits on the same body: worn (a new hero), seasoned (what they wore before, from two ranks in all, about night 3)

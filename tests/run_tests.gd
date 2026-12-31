@@ -132,6 +132,31 @@ func test_the_game_has_its_name() -> void:
 	check("Who Brought the Torch?" in BugReport.report_text("it broke", self), "bug reports name the game")
 
 
+## Duff, Dec 31 2026 ("Yes to both"): the one who runs the night is the GAME MASTER, GM for short. The old words belong to another
+## game's maker. In the code the seat is still "dm" (saves, and phones on an older build, know it by that).
+func test_players_read_game_master() -> void:
+	var words := RegEx.create_from_string("(?i:dungeon[\\s_-]*master)|\\bDMs?\\b")
+	var quoted := RegEx.create_from_string("\"(?:[^\"\\\\]|\\\\.)*\"")
+	var strings := 0
+	for file in DirAccess.get_files_at("res://scripts"):
+		if not file.ends_with(".gd") or file == "autoplay.gd":           # the bot's own log isn't on any screen
+			continue
+		for line in FileAccess.get_file_as_string("res://scripts/" + file).split("\n"):
+			if line.strip_edges().begins_with("#"):
+				continue
+			for q in quoted.search_all(line):
+				strings += 1
+				check(words.search(q.get_string()) == null, "%s still says it: %s" % [file, q.get_string()])
+	check(strings > 1500, "read the game's words (%d strings)" % strings)
+	for file in ["res://server/lib/prompt.mjs", "res://page_kit/description.md", "res://README.md"]:
+		var text := FileAccess.get_file_as_string(file)
+		var said := []
+		for line in text.split("\n"):
+			if not line.strip_edges().begins_with("//") and words.search(line) != null:
+				said.append(line)
+		check(text != "" and said.is_empty(), "%s: %s" % [file, said])
+
+
 ## The name changed; what an installed game is known by did not. A new package id would be a second app beside the old
 ## one, a new save folder would lose every hero in the browser and on a computer (the folder follows the game's name
 ## unless it is pinned), and a new word on the table card would hide old and new phones from each other.
@@ -611,7 +636,7 @@ func test_rnd_each_screen_gets_only_its_truth() -> void:
 	var ann_text := JSON.stringify(ann.view)
 	check("red scarf is yours" in ann_text, "Ann gets her whisper")
 	check(not "red scarf is yours" in bo_text and not "red scarf is yours" in tv_text, "Bo and the TV never see Ann's whisper")
-	check("The DM rolls" in tv_text and not "behind the screen" in tv_text and not "behind the screen" in bo_text
+	check("The GM rolls" in tv_text and not "behind the screen" in tv_text and not "behind the screen" in bo_text
 		and "behind the screen" in JSON.stringify(dm.view), "the public roll is on the TV, the private one stays with the DM")
 	check(not "\"secret\"" in tv_text and not "\"inv\"" in tv_text, "the TV carries no secrets or bags")
 	check(str(ann.view.actors[ann.view.you].secret) != "" and not bo.view.actors[ann.view.you].has("secret"), "your secret card is yours alone")

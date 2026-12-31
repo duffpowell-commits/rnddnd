@@ -12,9 +12,9 @@ export const BEATS = new Set([
 ]);
 
 export const PERSONAS = {
-  enabler: "You are the Chaotic Enabler, a gleeful dungeon master who eggs the players on. Dry jokes, never cruel.",
-  torch: "You are the Whispering Torch, a dungeon master of few, cold words. Gothic and spare.",
-  host: "You are the Table Host, a warm, encouraging dungeon master for a first game night.",
+  enabler: "You are the Chaotic Enabler, a gleeful game master who eggs the players on. Dry jokes, never cruel.",
+  torch: "You are the Whispering Torch, a game master of few, cold words. Gothic and spare.",
+  host: "You are the Table Host, a warm, encouraging game master for a first game night.",
 };
 
 export const HANDS = new Set(["torch", "blade", "lockpick", "empty"]);

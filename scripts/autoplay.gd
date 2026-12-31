@@ -1701,7 +1701,7 @@ func _table_checks() -> void:
 	await _until(func(): return ann.client.seat != "" and cy.client.seat != "")
 	await _click("PLAY WITH FRIENDS")
 	await _frames(5)
-	await _click("I'M THE DUNGEON MASTER")
+	await _click("I'M THE GAME MASTER")
 	await _wait_scene("Game")
 	game = get_tree().current_scene
 	await _until(func(): return not game.view.is_empty() and str(game.view.role) == "dm")
@@ -1734,7 +1734,7 @@ func _table_checks() -> void:
 	await _click("ROLL d20 (TABLE")
 	await _frames(10)
 	var ann_log := JSON.stringify(ann.client.view.log)
-	_check("behind the screen" in JSON.stringify(game.view.log) and not "behind the screen" in ann_log and "The DM rolls" in ann_log,
+	_check("behind the screen" in JSON.stringify(game.view.log) and not "behind the screen" in ann_log and "The GM rolls" in ann_log,
 		"DM SCREEN PASS (the private roll stayed on the DM phone; the public roll reached the table)")
 	await _click("SAY")
 	await _frames(5)

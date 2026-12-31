@@ -9,8 +9,8 @@ his words: "bringing the 1980s to 2026 with updated tech and a little bit easier
 1. **Your own eyes.** Each player has their own first-person view and can wander; one tap shows the
    overhead squad map. No party blob.
 2. **One table, three truths.** TV = public truth. Your phone = your private truth (sheet, secret
-   card, whispers). The DM phone = all truth. One host phone is the only referee.
-3. **A DM with a voice, not a thumb on the scale.** Human or robot. Personality is narration and
+   card, whispers). The GM phone = all truth. One host phone is the only referee.
+3. **A GM with a voice, not a thumb on the scale.** Human or robot. Personality is narration and
    temperament only; dice, rules and state live in the engine.
 
 ## Core loop (what you do every 30 seconds)

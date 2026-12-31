@@ -9,6 +9,10 @@ Builder's calls inside it:
 - The logo's question mark is the torch: its flame is the hook. Letters are the game's own Cinzel, hewn from old wood, painted bone, moss at the foot.
 - HIGH CONTRAST shows the name in plain letters instead of the logo.
 
+"Dungeon Master" is a live US trademark of Wizards of the Coast for role-playing games (USPTO, Dec 31, 2026). Asked "Should I use this logo and
+switch to Game Master?", Duff said "Yes to both". Builder's calls inside it: "GM" replaces "DM" on every screen, in the robot GM's own instructions on
+the server, and in the page text; the word `dm` stays inside the code. The draft store cover is a new picture with the logo, in today's look.
+
 ## 2026-12-24: the outfits heroes grow into
 Duff saw all five heroes in all three outfits, asked for fixes (the knight's stiff head, a cloak's lining, the barbarian's green cloak
 over his arms) and said "Yes, put them in". Builder's calls inside that:

@@ -11,7 +11,7 @@ const SettingsSheet = preload("res://scripts/settings_sheet.gd")
 const BugReport = preload("res://scripts/bug_report.gd")
 const Narrator = preload("res://scripts/rnd_narrator.gd")
 const RoomView = preload("res://scripts/rnd_room_view.gd")
-const LOGO := "res://assets/ui/rnddnd_ui_logo_v1.webp"        # made by tools/town/src/logo.py
+const LOGO := "res://assets/ui/rnddnd_ui_title_v1.webp"        # made by tools/town/src/logo.py
 
 var _ver_taps := 0
 var _box: VBoxContainer
@@ -178,7 +178,7 @@ func _close() -> void:
 func solo() -> void:
 	_close()
 	_box = UI.sheet(self)
-	_box.add_child(UI.label("PICK YOUR DUNGEON MASTER", 26, UI.ACCENT))
+	_box.add_child(UI.label("PICK YOUR GAME MASTER", 26, UI.ACCENT))
 	_box.add_child(UI.label("A robot, and proud of it. Same dice whoever you pick.", 17, UI.DIM))
 	for p in ["torch", "enabler", "host"]:
 		var persona: String = p
@@ -237,7 +237,7 @@ func friends() -> void:
 	code_line.custom_minimum_size = Vector2(0, UI.MIN_TOUCH)
 	if not OS.has_feature("web") and get_node("/root/Net").server_base() != "":
 		_box.add_child(code_line)
-	for r in [["I'M A PLAYER", "player"], ["I'M THE DUNGEON MASTER", "dm"], ["THIS IS THE TABLE SCREEN (TV)", "tv"]]:
+	for r in [["I'M A PLAYER", "player"], ["I'M THE GAME MASTER", "dm"], ["THIS IS THE TABLE SCREEN (TV)", "tv"]]:
 		var role: String = r[1]
 		_box.add_child(UI.button(r[0], func():
 			_name = line.text.strip_edges()

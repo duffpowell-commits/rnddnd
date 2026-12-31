@@ -1,7 +1,7 @@
 """The title logo, made in code: no bought, downloaded or generated art (docs/TOWN_KIT.md, "The logo").
 Letters: the game's own Cinzel at its blackest, hewn from old wood, painted bone, mossy at the foot. The ? is the torch's flame.
 pip: bpy fonttools pillow.   python3 tools/town/src/logo.py /tmp/logo.png          a quick look, about 5 seconds
-                             python3 tools/town/src/logo.py /tmp/logo.png 2000 72 assets/ui/rnddnd_ui_logo_v1.webp   the real one"""
+                             python3 tools/town/src/logo.py /tmp/logo.png 2000 72 assets/ui/rnddnd_ui_title_v1.webp   the real one"""
 import bpy, sys, math, random
 from mathutils import Vector
 OUT=sys.argv[1]; W=int(sys.argv[2]) if len(sys.argv)>2 else 800; SPP=int(sys.argv[3]) if len(sys.argv)>3 else 24

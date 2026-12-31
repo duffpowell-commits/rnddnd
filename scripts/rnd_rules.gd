@@ -390,7 +390,7 @@ static func apply(state: Dictionary, who: Dictionary, action: Dictionary) -> Dic
 	elif t == "pick":
 		err = _pick(state, role, seat, action)
 	elif t in ["whisper", "say", "reveal", "start_fight", "skip", "dm_roll", "set_hp", "mark"]:
-		err = _dm_action(state, role, t, action) if role == "dm" else "only the dungeon master can do that"
+		err = _dm_action(state, role, t, action) if role == "dm" else "only the game master can do that"
 	else:
 		var me := actor_of_seat(state, seat)
 		if me == "":
@@ -419,13 +419,13 @@ static func _table_action(state: Dictionary, role: String, t: String, action: Di
 	if t == "persona":
 		var p := str(action.get("persona", ""))
 		if not p in ["enabler", "torch", "host"]:
-			return "no such dungeon master"
+			return "no such game master"
 		state.persona = p
 		return ""
 	# start: lobby -> opening. Only the host phone's own seat or the dungeon master's seat may
 	# start the table; a guest phone cannot (it would deal the cards and shut the door on others).
 	if not from_host and role != "dm":
-		return "only the host or the dungeon master can start"
+		return "only the host or the game master can start"
 	if state.phase != "lobby":
 		return "already started"
 	var hs := heroes(state)
@@ -944,7 +944,7 @@ static func _dm_action(state: Dictionary, _role: String, t: String, action: Dict
 			var sides := clampi(int(action.get("sides", 20)), 2, 100)
 			var r := roll(state, sides)
 			var open: bool = bool(action.get("public", true))
-			say(state, "all" if open else "dm", "roll", "dm", "The DM rolls" if open else "The DM rolls behind the screen",
+			say(state, "all" if open else "dm", "roll", "dm", "The GM rolls" if open else "The GM rolls behind the screen",
 				{"sides": sides, "raw": r, "mod": 0, "total": r, "vs": 0, "ok": true, "label": "d%d" % sides})
 			return ""
 		"mark":                                                    # one a night, for a great idea
@@ -955,7 +955,7 @@ static func _dm_action(state: Dictionary, _role: String, t: String, action: Dict
 				return "you gave tonight's mark already"
 			state["dm_marked"] = true
 			state.actors[lucky]["dm_mark"] = str(state.actors[lucky].hand)
-			say(state, "all", "sys", "dm", "The DM gives %s a mark for a great idea." % state.actors[lucky].name)
+			say(state, "all", "sys", "dm", "The GM gives %s a mark for a great idea." % state.actors[lucky].name)
 			return ""
 		"set_hp":                                                  # the human DM has the last word
 			var who := str(action.get("target", ""))
@@ -964,7 +964,7 @@ static func _dm_action(state: Dictionary, _role: String, t: String, action: Dict
 			var x: Dictionary = state.actors[who]
 			x.hp = clampi(int(action.get("hp", 0)), 0, int(x.hpm))
 			x.alive = int(x.hp) > 0
-			say(state, "dm", "sys", "dm", "DM ruling: %s is at %d." % [x.name, int(x.hp)])
+			say(state, "dm", "sys", "dm", "GM ruling: %s is at %d." % [x.name, int(x.hp)])
 			return ""
 	return "unknown action"
 

@@ -98,7 +98,7 @@ func _hello(peer: int, msg: Dictionary) -> void:
 		if role == "dm":
 			for id in seats:
 				if seats[id].role == "dm":
-					outbox.emit(peer, {"t": "refused", "why": "This table already has a dungeon master."})
+					outbox.emit(peer, {"t": "refused", "why": "This table already has a game master."})
 					return
 			if state.phase != "lobby":
 				outbox.emit(peer, {"t": "refused", "why": "The game has started. Join as the table screen to watch."})
@@ -287,8 +287,8 @@ func _speak() -> void:
 			changed.emit()
 
 
-const AI_WARN_LINE := "The AI DM has used 80% of this month's $5."
-const AI_CAPPED_LINE := "The AI DM is out of budget for the month. Built-in lines from here."
+const AI_WARN_LINE := "The AI GM has used 80% of this month's $5."
+const AI_CAPPED_LINE := "The AI GM is out of budget for the month. Built-in lines from here."
 
 ## The DM server's spend report came back with a narration (Duff, Dec 21: "tell me if the budget is
 ## hit"). Every screen may see it (no amounts, just how much of the month is used); each notice is
