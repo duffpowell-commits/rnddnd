@@ -87,6 +87,10 @@ func handle(peer: int, msg: Dictionary) -> void:
 
 
 func _hello(peer: int, msg: Dictionary) -> void:
+	var requested := str(msg.get("session", ""))
+	if requested != "" and requested != session:
+		outbox.emit(peer, {"t": "refused", "why": "That table has changed. Scan the current table code."})
+		return
 	var token := str(msg.get("token", ""))
 	var role := str(msg.get("role", "player"))
 	var who := str(msg.get("name", "")).strip_edges().left(14)
