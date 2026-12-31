@@ -172,12 +172,17 @@ func test_the_logo_stays_clear_of_the_menu() -> void:
 	var st: Node = root.get_node("Settings")
 	var was: Dictionary = st.values.duplicate()
 	st.values["low_graphics"] = true                                 # no room behind the menu: only the layout matters here
+	var save: Node = root.get_node("Save")
 	for shape in [[Vector2i(1170, 540), 45.0], [Vector2i(1169, 540), 57.0], [Vector2i(960, 540), 0.0], [Vector2i(540, 960), 0.0]]:
 		UI.cutout = shape[1]
-		for n in 16:
+		for n in 32:                                                 # 0-15 a new player, 16-31 a night waiting to be continued
+			if n >= 16:
+				save.write({"round": 100})
+			else:
+				save.clear()
 			st.values["left_handed"] = n % 2 == 1
 			st.values["text_size"] = (n / 2) % 4
-			st.values["high_contrast"] = n >= 8
+			st.values["high_contrast"] = n % 16 >= 8
 			var vp := SubViewport.new()
 			vp.size = shape[0]
 			root.add_child(vp)
@@ -185,16 +190,20 @@ func test_the_logo_stays_clear_of_the_menu() -> void:
 			vp.add_child(title)
 			await process_frame
 			await process_frame
-			var where := "%s, text %d, %s-handed%s" % [shape[0], (n / 2) % 4, "left" if n % 2 == 1 else "right", ", high contrast" if n >= 8 else ""]
+			var where := "%s, text %d, %s-handed%s" % [shape[0], (n / 2) % 4, "left" if n % 2 == 1 else "right", (", high contrast" if n % 16 >= 8 else "") + (", saved night" if n >= 16 else "")]
 			var game_name := title.find_child("GameName", true, false) as Control
-			check(game_name != null and (game_name is TextureRect) == (n < 8), "the logo, or plain letters for high contrast: " + where)
+			check(game_name != null and (game_name is TextureRect) == (n % 16 < 8), "the logo, or plain letters for high contrast: " + where)
+			var more := title.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "CONTINUE  (ROUND 100)")
+			check(more.size() == (1 if n >= 16 else 0), "CONTINUE is there exactly when a night is saved: " + where)
 			if game_name != null:
 				var at := game_name.get_global_rect()
 				check(at.size.x >= 400 and at.size.y >= 50 and Rect2(Vector2.ZERO, Vector2(shape[0])).encloses(at), "the whole name is on the screen: %s %s" % [where, at])
 				for b in title.find_children("*", "Button", true, false):
 					check(not at.intersects(b.get_global_rect()), "the name is clear of %s: %s" % [b.text, where])
+					check(Rect2(Vector2.ZERO, Vector2(shape[0])).encloses(b.get_global_rect()), "%s is on the screen: %s %s" % [b.text, where, b.get_global_rect()])
 				check(not at.intersects(title.get_node("Version").get_global_rect()), "and of the version number: " + where)
 			vp.free()
+	save.clear()
 	UI.cutout = -1.0
 	st.values = was
 
