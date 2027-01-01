@@ -79,6 +79,10 @@ All fifteen on the pick screen: `docs/renders/town_outfits.jpg`.
 `python3 tools/town/src/logo.py /tmp/logo.png` draws a quick one in about 5 seconds; its first lines say how to make the real file. It needs
 pip's `bpy` (Blender as a Python module), `fonttools` and `pillow`. Each run comes out the same (fixed seed).
 
+## The app icon
+A drowned guest with the logo's torch (Duff's pick, Jan 1 2027): the game's own `body_guest` and the torch from `logo.py`. `assets/launcher/` holds the
+plain picture, the front and back layers a phone cuts to its own shape, and the one-colour version for themed home screens.
+
 ## Size of a build
 A phone build keeps the graphics chip's own format as it is, so paint is most of the app. `addons/small_paint` squeezes every town paint file at
 export (lossless) and `scripts/small_paint.gd` opens it again when it's first needed (about 10 ms for a whole body). In the editor and the tests the plain

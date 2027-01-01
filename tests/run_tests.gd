@@ -4168,3 +4168,30 @@ func test_rnd_spectator_can_read_both_skeleton_names() -> void:
 		if voice is AudioStreamPlayer:
 			voice.stop()
 	await create_timer(0.1).timeout
+
+
+## The phone's home screen shows the game's own picture (Duff, Jan 1 2027, from the icon sheet: "2, 7 and 10"). Leave one of these out
+## and the export quietly cuts up the square project icon, and ships the engine's robot as the one-colour version.
+func test_the_app_has_its_own_icon() -> void:
+	var presets := ConfigFile.new()
+	check(presets.load("res://export_presets.cfg") == OK, "export presets open")
+	var art := {}
+	for want in [["main_192x192", 192], ["adaptive_foreground_432x432", 432], ["adaptive_background_432x432", 432], ["adaptive_monochrome_432x432", 432]]:
+		var path := str(presets.get_value("preset.0.options", "launcher_icons/" + want[0], ""))
+		var image := Image.new()
+		var read := path != "" and image.load_png_from_buffer(FileAccess.get_file_as_bytes(path)) == OK
+		check(read, "%s has a picture: '%s'" % [want[0], path])
+		if not read: continue
+		check(image.get_size() == Vector2i(want[1], want[1]), "%s is %s" % [want[0], image.get_size()])
+		art[want[0]] = image
+	check(str(ProjectSettings.get_setting("application/config/icon")) == str(presets.get_value("preset.0.options", "launcher_icons/main_192x192", "none")), "the browser tab shows the same one")
+	if art.size() < 4: return
+	check(art["adaptive_background_432x432"].detect_alpha() == Image.ALPHA_NONE, "the back layer fills the whole shape")
+	# Phones show the middle two thirds, in a shape of their own. A blank or solid one-colour layer shows up as a plain disc.
+	for layer in ["adaptive_foreground_432x432", "adaptive_monochrome_432x432"]:
+		var solid := 0
+		for y in range(72, 360, 4):
+			for x in range(72, 360, 4):
+				if art[layer].get_pixel(x, y).a > 0.5: solid += 1
+		var part := solid / 5184.0
+		check(part > 0.10 and part < 0.90, "%s draws something: %.0f%% of what shows is solid" % [layer, part * 100.0])
