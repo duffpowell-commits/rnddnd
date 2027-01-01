@@ -67,7 +67,7 @@ static func fit(b: Button, w: float, picture := PICTURE) -> void:
 		return
 	var inner := w - PAD * 2.0
 	var title := col.get_node("HeroName") as Label
-	_one_line(title, UI.font_size(22), 11, inner - 2.0)
+	_one_line(title, UI.font_size(22), 11, inner - 8.0)           # clear of the seam
 	var taken := col.has_node("Holder")
 	_one_line(col.get_node("Who"), UI.font_size(17 if taken else 19), 11, inner - 2.0)
 	if taken:

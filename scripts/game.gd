@@ -590,7 +590,7 @@ func _story_side() -> bool:
 func _fit_story() -> void:
 	var w := size.x * 0.5 - STORY_IN - _edge
 	var room := STORY_LOW - STORY_TOP - 1.0
-	var px := [UI.font_size(SAY + 3), UI.font_size(HUSH + 3), UI.font_size(21)]
+	var px := [UI.font_size(SAY + 3), UI.font_size(HUSH + 3), mini(UI.font_size(21), 22)]      # large text goes to the words, not to who says them
 	while px[1] > 13:
 		var tall := 0.0
 		for side in [[letter, [[offline_label, px[2]], [say_label, px[0]]], 52.0, 28.0], [aside, [[aside_label, px[2]], [whisper_label, px[1]]], 36.0, 24.0]]:
