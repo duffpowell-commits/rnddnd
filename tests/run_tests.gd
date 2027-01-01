@@ -193,7 +193,7 @@ func test_the_logo_stays_clear_of_the_menu() -> void:
 			var where := "%s, text %d, %s-handed%s" % [shape[0], (n / 2) % 4, "left" if n % 2 == 1 else "right", (", high contrast" if n % 16 >= 8 else "") + (", saved night" if n >= 16 else "")]
 			var game_name := title.find_child("GameName", true, false) as Control
 			check(game_name != null and (game_name is TextureRect) == (n % 16 < 8), "the logo, or plain letters for high contrast: " + where)
-			var more := title.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "CONTINUE  (ROUND 100)")
+			var more := title.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Continue  (round 100)")
 			check(more.size() == (1 if n >= 16 else 0), "CONTINUE is there exactly when a night is saved: " + where)
 			if game_name != null:
 				var at := game_name.get_global_rect()
@@ -2604,7 +2604,7 @@ func test_hero_tiles_say_who_has_whom() -> void:
 				row.size = Vector2(w * 5.0 + 60.0, 900.0)
 				root.add_child(row)
 				for h in Rules.HEROES:
-					var b: Button = HeroTile.make(h, {"mage": long, "rogue": "WWWWWWWWWWWWWW", "knight": "YOU", "barbarian": "FREE"}.get(h.cls, "") if hc or ts != 1 else {"mage": long, "rogue": "WWWWWWWWWWWWWW"}.get(h.cls, ""), h.cls == "bard", func(): pass)
+					var b: Button = HeroTile.make(h, {"mage": long, "rogue": "WWWWWWWWWWWWWW", "knight": "You", "barbarian": "Free"}.get(h.cls, "") if hc or ts != 1 else {"mage": long, "rogue": "WWWWWWWWWWWWWW"}.get(h.cls, ""), h.cls == "bard", func(): pass)
 					b.custom_minimum_size.x = w
 					HeroTile.fit(b, w)
 					row.add_child(b)
@@ -2615,29 +2615,29 @@ func test_hero_tiles_say_who_has_whom() -> void:
 						check(false, "%s (text size %d, high contrast %s, %d wide)" % [f, ts, hc, w])
 					if str(b.get_meta("holder")) == long and w >= 146.0:
 						check((b.get_node("Col/Holder") as Label).get_line_count() == 1, "a 14-letter name isn't split on a phone's tile (text size %d, %d wide)" % [ts, w])
-				check(row.get_child_count() == 5 and row.get_children().filter(func(b): return b.get_node("Col/Who").text == "YOU").size() == 1, "five heroes, one of them yours")
-				if row.get_node("Hero_knight").disabled:              # two players who named themselves YOU and FREE
-					check(row.get_node("Hero_knight/Col/Who").text == "TAKEN" and row.get_node("Hero_knight/Col/Holder").text == "YOU"
-						and row.get_node("Hero_barbarian/Col/Who").text == "TAKEN" and row.get_node("Hero_barbarian/Col/Holder").text == "FREE", "a player's name never passes for the tile's own word")
+				check(row.get_child_count() == 5 and row.get_children().filter(func(b): return b.get_node("Col/Who").text == "You").size() == 1, "five heroes, one of them yours")
+				if row.get_node("Hero_knight").disabled:              # two players who named themselves You and Free
+					check(row.get_node("Hero_knight/Col/Who").text == "Taken" and row.get_node("Hero_knight/Col/Holder").text == "You"
+						and row.get_node("Hero_barbarian/Col/Who").text == "Taken" and row.get_node("Hero_barbarian/Col/Holder").text == "Free", "a player's name never passes for the tile's own word")
 				row.free()
 	# Codex on 3ebf0a9: the check itself must say no. A guest called FREE (or YOU) whose tile was drawn as a free tile (or as yours).
 	var h: Dictionary = Rules.HEROES[0]
 	var none := func(): pass
-	var cases := [["a guest called FREE, drawn right", HeroTile.make(h, "FREE", false, none), true, false, "FREE", true],
-		["a guest called FREE, drawn as a free tile", HeroTile.make(h, "", false, none), true, false, "FREE", false],
-		["a guest called YOU, drawn as your own", HeroTile.make(h, "", true, none), true, false, "YOU", false],
+	var cases := [["a guest called Free, drawn right", HeroTile.make(h, "Free", false, none), true, false, "Free", true],
+		["a guest called Free, drawn as a free tile", HeroTile.make(h, "", false, none), true, false, "Free", false],
+		["a guest called You, drawn as your own", HeroTile.make(h, "", true, none), true, false, "You", false],
 		["yours, drawn right", HeroTile.make(h, "", true, none), true, true, "Duff", true],
-		["yours, drawn as somebody called YOU", HeroTile.make(h, "YOU", false, none), true, true, "Duff", false],
+		["yours, drawn as somebody called You", HeroTile.make(h, "You", false, none), true, true, "Duff", false],
 		["free, drawn right", HeroTile.make(h, "", false, none), false, false, "", true],
-		["free, drawn as held by somebody called FREE", HeroTile.make(h, "FREE", false, none), false, false, "", false],
+		["free, drawn as held by somebody called Free", HeroTile.make(h, "Free", false, none), false, false, "", false],
 		["the wrong name", HeroTile.make(h, "Cy", false, none), true, false, "Cyd", false]]
 	for c in cases:
 		var said: PackedStringArray = HeroTile.disagrees(c[1], c[2], c[3], c[4])
 		check(said.is_empty() == c[5], "%s: %s" % [c[0], ", ".join(said) if not said.is_empty() else "nothing said"])
 		c[1].free()
-	var open_tile: Button = HeroTile.make(h, "FREE", false, none)
+	var open_tile: Button = HeroTile.make(h, "Free", false, none)
 	open_tile.disabled = false
-	check(not HeroTile.disagrees(open_tile, true, false, "FREE").is_empty(), "a taken tile that can still be pressed")
+	check(not HeroTile.disagrees(open_tile, true, false, "Free").is_empty(), "a taken tile that can still be pressed")
 	open_tile.free()
 	st.values = was
 
@@ -2752,21 +2752,19 @@ func test_town_paint_is_small_and_unchanged() -> void:
 	check(Opened.fault("res://assets/models/town/rnddnd_town_fist_mage_col_v1.webp", good.slice(0, 900)) == "can't be opened", "nor to a damaged one")
 
 
-## Vig, Dec 24 2026, took the empty marks (tall thin frames) for letters the font didn't have. A mark still to earn is a small dot now,
-## and the three kinds differ in shape, not only in colour.
+## Vig, Dec 24 2026, took the empty marks (tall thin frames) for letters the font didn't have. They are rings now, and the three kinds
+## differ in shape, not only in colour: an empty ring, a filled one, tonight's filled and bigger.
 func test_grow_empty_marks_do_not_look_like_missing_letters() -> void:
 	const Marks = preload("res://scripts/hero_growth.gd").Marks
-	for big in [Vector2(150, 22), Vector2(92, 22), Vector2(320, 22)]:
+	for big in [Vector2(150, 22), Vector2(92, 22), Vector2(320, 22), Vector2(430, 18)]:
 		var last := 0.0
 		for i in Growth.TOP:
 			var todo := Marks.cell(i, "todo", big)
-			var old := Marks.cell(i, "old", big)
 			var fresh := Marks.cell(i, "new", big)
-			check(is_equal_approx(todo.size.x, todo.size.y) and todo.size.y <= big.y * 0.25, "mark %d is a dot: %s" % [i, todo])
-			check(old.size.y > todo.size.y * 2.0 and fresh.size.y > old.size.y * 1.4, "and an old one is short, tonight's tall")
-			check(fresh.position.x >= last - 0.01 and fresh.end.x <= big.x + 0.01 and fresh.position.y >= 0.0 and fresh.end.y < big.y - 3.0, "each in its own place, above the line: %s in %s" % [fresh, big])
+			check(is_equal_approx(todo.size.x, todo.size.y) and todo.size.x >= 3.5 and fresh.size.x >= todo.size.x * 1.3, "mark %d is round, and tonight's is bigger: %s %s" % [i, todo, fresh])
+			check(fresh.position.x >= last - 0.01 and Rect2(Vector2.ZERO, big).grow(0.01).encloses(fresh), "each in its own place, inside the row: %s in %s" % [fresh, big])
 			if i in Growth.RANK_AT:
-				check(fresh.position.x - last > 9.0, "a wider step where rank %d begins" % (Growth.RANK_AT.find(i) + 2))
+				check(fresh.position.x - last > fresh.size.x * 0.6, "a wider step where rank %d begins" % (Growth.RANK_AT.find(i) + 2))
 			last = fresh.end.x
 	var m := Marks.new(3, 5)
 	m.shown = 4.0
@@ -3139,6 +3137,112 @@ func test_wide_the_view_check_catches_a_covered_or_missing_sword() -> void:
 	check(Bot.view_faults({"the weapon": blade, "the other hand": lamp}, tile, strip, screen).is_empty(), "its corners alone miss a strip across the middle")
 	check(Bot.view_faults({"the weapon": Bot.filled(blade, 400.0, Bot.GRID), "the other hand": lamp}, tile, strip, screen).size() == 1, "filled in, it is caught")
 	check("the other hand isn't there" in Bot.view_faults({"the weapon": sword, "the other hand": PackedVector2Array()}, tile, {}, screen), "an empty hand that should hold something")
+
+
+## The seam on a piece of cloth: more stitches on a wider button, never longer ones, and every one of them on the cloth.
+func test_ui_wider_cloth_gets_more_stitches() -> void:
+	const Piece = preload("res://scripts/ui_piece.gd")
+	for kind in Piece.KINDS:
+		var p: StyleBox = Piece.of(kind)
+		check(p._tex != null, "%s has its picture" % kind)
+		if Piece.KINDS[kind][4] == "":
+			continue
+		for flip in [false, true]:
+			p.flip = flip
+			var counts := []
+			for box in [Rect2(10, 20, 100, 72), Rect2(10, 20, 240, 72), Rect2(10, 20, 800, 90)]:
+				var n := 0
+				for line in p.seam(box):
+					var long: float = (line[0] as Vector2).distance_to(line[1])
+					var here: int = Piece.stitches(line[0], line[1])
+					n += here
+					check(long / here >= Piece.THREAD.x or here == 1, "%s: stitches don't run together (%.1f each)" % [kind, long / here])
+					check(long / here <= Piece.STITCH * 1.5, "%s: nor spread out (%.1f)" % [kind, long / here])
+					check(box.has_point(line[0]) and box.has_point(line[1]), "%s: the seam stays on the cloth: %s in %s" % [kind, line, box])
+				counts.append(n)
+			check(counts[0] < counts[1] and counts[1] < counts[2], "%s: wider is more stitches: %s" % [kind, counts])
+
+
+## Words read on whatever they stand on: 4.5 to 1 or better for every kind of word on the room's cloth, on paper and on something lit,
+## in both sets of colours; and the same for what a button says.
+func test_ui_words_read_on_cloth_paper_and_light() -> void:
+	const HeroTile = preload("res://scripts/hero_tile.gd")
+	var st: Node = root.get_node("Settings")
+	var was: Dictionary = st.values.duplicate()
+	st.values["high_contrast"] = false
+	for cb in [false, true]:
+		st.values["colorblind"] = cb
+		for on in [["cloth", ["cloth", "tail", "tag", "ribbon"]], ["paper", ["paper", "sheet"]], ["lit", ["row"]]]:
+			var t := UI.theme(on[0])
+			for kind in on[1]:
+				var back := UI.tone(UI.piece(kind))
+				for word in ["Label", "Heading", "Quiet", "Good", "Bad", "Info", "Warn"]:
+					var c := HeroTile.contrast(t.get_color("font_color", word), back)
+					check(c >= 4.5, "%s words on %s: %.1f to 1%s" % [word, kind, c, " (colourblind set)" if cb else ""])
+		var any := UI.theme()
+		for say in [["Button", "normal", "font_color"], ["Button", "pressed", "font_pressed_color"], ["Lit", "normal", "font_color"], ["Lit", "pressed", "font_pressed_color"]]:
+			var c := HeroTile.contrast(any.get_color(say[2], say[0]), UI.tone(any.get_stylebox(say[1], say[0])))
+			check(c >= 4.5, "a %s %s button's words: %.1f to 1" % [say[1], say[0], c])
+	st.values = was
+
+
+## The colours the check above goes by are the ones in the pictures.
+func test_ui_piece_tones_are_the_pictures() -> void:
+	const Piece = preload("res://scripts/ui_piece.gd")
+	for kind in Piece.KINDS:
+		var img: Image = (load("res://assets/ui/rnddnd_ui_%s_v1.webp" % kind) as Texture2D).get_image()
+		if img.is_compressed():
+			img.decompress()
+		var sum := Vector3.ZERO
+		var n := 0
+		for x in range(int(img.get_width() * 0.3), int(img.get_width() * 0.7), 5):
+			for y in range(int(img.get_height() * 0.3), int(img.get_height() * 0.7), 5):
+				var c := img.get_pixel(x, y)
+				sum += Vector3(c.r, c.g, c.b)
+				n += 1
+		var mean := sum / n
+		var said: Color = Piece.of(kind).tone()
+		check((mean - Vector3(said.r, said.g, said.b)).length() < 0.07, "%s is %s in the picture, %s in the list" % [kind, Color(mean.x, mean.y, mean.z).to_html(false), said.to_html(false)])
+
+
+## Everything the seal and the ribbon over it can say fits on them, unbroken, at every text size, and stays big enough to read at
+## arm's length: 20 units is about 2.5 mm of letter on a phone held sideways.
+func test_ui_the_seal_holds_every_word() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: Dictionary = st.values.duplicate()
+	for ts in st.TEXT_SCALES.size():
+		st.values["text_size"] = ts
+		for say in [["Roll d20", "to listen"], ["Attack", "Skeleton Warrior"], ["Spark", "Skeleton Minion"], ["Shut", "the door"], ["Open", ""], ["Leave", "by the stairs"],
+				["Drink", "the draught"], ["Sing", "+4 to the others"], ["Tap a", "lit tile"], ["Nothing", "in reach"], ["Watching", "Bartholomew-Jo"], ["Skeleton Warrior", "strikes"], ["Watching", "WWWWWWWWWWWWWW"]]:
+			var b := UI.button("", Callable(), 175)
+			b.custom_minimum_size.x = 165
+			UI.words(b, say[0], say[1], 36, 25, 124.0, 92.0)
+			var tall := 0.0
+			for n in ["Main", "Sub"]:
+				var l := b.get_node("Words/" + n) as Label
+				var px := l.get_theme_font_size("font_size")
+				if l.text == "":
+					continue
+				tall += UI.head().get_multiline_string_size(l.text, HORIZONTAL_ALIGNMENT_CENTER, 124.0, px).y
+				for word in l.text.split(" "):
+					check(UI.head().get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= 124.0 or word.begins_with("WWW"), "'%s' isn't split on the seal (text %d)" % [word, ts])
+				if ts > 0 and not l.text.begins_with("WWW") and not l.text.begins_with("Barth"):
+					check(px >= (20 if n == "Main" else 17), "'%s' is %d, big enough (text %d)" % [l.text, px, ts])
+			check(tall <= 92.5 or "WWW" in say[1], "%s fits the wax (%.0f tall, text %d)" % [say, tall, ts])
+			check(UI.says(b) == (say[0] + " " + say[1]).strip_edges(), "and a screen reader hears it: " + UI.says(b))
+			b.free()
+	st.values = was
+
+
+## Numbers stand as tall as capitals (the fonts' own default hangs them like a bookkeeper's: "d20" read as "d2o").
+func test_ui_numbers_stand_up() -> void:
+	for f: Font in [UI.head(), UI.body(), UI.italic(), UI.fancy()]:
+		var line := TextLine.new()
+		line.add_string("3H", f, 200)
+		var tops := []
+		for g in TextServerManager.get_primary_interface().shaped_text_get_glyphs(line.get_rid()):
+			tops.append(TextServerManager.get_primary_interface().font_get_glyph_offset(g.font_rid, Vector2i(200, 0), g.index).y)
+		check(tops.size() == 2 and absf(tops[0] - tops[1]) < 14.0, "%s: a 3 is as tall as an H: %s" % [f.resource_path.get_file(), tops])
 
 
 ## A button's words are fitted before the button is in the scene, when its theme is still Godot's own: SHEET split at the largest text.
@@ -3948,7 +4052,7 @@ func test_grow_the_phone_keeps_heroes_in_its_profile() -> void:
 func test_grow_the_card_says_it() -> void:
 	var n := Growth.settle({"cls": "knight", "hand": "blade", "rec": {"blade": 6, "torch": 2}, "learn": {"blade": 3, "torch": 1}}, 8, false)
 	var news := HeroGrowth.news(n)
-	check(news.size() == 3 and news[0].begins_with("NEW MOVE, GUARD:") and news[1] == "BLADE RANK 2: +1 damage." and news[2].begins_with("TORCH RANK 1:"), "the move first, then the ranks: %s" % [news])
+	check(news.size() == 3 and news[0].begins_with("New move, GUARD:") and news[1] == "Blade rank 2: +1 damage." and news[2].begins_with("Torch rank 1:"), "the move first, then the ranks: %s" % [news])
 	check("keep half" in HeroGrowth.notes(Growth.settle({"cls": "mage", "hand": "torch", "learn": {"torch": 2}}, 0, true)), "a lost night says you keep half")
 	check("twice as fast" in HeroGrowth.notes(Growth.settle({"cls": "mage", "hand": "torch", "learn": {"torch": 2}}, 9, false)), "a newer hero is told why")
 	check(HeroGrowth.lobby_line(Rules.hero_info("knight"), Growth.shown({})) == "Plate and a sword. Grows into GUARD.", "the lobby says what a new hero can become")
@@ -4109,7 +4213,7 @@ func _check_replacement(finished: bool) -> void:
 	check(notices == 1 and get_nodes_in_group("sheet").size() == 1, "one rescan line even after another status signal")
 	check(front == game.get_child(-1) and front.mouse_filter == Control.MOUSE_FILTER_STOP, "notice above the old table")
 	var buttons := front.find_children("*", "Button", true, false)
-	check(buttons.size() == 1 and buttons[0].text == "TITLE" and net.status == "refused" and replacement.seats.is_empty(), "only an exit, no automatic rejoin")
+	check(buttons.size() == 1 and buttons[0].text == "Title" and net.status == "refused" and replacement.seats.is_empty(), "only an exit, no automatic rejoin")
 	game.free()
 	net.stop()
 	for voice in root.get_node("Audio").get_children():

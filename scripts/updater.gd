@@ -158,12 +158,12 @@ func _offer() -> void:
 	# Why (Nov 23 re-review): Android back frees sheets directly (title.gd, game.gd), skipping
 	# LATER; this runs the same bookkeeping however the sheet goes.
 	box.tree_exiting.connect(_on_sheet_gone)
-	box.add_child(UI.label("UPDATE AVAILABLE", 28, UI.ACCENT))
+	box.add_child(UI.label("Update available", 28, UI.ACCENT))
 	line = UI.label("Build %d is out. You have build %d." % [new_code, my_code])
 	box.add_child(line)
-	go_btn = UI.button("UPDATE NOW", _go, 84)
+	go_btn = UI.lit(UI.button("Update now", _go, 84))
 	box.add_child(go_btn)
-	box.add_child(UI.button("LATER", _close))
+	box.add_child(UI.button("Later", _close))
 	if OS.get_environment("UPDATER_SHOT") != "":
 		await get_tree().create_timer(0.5).timeout
 		get_viewport().get_texture().get_image().save_png(OS.get_environment("UPDATER_SHOT"))
@@ -219,7 +219,7 @@ func _on_apk(result: int, code: int, _h: PackedStringArray, _b: PackedByteArray)
 		return
 	installing = true
 	go_btn.disabled = false
-	go_btn.text = "INSTALL"
+	go_btn.text = "Install"
 	line.text = "Android will ask you to confirm. First time only: allow this app to install apps, then come back and tap INSTALL."
 	_install()
 

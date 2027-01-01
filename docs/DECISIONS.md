@@ -1,5 +1,15 @@
 # Decisions log (catch-up file for Claude, Grok and any agent)
 
+## 2027-01-01: new buttons and lettering, looks 2 and 3 mixed
+Duff, from his own phone: "We need button spacing and font and design love shown to torch". Shown three looks on his screenshot (1 hung signs, 2 masked ball,
+3 lamplight) he answered "Mix 2 and 3"; shown the mix, he said yes to building it on every screen. Builder's calls inside that:
+- The roll is one idea, a wax seal with the lamp behind it, not a seal beside a lantern.
+- Alegreya Sans for everything to read, because 2's Grenze Gotisch was the slowest to read; it keeps hero names.
+- The floating banner is gone from the player's screen: whose turn, what the button does and the steps left stand on the two buttons themselves.
+- PAUSE, MAP and SHEET stay at the left in both hands, the story at the right: the two never meet.
+- On the character sheet the class, armour and bag stand in a list, and what you hold is the lit row.
+- At the largest text the secret on the character sheet and the GM's letter shrink a little to fit, as the letter already did.
+
 ## 2026-12-31: the game is called Who Brought the Torch?
 Duff asked for a name and picked "Who Brought the Torch?" on Dec 31, 2026. The old one, rnddnd, was the repo's name and leaned on somebody
 else's brand. Checked the same day (a lookup, not legal advice): no game of that name in Steam's, itch's or Google Play's search, and no

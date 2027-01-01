@@ -22,7 +22,7 @@ func _ready() -> void:
 	_bg.anchor_bottom = 0.78
 	_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0, 0, 0, 0.75)
+	sb.bg_color = Color(0.09, 0.04, 0.10, 0.84)
 	sb.set_corner_radius_all(10)
 	sb.content_margin_left = 14
 	sb.content_margin_right = 14
@@ -31,6 +31,7 @@ func _ready() -> void:
 	_bg.add_theme_stylebox_override("panel", sb)
 	add_child(_bg)
 	_label = Label.new()
+	_label.add_theme_font_override("font", UI.body())
 	_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE

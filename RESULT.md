@@ -125,7 +125,7 @@ Duff, Dec 21 05:11 UTC: "plug the dnd game into your api for the 5 dollars a mon
   the lit-model map, the title backdrop.
 - `scripts/game.gd`: control deck, dice strip, hurt edge, lit action button, labels that wrap,
   LIVE NARRATION tag, ending line that can arrive late.
-- `scripts/ui.gd`, `assets/fonts/`: the look (dark panels, brass trim, Cinzel + IM Fell English).
+- `scripts/ui.gd`, `assets/fonts/`: the look (since Jan 1 2027: cloth, paper and lit wax; Alegreya Sans).
 - `scripts/title.gd`: the cellar behind the menu (not on LOW graphics).
 - 7 more KayKit pieces unpacked from the pinned zips.
 

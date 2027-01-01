@@ -1,5 +1,5 @@
 """The title logo, made in code: no bought, downloaded or generated art (docs/TOWN_KIT.md, "The logo").
-Letters: the game's own Cinzel at its blackest, hewn from old wood, painted bone, mossy at the foot. The ? is the torch's flame.
+Letters: Cinzel at its blackest, hewn from old wood, painted bone, mossy at the foot. The ? is the torch's flame.
 pip: bpy fonttools pillow.   python3 tools/town/src/logo.py /tmp/logo.png          a quick look, about 5 seconds
                              python3 tools/town/src/logo.py /tmp/logo.png 2000 72 assets/ui/rnddnd_ui_title_v1.webp   the real one"""
 import bpy, sys, math, random
@@ -9,7 +9,7 @@ import os, tempfile
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 FONT=os.path.join(tempfile.mkdtemp(),'cinzel900.ttf')
-_f=TTFont(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../../assets/fonts/rnddnd_font_cinzel_v1.ttf')); instantiateVariableFont(_f,{'wght':900},inplace=True); _f.save(FONT)
+_f=TTFont(os.path.join(os.path.dirname(os.path.abspath(__file__)),'fonts/rnddnd_font_cinzel_v1.ttf')); instantiateVariableFont(_f,{'wght':900},inplace=True); _f.save(FONT)
 random.seed(7)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc=bpy.context.scene; C=bpy.context.collection

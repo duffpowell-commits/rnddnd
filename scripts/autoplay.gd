@@ -187,10 +187,10 @@ func _run() -> void:
 		"OPENING PASS (hand picked; the robot DM opens with %d short lines, longest %d characters)" % [said, longest])
 	_check(_offline_shown(game) and not bool(game.view.live), "OFFLINE DM PASS (no server on this phone: the story card says whose words these are)")
 	_check(game.rv.mode == "fp" and game.rv.watch == me, "FIRST PERSON PASS (the view is through your own hero's eyes)")
-	var whispered: bool = game.whisper_label.visible and "Whisper: " in game.whisper_label.text
+	var whispered: bool = game.aside.is_visible_in_tree() and game.aside_label.text == "Whispered to you" and game.whisper_label.text != ""
 	await _click("ROLL d20")
 	await _frames(10)
-	_check(whispered and game.say_label.visible and not game.whisper_label.visible and "\"kind\":\"whisper\"" in JSON.stringify(game.view.log),
+	_check(whispered and game.letter.is_visible_in_tree() and not game.whisper_label.is_visible_in_tree() and "\"kind\":\"whisper\"" in JSON.stringify(game.view.log),
 		"WHISPER GONE PASS (the opening whisper leaves the story card with the next public line, and stays in this phone's log)")
 	_check(bool(game.view.first_roll) and game.dice_box.visible, "FIRST ROLL PASS (a live d20 on the phone before any walking)")
 	var rolled := 0
@@ -250,7 +250,7 @@ func _run() -> void:
 	await _frames(10)
 	await _click("SHEET")
 	await _frames(5)
-	_check(_has_label(str(game.view.actors[me].secret)) and _has_label("Bag: Torch"), "SHEET PASS (own health, bag and secret card)")
+	_check(_has_label(str(game.view.actors[me].secret)) and _fact(game, "Bag") == "Torch", "SHEET PASS (own health, bag and secret card)")
 	_shot("sheet")
 	await _click("CLOSE")
 	await _wide_checks(game)
@@ -1031,7 +1031,7 @@ func _growth_checks(game: Control) -> void:
 	game._sheet()
 	await _frames(10)
 	var rows := game.find_child("Skills", true, false) as Control
-	_check(rows != null and rows.is_visible_in_tree() and rows.get_node("Skill_torch/Name").text.begins_with("TORCH 2"), "SHEET GROWTH PASS (the YOU sheet shows your ranks)")
+	_check(rows != null and rows.is_visible_in_tree() and rows.get_node("Skill_torch").find_child("Name", true, false).text.begins_with("Torch 2"), "SHEET GROWTH PASS (the YOU sheet shows your ranks)")
 	await _shot("grown_sheet")
 	for sh in get_tree().get_nodes_in_group("sheet"):
 		sh.queue_free()
@@ -1058,13 +1058,25 @@ func _growth_checks(game: Control) -> void:
 func _find(prefix: String) -> Button:
 	var found: Button = null
 	for b in get_tree().root.find_children("*", "Button", true, false):
-		if b.is_visible_in_tree() and not b.disabled and b.text.begins_with(prefix) and not b.is_queued_for_deletion():
+		if b.is_visible_in_tree() and not b.disabled and UI.says(b).to_lower().begins_with(prefix.to_lower()) and not b.is_queued_for_deletion():
 			found = b
 	return found
 
 
+## Whose turn it is, as this screen says it: on the seal and the ribbon of a phone held sideways, in the banner everywhere else.
+func _turn_says(game: Node) -> String:
+	if game.banner.visible or game.act_btn == null:
+		return game.banner.text.replace("\n", " ")
+	return UI.says(game.act_btn) + " / " + UI.says(game.end_btn)
+
+
 func _click(prefix: String) -> void:
 	var b := _find(prefix)
+	for i in 120:                                                    # the seal tells of a blow before it offers the next thing to do
+		if b != null:
+			break
+		await _frames(1)
+		b = _find(prefix)
 	if b == null:
 		_fail("no button " + prefix)
 		return
@@ -1100,9 +1112,17 @@ func _tap_at(p: Vector2) -> void:
 
 func _has_label(text: String) -> bool:
 	for label in get_tree().root.find_children("*", "Label", true, false):
-		if label.is_visible_in_tree() and label.text == text:
+		if label.is_visible_in_tree() and label.text.replace("\u00a0", " ").to_lower() == text.to_lower():
 			return true
 	return false
+
+
+## What the character sheet says beside a word: _fact(game, "Bag") is "Torch".
+func _fact(game: Node, what: String) -> String:
+	for l in game.find_children("*", "Label", true, false):
+		if l.is_visible_in_tree() and l.text == what and l.get_parent().get_child_count() > 1:
+			return str(l.get_parent().get_child(1).text)
+	return ""
 
 
 # ---------------------------------------------------------------- rnddnd: the table
@@ -1187,11 +1207,11 @@ func _hurt_check(game: Node, mob: String) -> void:
 	game._turn_told = ""                                           # as if the turn had just come round with that blow
 	rv._strike_fx(mob, game.me(), {"ok": true, "label": "HIT", "dmg": 3})
 	game._refresh()
-	var during: String = game.banner.text
+	var during := _turn_says(game)
 	await _until(func(): return not rv.blow_showing(), 2.0)
 	await _frames(3)
-	_check(ready and during.contains("STRIKES") and not during.contains("YOUR TURN") and game.banner.text.begins_with("YOUR TURN"),
-		"TURN WAITS PASS (\"%s\" while the blow shows, then \"%s\")" % [during.replace("\n", " "), game.banner.text.replace("\n", " ")])
+	_check(ready and during.contains("strikes") and not during.contains("left") and _turn_says(game).contains("left") and not _turn_says(game).contains("strikes"),
+		"TURN WAITS PASS (\"%s\" while the blow shows, then \"%s\")" % [during, _turn_says(game)])
 	await _until(func(): return rv.hurt <= 0.01 and rv._trauma <= 0.01, 2.0)
 	_check(rv.hurt <= 0.01 and rv._trauma <= 0.01, "HURT SETTLES PASS (the jolt and the red edge are gone inside two seconds)")
 	Engine.time_scale = scale_was
@@ -1238,7 +1258,7 @@ func _real_blow_check(game: Node) -> void:
 			await _frames(1)
 			var now := str(game.view.active)
 			var who: Dictionary = game.view.actors.get(now, {})
-			if str(who.get("kind", "")) == "mob" and str(who.name).to_upper() in game.banner.text:
+			if str(who.get("kind", "")) == "mob" and str(who.name) in _turn_says(game):
 				turn_named = true
 			var e := _mob_roll(game, after)
 			if not e.is_empty():
@@ -1431,7 +1451,7 @@ func _live_dm_checks() -> void:
 
 func _offline_shown(game: Node) -> bool:
 	var l := game.hud.find_child("OfflineDM", true, false) as Label
-	return l != null and l.is_visible_in_tree() and l.text.contains("OFFLINE") and game.say_label.get_parent().is_ancestor_of(l)
+	return l != null and l.is_visible_in_tree() and l.text.contains("Offline") and game.say_label.get_parent().is_ancestor_of(l)
 
 
 func _table_checks() -> void:
@@ -1471,7 +1491,7 @@ func _table_checks() -> void:
 	var pick: Node = game.find_child("HeroPick", true, false)
 	var bo_cls: String = str(net.table.state.actors[str(bo.client.view.you)].cls)
 	var bo_btn: Button = game.find_child("Hero_" + bo_cls, true, false)
-	_check(pick != null and pick.get_child_count() == 5 and bo_btn != null and bo_btn.disabled and bo_btn.get_node("Col/Who").text == "TAKEN" and bo_btn.get_node("Col/Holder").text == "Bo",
+	_check(pick != null and pick.get_child_count() == 5 and bo_btn != null and bo_btn.disabled and bo_btn.get_node("Col/Who").text == "Taken" and bo_btn.get_node("Col/Holder").text == "Bo",
 		"HERO PICK PASS (five heroes in the lobby; Bo's %s shows his name and can't be taken)" % bo_cls)
 	var faces := {}
 	if pick != null:
@@ -1484,7 +1504,7 @@ func _table_checks() -> void:
 	await _frames(10)
 	var line: Label = game.find_child("HeroLine", true, false)
 	var bard_lit: Button = game.find_child("Hero_bard", true, false)
-	_check(str(net.table.state.actors[game.me()].cls) == "bard" and line != null and line.text.begins_with("BARD:") and bard_lit != null and bard_lit.get_node("Col/Who").text == "YOU",
+	_check(str(net.table.state.actors[game.me()].cls) == "bard" and line != null and line.text.begins_with("Bard:") and bard_lit != null and bard_lit.get_node("Col/Who").text == "You",
 		"BARD PICK PASS (one tap made this phone the bard; the lobby says what he does: %s)" % (line.text if line != null else ""))
 	await _shot("hero_pick")
 	bo.client.act({"t": "pick", "cls": "bard"})
@@ -1514,14 +1534,14 @@ func _table_checks() -> void:
 	await _click("END TURN")
 	var bo_hero: String = str(bo.client.view.you)
 	await _until(func(): return str(game.view.active) == bo_hero and game.rv.watch == bo_hero)
-	_check(str(game.view.active) == bo_hero and game.rv.mode == "fp" and game.rv.watch == bo_hero and game.banner.text.begins_with("WATCHING"),
-		"SPECTATE PASS (off-turn, this phone looks through the active hero's eyes: %s)" % game.banner.text)
+	_check(str(game.view.active) == bo_hero and game.rv.mode == "fp" and game.rv.watch == bo_hero and _turn_says(game).begins_with("Watching"),
+		"SPECTATE PASS (off-turn, this phone looks through the active hero's eyes: %s)" % _turn_says(game))
 	bo.client.act({"t": "move", "to": [3, 3]})
 	await _settle(game)
 	_shot("spectate")
 	await _click("SHEET")
 	await _frames(5)
-	_check(_has_label(str(game.view.actors[game.me()].secret)) and _has_label("Bag: Blade"), "SPECTATE SHEET PASS (own sheet and bag while watching)")
+	_check(_has_label(str(game.view.actors[game.me()].secret)) and _fact(game, "Bag") == "Blade", "SPECTATE SHEET PASS (own sheet and bag while watching)")
 	await _click("CLOSE")
 	# Codex review 6431914765: the same phone joining again as the table screen, even showing its
 	# player key, gets a plain table-screen seat and none of the player's private truth.
@@ -1677,7 +1697,7 @@ func _table_checks() -> void:
 	await _shot("tv_fight")
 	_check(game.role() == "tv" and game.act_btn == null and game.rv.mode == "top" and game.say_label.text != "" and bool(game.view.fight),
 		"TV VIEW PASS (map, turn banner, narration and dice; no controls): \"%s\"" % game.say_label.text)
-	_check(tv_reads != "" and "'S TURN" in game.banner.text, "TV BLOW PASS (a skeleton's host-rolled attack, readable on the table screen: \"%s\"; the banner says \"%s\")" % [tv_reads, game.banner.text.replace("\n", " | ")])
+	_check(tv_reads != "" and "'s turn" in game.banner.text, "TV BLOW PASS (a skeleton's host-rolled attack, readable on the table screen: \"%s\"; the banner says \"%s\")" % [tv_reads, game.banner.text.replace("\n", " | ")])
 	get_window().size = window_was                                 # not always 540x960: RESOLUTION picks a taller phone
 	await _frames(10)
 	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
@@ -1750,7 +1770,7 @@ func _table_checks() -> void:
 	net.client.act({"t": "start_fight"})
 	await _until(func(): return bool(game.view.get("fight", false)), 6.0)
 	await _frames(15)
-	var talk: Control = game.say_label.get_parent().get_parent()  # the story card (a rebuilt one can't take the name "Talk" yet)
+	var talk: Control = game.talk  # the story card (a rebuilt one can't take the name "Talk" yet)
 	var order: Control = game.get("order_label")
 	var bf: Font = game.banner.get_theme_font("font")
 	var banner_h: float = bf.get_multiline_string_size(game.banner.text, HORIZONTAL_ALIGNMENT_CENTER, game.banner.size.x, game.banner.get_theme_font_size("font_size")).y
@@ -1846,12 +1866,12 @@ func _remote_checks() -> void:
 		"REMOTE INVITE PASS (the host opened a table room on the server; the lobby shows the from-anywhere code %s)" % code.to_upper())
 	_shot("remote_lobby")
 
-	var far: Node = _remote_guest(url, code, "player", "YOU")     # named like a tile's own word, so is FREE below (Codex on 3ebf0a9)
+	var far: Node = _remote_guest(url, code, "player", "You")     # named like a tile's own word, so is Free below (Codex on 3ebf0a9)
 	var sat: bool = await _until(func(): return far.client.seat != "" and game.view.get("seats", []).size() == 2, 10.0)
 	_check(sat and net.relay.remote_seats() == 1, "REMOTE JOIN PASS (a phone with no Wi-Fi to the host sat down through the server)")
 	# A full lobby (Dec 22 fix): all three join codes, four players and a table screen, at every text
 	# size. Nothing may cover the top bar (PAUSE + title), run off the sides, or push START out of reach.
-	var extra: Array = [_remote_guest(url, code, "player", "FREE"), _remote_guest(url, code, "player", "Bartholomew-Jo"), _remote_guest(url, code, "tv", "")]
+	var extra: Array = [_remote_guest(url, code, "player", "Free"), _remote_guest(url, code, "player", "Bartholomew-Jo"), _remote_guest(url, code, "tv", "")]
 	await _until(func(): return game.view.get("seats", []).size() == 5, 10.0)
 	await _frames(10)
 	var st: Node = get_node("/root/Settings")
@@ -1994,7 +2014,7 @@ func _remote_checks() -> void:
 	first.queue_free()
 	await _until(func(): return net.status == "reconnecting", 5.0)
 	await _frames(4)
-	_check(net.status != "reconnecting" or (game.banner.text.contains("RECONNECTING") and _words_fit(game.banner)),
+	_check(net.status != "reconnecting" or (game.banner.text.contains("econnecting") and _words_fit(game.banner)),
 		"RECONNECT BANNER PASS (\"%s\" fits the banner without a word split)" % game.banner.text.replace("\n", " "))
 	var moved: bool = await _until(func(): return net.mode == "host" and net.took_over == took_before + 1 and net.table != null, 30.0)
 	var took_s := (Time.get_ticks_msec() - t_dead) / 1000.0
@@ -2114,7 +2134,7 @@ func _sleeping_table_checks() -> void:
 	var took_was: int = net.took_over
 	var slept: bool = await _until(func(): return rel.status == "asleep" and net.status == "refused", 20.0)
 	await _frames(6)
-	var told: bool = game.banner != null and "ASLEEP" in game.banner.text and _words_fit(game.banner)
+	var told: bool = game.banner != null and "ASLEEP" in game.banner.text.to_upper() and _words_fit(game.banner)
 	await _shot("table_asleep")
 	# Longer than it takes to ask for a table and get it on this server (2 s + 3 s).
 	await get_tree().create_timer(8.0).timeout
@@ -2603,10 +2623,9 @@ func _panels(game: Node) -> Dictionary:
 		if not c.is_visible_in_tree() or c.is_queued_for_deletion():
 			continue
 		if c is Button or c is PanelContainer:
-			var box := c.get_theme_stylebox("panel" if c is PanelContainer else "normal") as StyleBoxFlat
-			if box != null and box.bg_color.a <= 0.0:
+			if UI.tone(c.get_theme_stylebox("panel" if c is PanelContainer else "normal")).a <= 0.0:
 				continue                                               # a frame that only holds things: nothing is drawn
-			out["the button " + str(c.text) if c is Button else ("the roll" if c == game.dice_box else ("the story card" if c.is_ancestor_of(game.say_label) else str(c.name)))] = c.get_global_rect()
+			out["the button " + UI.says(c) if c is Button else ("the roll" if c == game.dice_box else ("the story card" if c.is_ancestor_of(game.say_label) else str(c.name)))] = c.get_global_rect()
 		elif c == game.banner or c == game.toast:                    # words with no box: only where the letters are
 			var f: Font = c.get_theme_font("font")
 			var s: Vector2 = f.get_multiline_string_size(c.text, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, c.get_theme_font_size("font_size"))
@@ -2796,7 +2815,7 @@ func _wide_faults(from: Node, hole: float) -> PackedStringArray:
 		if holds.size.y > maxf(holds.get_combined_minimum_size().y, sc.size.y) + 2.0:
 			out.append("a scroll bar runs past the end of the sheet (%d for %d)" % [int(holds.size.y), int(holds.get_combined_minimum_size().y)])
 	for c in top.find_children("*", "Control", true, false):
-		if not (c is Button or c is Label) or not c.is_visible_in_tree() or str(c.text).strip_edges() == "" or c.is_queued_for_deletion():
+		if not (c is Button or c is Label) or not c.is_visible_in_tree() or (c is Label and c.text.strip_edges() == "") or c.is_queued_for_deletion():
 			continue
 		if c is Label and c.get_parent() == from.get("hud") and from.get("_tags").values().has(c):
 			continue                                                   # name tags follow the heroes
@@ -2806,7 +2825,11 @@ func _wide_faults(from: Node, hole: float) -> PackedStringArray:
 		while n != null and n != top:
 			scrolls = scrolls or n is ScrollContainer
 			n = n.get_parent()
-		var words := str(c.text).replace("\n", " ").left(22)
+		var words := (UI.says(c) if c is Button else str(c.text).replace("\n", " ")).left(22)
+		if c is Button and c.has_node("Words"):                       # words in two sizes: both stay on their button
+			for l: Label in c.get_node("Words").get_children():
+				if l.visible and (not r.grow(1.0).encloses(l.get_global_rect()) or l.get_visible_line_count() < l.get_line_count()):
+					out.append("'%s' runs off its button" % words)
 		if c is Button and (r.position.x < hole or r.end.x > view.size.x - hole):
 			out.append("'%s' sits under the camera hole" % words)
 		if r.position.x < -1.0 or r.end.x > view.size.x + 1.0 or (not scrolls and (r.position.y < -1.0 or r.end.y > view.size.y + 1.0)):
@@ -2848,7 +2871,7 @@ func _hero_tiles(game: Node) -> PackedStringArray:
 		out.append_array(HeroTile.faults(b))
 		var id = held.get(str(h.cls))
 		out.append_array(HeroTile.disagrees(b, id != null, id != null and id == game.me(), "" if id == null else str(table[id].name)))
-	for word in ["YOU", "FREE"]:                                    # the two guests whose names read like the tile's own words
+	for word in ["You", "Free"]:                                    # the two guests whose names read like the tile's own words
 		if not word in called:
 			out.append("nobody at the table is called %s" % word)
 	if held.size() != 4:

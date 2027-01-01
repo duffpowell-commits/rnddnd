@@ -1,14 +1,14 @@
 extends RefCounted
 ## One hero on the lobby's pick screen: picture, name, and whose it is. Three things say a hero is picked or taken,
-## and none of them is only a colour: a word (FREE, TAKEN or a filled YOU tag), a thicker frame on yours, and the player's name
-## in full on a line of its own, so a player called YOU or FREE can't pass for either.
+## and none of them is only a colour: a word (Free, Taken or a filled You tag), a patch with the lamp behind it for yours, and the player's name
+## in full on a line of its own, so a player called You or Free can't pass for either.
 ## Why a tile and not a plain button (Codex on 12d1e0d): a disabled button dims its words with its picture (3.4:1),
 ## high contrast showed no pick at all, and big text ran out of the button.
 
 const UI = preload("res://scripts/ui.gd")
 const Town = preload("res://scripts/rnd_town.gd")
 const PICTURE := 118.0
-const PAD := 7
+const PAD := 10
 
 
 static func make(h: Dictionary, holder: String, mine: bool, on_press: Callable, look := 2) -> Button:
@@ -20,13 +20,9 @@ static func make(h: Dictionary, holder: String, mine: bool, on_press: Callable, 
 	b.set_meta("cls", str(h.cls))
 	b.set_meta("mine", mine)
 	b.set_meta("holder", holder)
-	if mine:
-		UI.lit(b)
 	for state in ["normal", "hover", "pressed", "disabled"]:
-		var edge := (b.get_theme_stylebox(state) if b.has_theme_stylebox_override(state) else UI.theme().get_stylebox(state, "Button")).duplicate() as StyleBoxFlat
-		if mine:
-			edge.set_border_width_all(6 if UI.contrast() else 5)      # the frame doubles, on top of the tag
-		b.add_theme_stylebox_override(state, edge)
+		b.add_theme_stylebox_override(state, UI.piece("row" if mine else "cloth", PAD, PAD, not taken, UI.PRESSED if state == "pressed" else Color.WHITE))
+	b.theme = UI.theme("lit" if mine else "cloth")
 	var col := VBoxContainer.new()
 	col.name = "Col"
 	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, PAD)
@@ -43,19 +39,15 @@ static func make(h: Dictionary, holder: String, mine: bool, on_press: Callable, 
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pic.modulate = Color(1, 1, 1, 0.38) if taken else Color.WHITE
 	col.add_child(pic)
-	var title := UI.label(str(h.name).to_upper(), 16)
+	var title := UI.label(str(h.name), 19)
 	title.name = "HeroName"
 	title.add_theme_font_override("font", UI.head())
-	if mine and not UI.contrast():
-		title.add_theme_color_override("font_color", UI.ACCENT)
-	var who := UI.label("YOU" if mine else ("TAKEN" if taken else "FREE"), 15 if not taken else 13)
+	var who := UI.label("You" if mine else ("Taken" if taken else "Free"), 16 if not taken else 14)
 	who.name = "Who"
 	if mine:                                                         # a filled tag: dark on gold, or black on white
 		who.add_theme_font_override("font", UI.head())
-		who.add_theme_color_override("font_color", Color.BLACK if UI.contrast() else Color("171208"))
-		who.add_theme_stylebox_override("normal", UI.box(Color.WHITE if UI.contrast() else UI.ACCENT, Color.TRANSPARENT, 0, 5))
-	elif not taken and not UI.contrast():
-		who.add_theme_color_override("font_color", UI.DIM)
+		who.add_theme_color_override("font_color", Color.BLACK if UI.contrast() else UI.INK)
+		who.add_theme_stylebox_override("normal", UI.box(Color.WHITE if UI.contrast() else UI.WINE, Color.TRANSPARENT, 0, 5))
 	var lines: Array[Label] = [title, who]
 	if taken:
 		var holding := UI.label(holder, 15)
@@ -75,11 +67,11 @@ static func fit(b: Button, w: float, picture := PICTURE) -> void:
 		return
 	var inner := w - PAD * 2.0
 	var title := col.get_node("HeroName") as Label
-	_one_line(title, UI.font_size(16) + 2, 11, inner - 2.0)
+	_one_line(title, UI.font_size(22), 11, inner - 8.0)           # clear of the seam
 	var taken := col.has_node("Holder")
-	_one_line(col.get_node("Who"), UI.font_size(13 if taken else 15) + (0 if bool(b.get_meta("mine")) else 2), 11, inner - 2.0)
+	_one_line(col.get_node("Who"), UI.font_size(17 if taken else 19), 11, inner - 2.0)
 	if taken:
-		_one_line(col.get_node("Holder"), UI.font_size(15) + 2, 13, inner - 2.0)
+		_one_line(col.get_node("Holder"), UI.font_size(18), 11, inner - 2.0)
 	(col.get_node("Picture") as Control).custom_minimum_size.y = picture
 	var need := picture + float(col.get_theme_constant("separation")) * float(col.get_child_count() - 1)
 	for l in _words(b):
@@ -118,23 +110,24 @@ static func faults(b: Button) -> PackedStringArray:
 	var pic := b.get_node("Col/Picture") as TextureRect
 	if pic.texture == null or pic.texture.resource_path != Town.portrait(cls, int(b.get_meta("look"))) or pic.size.y < 100.0:
 		out.append("%s shows the wrong picture or none" % cls)
-	var back := (b.get_theme_stylebox("disabled" if b.disabled else "normal") as StyleBoxFlat)
+	var back := b.get_theme_stylebox("disabled" if b.disabled else "normal")
 	var box := b.get_global_rect().grow(1.0)
 	for l in _words(b):
 		if not box.encloses(l.get_global_rect()) or l.get_visible_line_count() < l.get_line_count():
 			out.append("%s: '%s' runs out of its tile" % [cls, l.text])
 		var tag := l.get_theme_stylebox("normal") as StyleBoxFlat
-		var c := contrast(l.get_theme_color("font_color"), tag.bg_color if tag != null and tag.bg_color.a > 0.9 else back.bg_color)
+		var c := contrast(l.get_theme_color("font_color"), tag.bg_color if tag != null and tag.bg_color.a > 0.9 else UI.tone(back))
 		if c < 4.5:
 			out.append("%s: '%s' is only %.1f:1 against its tile" % [cls, l.text, c])
 	var who := (b.get_node("Col/Who") as Label).text
 	var mine := bool(b.get_meta("mine"))
 	var holder := str(b.get_meta("holder"))
 	var badge := (b.get_node("Col/Who") as Label).has_theme_stylebox_override("normal")      # the filled tag, whatever the words say
-	if who != ("YOU" if mine else ("TAKEN" if holder != "" else "FREE")) or badge != mine:
+	if who != ("You" if mine else ("Taken" if holder != "" else "Free")) or badge != mine:
 		out.append("%s says %s%s" % [cls, who, " in a tag" if badge else ""])
-	if mine != (back.get_border_width(SIDE_LEFT) >= 5):
-		out.append("%s: the thick frame is on the wrong tile" % cls)
+	var lit: bool = (back as StyleBoxFlat).get_border_width(SIDE_LEFT) >= 5 if back is StyleBoxFlat else back.kind == "row"
+	if mine != lit:
+		out.append("%s: the lit patch is on the wrong tile" % cls)
 	if b.has_node("Col/Holder") != (holder != "") or (holder != "" and ((b.get_node("Col/Holder") as Label).text != holder or not b.disabled)):
 		out.append("%s doesn't say %s has it" % [cls, holder])
 	return out
@@ -147,7 +140,7 @@ static func disagrees(b: Button, taken: bool, mine: bool, holder: String) -> Pac
 	var cls := str(b.get_meta("cls"))
 	var other := taken and not mine
 	var who := b.get_node("Col/Who") as Label
-	var word := "YOU" if mine else ("TAKEN" if other else "FREE")
+	var word := "You" if mine else ("Taken" if other else "Free")
 	if who.text != word:
 		out.append("%s: the tile's own word is %s, want %s" % [cls, who.text, word])
 	if who.has_theme_stylebox_override("normal") != mine:

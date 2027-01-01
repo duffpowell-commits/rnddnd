@@ -1,5 +1,20 @@
 # Handoff: Who Brought the Torch? (repo rnddnd, newest first)
 
+**Jan 1 2027, buttons and lettering (Duff, playing build 124 on his phone: "We need button spacing and font and design love shown to torch"),
+branch `duff/torch-ui-design-h5x5ki`:** he was shown three looks on his own screenshot, picked "Mix 2 and 3", and said yes to the mix. It is on every screen:
+stitched plum cloth, paper, and sealing wax with a lamp behind it. Only the look and the layout changed: no rule, number or network message.
+- **How loud a button is:** lit wax is the one to press (`UI.lit`, and the round seal that rolls, strikes and opens things), cloth is everything else, a plain
+  word on the ribbon is what you need least. Lit thread means you can press it, dull thread means you can't. Words are written as you'd say them, no capitals.
+- **In the room, held sideways:** a ribbon hangs at the left with pause, MAP and SHEET (always left); the GM's letter and, pinned under it, a cloth with what only
+  you hear (always right); two round panes turn you; END TURN's ribbon and the seal under the other thumb. Left-handed swaps the panes and the seal.
+- **No turn banner there.** The seal says what it does and to what ("Attack / Skeleton", "Watching / Bo", "Skeleton / strikes"), END TURN says how many steps are
+  left. The banner still shows when the table is lost, and on the GM's phone, the TV and in the lobby. The bot reads whichever the player sees (`_turn_says`).
+- **Words take their colour from what they stand on:** `UI.theme("room" | "cloth" | "paper" | "lit")`. Put it on the box that changes the surface; `UI.label` with
+  `ACCENT`, `DIM` or a `key()` colour then picks the shade that reads there. A rule test holds every kind of word at 4.5 to 1 or better.
+- **HIGH CONTRAST** keeps plain black boxes with white lines. The upright layouts, the GM's phone and the TV use the same pieces.
+- **Pictures:** `tools/town/src/ui_pieces.py` makes them all; `scripts/ui_piece.gd` cuts each in nine and sews its seam in code. docs/TOWN_KIT.md, "The interface".
+- To look at every screen: `tools/town/wide_shots.gd` (its first lines say how).
+
 **Dec 31 2026, the name (Duff: "Who Brought the Torch?"), branch `duff/project-thread-uy4vnv`:** the game is called
 **Who Brought the Torch?**, question mark included, wherever a player reads it: the phone's home screen, the browser tab, the title,
 bug reports. The title shows a logo (`assets/ui/rnddnd_ui_title_v1.webp`, made by `tools/town/src/logo.py`); HIGH CONTRAST gets plain letters.
@@ -173,7 +188,7 @@ nobody has checked on a real phone.
 | `scripts/rnd_narrator.gd` | Robot DM voice: `Stub` (built-in lines, 3 personalities) and `Remote` (asks the server, falls back to the Stub). |
 | `server/` | The robot-DM server: holds the AI key, hard $5/month cap, mock providers only. Its own README. |
 | `scripts/rnd_room_view.gd` | 3D room from KayKit pieces; first-person (hands, swings, hits, off-axis view above the deck), overhead map, title backdrop; tap -> tile. |
-| `scripts/ui.gd` | The look: dark panels, brass trim, Cinzel + IM Fell English. |
+| `scripts/ui.gd`, `ui_piece.gd` | The look: stitched cloth, paper, lit wax; Alegreya Sans + Grenze Gotisch. |
 | `scripts/rnd_qr.gd` | QR encoder (checked against reference matrices). |
 | `scripts/rnd_election.gd` | Strongest phone hosts; the TV never does. |
 | `scripts/rnd_bot.gd` | A player that only sees one seat's view (tests, autoplay, stand-in guests). |

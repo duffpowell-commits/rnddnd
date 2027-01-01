@@ -28,7 +28,7 @@ func _ready() -> void:
 	text.grow_vertical = Control.GROW_DIRECTION_BOTH
 	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(text)
-	var skip := UI.button("SKIP", done)
+	var skip := UI.button("Skip", done)
 	skip.anchor_left = 1.0
 	skip.anchor_right = 1.0
 	skip.offset_left = -146 - UI.edge(self)
