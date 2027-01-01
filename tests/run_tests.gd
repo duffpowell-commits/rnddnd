@@ -123,6 +123,91 @@ func test_config_paths() -> void:
 	check(Config.release_url().begins_with("https://github.com/") and Config.release_url().ends_with("/releases/download/dev/"), "release url")
 
 
+## The game's name (Duff, Dec 31 2026: "Who Brought the Torch?"). It is written in two places Godot can't share.
+func test_the_game_has_its_name() -> void:
+	check(Config.game_title() == "Who Brought the Torch?", "the title, the browser tab and bug reports say it: " + Config.game_title())
+	var presets := ConfigFile.new()
+	check(presets.load("res://export_presets.cfg") == OK, "export presets read")
+	check(str(presets.get_value("preset.0.options", "package/name", "")) == Config.game_title(), "the phone's home screen says it too")
+	check("Who Brought the Torch?" in BugReport.report_text("it broke", self), "bug reports name the game")
+
+
+## Duff, Dec 31 2026 ("Yes to both"): the one who runs the night is the GAME MASTER, GM for short. The old words belong to another
+## game's maker. In the code the seat is still "dm" (saves, and phones on an older build, know it by that).
+func test_players_read_game_master() -> void:
+	var words := RegEx.create_from_string("(?i:dungeon[\\s_-]*master)|\\bDMs?\\b")
+	var quoted := RegEx.create_from_string("\"(?:[^\"\\\\]|\\\\.)*\"")
+	var strings := 0
+	for file in DirAccess.get_files_at("res://scripts"):
+		if not file.ends_with(".gd") or file == "autoplay.gd":           # the bot's own log isn't on any screen
+			continue
+		for line in FileAccess.get_file_as_string("res://scripts/" + file).split("\n"):
+			if line.strip_edges().begins_with("#"):
+				continue
+			for q in quoted.search_all(line):
+				strings += 1
+				check(words.search(q.get_string()) == null, "%s still says it: %s" % [file, q.get_string()])
+	check(strings > 1500, "read the game's words (%d strings)" % strings)
+	for file in ["res://server/lib/prompt.mjs", "res://page_kit/description.md", "res://README.md"]:
+		var text := FileAccess.get_file_as_string(file)
+		var said := []
+		for line in text.split("\n"):
+			if not line.strip_edges().begins_with("//") and words.search(line) != null:
+				said.append(line)
+		check(text != "" and said.is_empty(), "%s: %s" % [file, said])
+
+
+## The name changed; what an installed game is known by did not. A new package id would be a second app beside the old
+## one, a new save folder would lose every hero in the browser and on a computer (the folder follows the game's name
+## unless it is pinned), and a new word on the table card would hide old and new phones from each other.
+func test_the_new_name_keeps_old_installs() -> void:
+	var presets := ConfigFile.new()
+	presets.load("res://export_presets.cfg")
+	check(str(presets.get_value("preset.0.options", "package/unique_name", "")) == "com.studio3idfox.rnddnd", "an update still installs over the old game")
+	check(OS.get_user_data_dir().ends_with("/app_userdata/rnddnd"), "saves stay in the old name's folder: " + OS.get_user_data_dir())
+
+
+## The logo sits beside the menu on every phone shape, in both hands, at every text size, with a long CONTINUE button too.
+func test_the_logo_stays_clear_of_the_menu() -> void:
+	var st: Node = root.get_node("Settings")
+	var was: Dictionary = st.values.duplicate()
+	st.values["low_graphics"] = true                                 # no room behind the menu: only the layout matters here
+	var save: Node = root.get_node("Save")
+	for shape in [[Vector2i(1170, 540), 45.0], [Vector2i(1169, 540), 57.0], [Vector2i(960, 540), 0.0], [Vector2i(540, 960), 0.0]]:
+		UI.cutout = shape[1]
+		for n in 32:                                                 # 0-15 a new player, 16-31 a night waiting to be continued
+			if n >= 16:
+				save.write({"round": 100})
+			else:
+				save.clear()
+			st.values["left_handed"] = n % 2 == 1
+			st.values["text_size"] = (n / 2) % 4
+			st.values["high_contrast"] = n % 16 >= 8
+			var vp := SubViewport.new()
+			vp.size = shape[0]
+			root.add_child(vp)
+			var title: Control = load("res://scenes/title.tscn").instantiate()
+			vp.add_child(title)
+			await process_frame
+			await process_frame
+			var where := "%s, text %d, %s-handed%s" % [shape[0], (n / 2) % 4, "left" if n % 2 == 1 else "right", (", high contrast" if n % 16 >= 8 else "") + (", saved night" if n >= 16 else "")]
+			var game_name := title.find_child("GameName", true, false) as Control
+			check(game_name != null and (game_name is TextureRect) == (n % 16 < 8), "the logo, or plain letters for high contrast: " + where)
+			var more := title.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "CONTINUE  (ROUND 100)")
+			check(more.size() == (1 if n >= 16 else 0), "CONTINUE is there exactly when a night is saved: " + where)
+			if game_name != null:
+				var at := game_name.get_global_rect()
+				check(at.size.x >= 400 and at.size.y >= 50 and Rect2(Vector2.ZERO, Vector2(shape[0])).encloses(at), "the whole name is on the screen: %s %s" % [where, at])
+				for b in title.find_children("*", "Button", true, false):
+					check(not at.intersects(b.get_global_rect()), "the name is clear of %s: %s" % [b.text, where])
+					check(Rect2(Vector2.ZERO, Vector2(shape[0])).encloses(b.get_global_rect()), "%s is on the screen: %s %s" % [b.text, where, b.get_global_rect()])
+				check(not at.intersects(title.get_node("Version").get_global_rect()), "and of the version number: " + where)
+			vp.free()
+	save.clear()
+	UI.cutout = -1.0
+	st.values = was
+
+
 func test_bug_report_text() -> void:
 	var t := BugReport.report_text("it broke", self)
 	check(t.begins_with("it broke"), "note first")
@@ -560,7 +645,7 @@ func test_rnd_each_screen_gets_only_its_truth() -> void:
 	var ann_text := JSON.stringify(ann.view)
 	check("red scarf is yours" in ann_text, "Ann gets her whisper")
 	check(not "red scarf is yours" in bo_text and not "red scarf is yours" in tv_text, "Bo and the TV never see Ann's whisper")
-	check("The DM rolls" in tv_text and not "behind the screen" in tv_text and not "behind the screen" in bo_text
+	check("The GM rolls" in tv_text and not "behind the screen" in tv_text and not "behind the screen" in bo_text
 		and "behind the screen" in JSON.stringify(dm.view), "the public roll is on the TV, the private one stays with the DM")
 	check(not "\"secret\"" in tv_text and not "\"inv\"" in tv_text, "the TV carries no secrets or bags")
 	check(str(ann.view.actors[ann.view.you].secret) != "" and not bo.view.actors[ann.view.you].has("secret"), "your secret card is yours alone")
@@ -4083,3 +4168,30 @@ func test_rnd_spectator_can_read_both_skeleton_names() -> void:
 		if voice is AudioStreamPlayer:
 			voice.stop()
 	await create_timer(0.1).timeout
+
+
+## The phone's home screen shows the game's own picture (Duff, Jan 1 2027, from the icon sheet: "2, 7 and 10"). Leave one of these out
+## and the export quietly cuts up the square project icon, and ships the engine's robot as the one-colour version.
+func test_the_app_has_its_own_icon() -> void:
+	var presets := ConfigFile.new()
+	check(presets.load("res://export_presets.cfg") == OK, "export presets open")
+	var art := {}
+	for want in [["main_192x192", 192], ["adaptive_foreground_432x432", 432], ["adaptive_background_432x432", 432], ["adaptive_monochrome_432x432", 432]]:
+		var path := str(presets.get_value("preset.0.options", "launcher_icons/" + want[0], ""))
+		var image := Image.new()
+		var read := path != "" and image.load_png_from_buffer(FileAccess.get_file_as_bytes(path)) == OK
+		check(read, "%s has a picture: '%s'" % [want[0], path])
+		if not read: continue
+		check(image.get_size() == Vector2i(want[1], want[1]), "%s is %s" % [want[0], image.get_size()])
+		art[want[0]] = image
+	check(str(ProjectSettings.get_setting("application/config/icon")) == str(presets.get_value("preset.0.options", "launcher_icons/main_192x192", "none")), "the browser tab shows the same one")
+	if art.size() < 4: return
+	check(art["adaptive_background_432x432"].detect_alpha() == Image.ALPHA_NONE, "the back layer fills the whole shape")
+	# Phones show the middle two thirds, in a shape of their own. A blank or solid one-colour layer shows up as a plain disc.
+	for layer in ["adaptive_foreground_432x432", "adaptive_monochrome_432x432"]:
+		var solid := 0
+		for y in range(72, 360, 4):
+			for x in range(72, 360, 4):
+				if art[layer].get_pixel(x, y).a > 0.5: solid += 1
+		var part := solid / 5184.0
+		check(part > 0.10 and part < 0.90, "%s draws something: %.0f%% of what shows is solid" % [layer, part * 100.0])

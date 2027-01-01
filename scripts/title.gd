@@ -11,6 +11,7 @@ const SettingsSheet = preload("res://scripts/settings_sheet.gd")
 const BugReport = preload("res://scripts/bug_report.gd")
 const Narrator = preload("res://scripts/rnd_narrator.gd")
 const RoomView = preload("res://scripts/rnd_room_view.gd")
+const LOGO := "res://assets/ui/rnddnd_ui_title_v1.webp"        # made by tools/town/src/logo.py
 
 var _ver_taps := 0
 var _box: VBoxContainer
@@ -99,10 +100,8 @@ func _build() -> void:
 		head.offset_right = -in_from - (444.0 if side == 1.0 else 0.0)
 		head.offset_top = 0.0
 		head.offset_bottom = -40.0
-	var name_label := UI.label(Config.game_title().to_upper(), 54, UI.ACCENT)
-	name_label.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
-	name_label.add_theme_constant_override("outline_size", 10)
-	head.add_child(name_label)
+	var room_w := 460.0 if not wide else get_viewport_rect().size.x - 2.0 * in_from - 444.0
+	head.add_child(_game_name(room_w))
 	var tag := UI.label("THE CELLAR DOOR", 19)
 	tag.add_theme_font_override("font", UI.head())
 	tag.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
@@ -139,6 +138,25 @@ func _build() -> void:
 			move_child(sh, -1)
 
 
+## The game's name: the logo, or plain letters for HIGH CONTRAST (and if the picture is ever missing).
+func _game_name(room_w: float) -> Control:
+	var tex: Texture2D = load(LOGO) if not UI.contrast() and ResourceLoader.exists(LOGO) else null
+	if tex == null:
+		var l := UI.label(Config.game_title().to_upper(), 46, UI.ACCENT)
+		l.name = "GameName"
+		l.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
+		l.add_theme_constant_override("outline_size", 10)
+		return l
+	var logo := TextureRect.new()
+	logo.name = "GameName"
+	logo.texture = tex
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.custom_minimum_size.y = minf(room_w * tex.get_height() / tex.get_width(), 330.0)
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return logo
+
+
 func _play(resume: bool) -> void:
 	var net: Node = get_node("/root/Net")
 	net.stop()
@@ -160,7 +178,7 @@ func _close() -> void:
 func solo() -> void:
 	_close()
 	_box = UI.sheet(self)
-	_box.add_child(UI.label("PICK YOUR DUNGEON MASTER", 26, UI.ACCENT))
+	_box.add_child(UI.label("PICK YOUR GAME MASTER", 26, UI.ACCENT))
 	_box.add_child(UI.label("A robot, and proud of it. Same dice whoever you pick.", 17, UI.DIM))
 	for p in ["torch", "enabler", "host"]:
 		var persona: String = p
@@ -219,7 +237,7 @@ func friends() -> void:
 	code_line.custom_minimum_size = Vector2(0, UI.MIN_TOUCH)
 	if not OS.has_feature("web") and get_node("/root/Net").server_base() != "":
 		_box.add_child(code_line)
-	for r in [["I'M A PLAYER", "player"], ["I'M THE DUNGEON MASTER", "dm"], ["THIS IS THE TABLE SCREEN (TV)", "tv"]]:
+	for r in [["I'M A PLAYER", "player"], ["I'M THE GAME MASTER", "dm"], ["THIS IS THE TABLE SCREEN (TV)", "tv"]]:
 		var role: String = r[1]
 		_box.add_child(UI.button(r[0], func():
 			_name = line.text.strip_edges()

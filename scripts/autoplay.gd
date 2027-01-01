@@ -86,6 +86,9 @@ func _run() -> void:
 	_check(backdrop != null and backdrop.mode == "show" and backdrop._torches.size() >= 5 and absf(backdrop.cam.rotation.y - yaw0) > 0.0001
 		and _find("PLAY SOLO") != null and _find("PLAY SOLO").get_global_rect().position.x > get_tree().current_scene.size.x * 0.5,
 		"TITLE ROOM PASS (the cellar is behind the menu: %d lanterns lit, the view drifting, the menu under the right thumb)" % (backdrop._torches.size() if backdrop != null else 0))
+	var logo := get_tree().current_scene.find_child("GameName", true, false) as TextureRect
+	_check(logo != null and logo.is_visible_in_tree() and logo.texture != null and preload("res://scripts/config.gd").game_title() == "Who Brought the Torch?",
+		"LOGO PASS (%s: its logo is on the title, %d x %d)" % [preload("res://scripts/config.gd").game_title(), logo.size.x if logo != null else 0.0, logo.size.y if logo != null else 0.0])
 	if "--only-remote" in OS.get_cmdline_user_args():              # dev shortcut: just the slice-2 checks
 		await _remote_checks()
 		print("REMOTE CHECKS DONE" if not failed else "REMOTE CHECKS FAILED")
@@ -1698,7 +1701,7 @@ func _table_checks() -> void:
 	await _until(func(): return ann.client.seat != "" and cy.client.seat != "")
 	await _click("PLAY WITH FRIENDS")
 	await _frames(5)
-	await _click("I'M THE DUNGEON MASTER")
+	await _click("I'M THE GAME MASTER")
 	await _wait_scene("Game")
 	game = get_tree().current_scene
 	await _until(func(): return not game.view.is_empty() and str(game.view.role) == "dm")
@@ -1731,7 +1734,7 @@ func _table_checks() -> void:
 	await _click("ROLL d20 (TABLE")
 	await _frames(10)
 	var ann_log := JSON.stringify(ann.client.view.log)
-	_check("behind the screen" in JSON.stringify(game.view.log) and not "behind the screen" in ann_log and "The DM rolls" in ann_log,
+	_check("behind the screen" in JSON.stringify(game.view.log) and not "behind the screen" in ann_log and "The GM rolls" in ann_log,
 		"DM SCREEN PASS (the private roll stayed on the DM phone; the public roll reached the table)")
 	await _click("SAY")
 	await _frames(5)
