@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://buolim3scvjr"
-path="res://.godot/imported/rnddnd_font_cinzel_v1.ttf-8862859ec3353ac2fcfdb334dbe835b4.fontdata"
+uid="uid://cx0dkjfqi0f0s"
+path="res://.godot/imported/rnddnd_font_grenzegotisch_bold_v1.ttf-bf8334fedb52c4f99efa9c0607b328cf.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/rnddnd_font_cinzel_v1.ttf"
-dest_files=["res://.godot/imported/rnddnd_font_cinzel_v1.ttf-8862859ec3353ac2fcfdb334dbe835b4.fontdata"]
+source_file="res://assets/fonts/rnddnd_font_grenzegotisch_bold_v1.ttf"
+dest_files=["res://.godot/imported/rnddnd_font_grenzegotisch_bold_v1.ttf-bf8334fedb52c4f99efa9c0607b328cf.fontdata"]
 
 [params]
 
@@ -33,4 +33,6 @@ compress=true
 preload=[]
 language_support={}
 script_support={}
-opentype_features={}
+opentype_features={
+1819178349: 1
+}

@@ -102,19 +102,20 @@ func _build() -> void:
 		head.offset_bottom = -40.0
 	var room_w := 460.0 if not wide else get_viewport_rect().size.x - 2.0 * in_from - 444.0
 	head.add_child(_game_name(room_w))
-	var tag := UI.label("THE CELLAR DOOR", 19)
+	var tag := UI.label("The Cellar Door", 19)
 	tag.add_theme_font_override("font", UI.head())
 	tag.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
-	tag.add_theme_constant_override("outline_size", 8)
+	tag.add_theme_constant_override("outline_size", 10)
 	head.add_child(tag)
 	var save: Node = get_node("/root/Save")
 	if save.exists():
 		var d: Dictionary = save.read()
-		col.add_child(UI.button("CONTINUE  (ROUND %d)" % int(d.get("round", 1)), func(): _play(true), 88))
-	col.add_child(UI.button("PLAY SOLO", solo, 88 if not save.exists() else UI.MIN_TOUCH))
-	col.add_child(UI.button("PLAY WITH FRIENDS", friends, 88 if not save.exists() else UI.MIN_TOUCH))
-	col.add_child(UI.button("SETTINGS", func(): SettingsSheet.open(self)))
-	col.add_child(UI.button("REPORT A BUG", func(): BugReport.open(self)))
+		col.add_child(UI.lit(UI.button("Continue  (round %d)" % int(d.get("round", 1)), func(): _play(true), 88)))
+	var alone := UI.button("Play solo", solo, 88 if not save.exists() else UI.MIN_TOUCH)
+	col.add_child(alone if save.exists() else UI.lit(alone))
+	col.add_child(UI.button("Play with friends", friends))
+	col.add_child(UI.button("Settings", func(): SettingsSheet.open(self)))
+	col.add_child(UI.button("Report a bug", func(): BugReport.open(self)))
 	var ver := UI.label(Config.version_label(), 18, UI.DIM)
 	ver.name = "Version"
 	ver.anchor_top = 1.0
@@ -142,7 +143,7 @@ func _build() -> void:
 func _game_name(room_w: float) -> Control:
 	var tex: Texture2D = load(LOGO) if not UI.contrast() and ResourceLoader.exists(LOGO) else null
 	if tex == null:
-		var l := UI.label(Config.game_title().to_upper(), 46, UI.ACCENT)
+		var l := UI.label(Config.game_title().to_upper(), 58, UI.ACCENT)
 		l.name = "GameName"
 		l.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
 		l.add_theme_constant_override("outline_size", 10)
@@ -178,17 +179,18 @@ func _close() -> void:
 func solo() -> void:
 	_close()
 	_box = UI.sheet(self)
-	_box.add_child(UI.label("PICK YOUR GAME MASTER", 26, UI.ACCENT))
+	_box.add_child(UI.label("Pick your game master", 26, UI.ACCENT))
 	_box.add_child(UI.label("A robot, and proud of it. Same dice whoever you pick.", 17, UI.DIM))
 	for p in ["torch", "enabler", "host"]:
 		var persona: String = p
-		var b := UI.button("%s\n%s" % [str(Narrator.PERSONAS[p].name).to_upper(), Narrator.PERSONAS[p].blurb], func():
+		var b := UI.button("", func():
 			get_node("/root/Save").clear()
 			get_node("/root/Net").start_solo(persona)
 			get_node("/root/Loader").go("res://scenes/game.tscn"), 96)
-		b.add_theme_font_size_override("font_size", UI.font_size(19))
+		var wide := UI.is_wide(self)
+		UI.words(b, str(Narrator.PERSONAS[p].name), str(Narrator.PERSONAS[p].blurb), 27, 19, 350.0 if wide else 390.0, 80.0)
 		_box.add_child(b)
-	_box.add_child(UI.button("BACK", _close))
+	_box.add_child(UI.button("Back", _close))
 
 
 ## The table this browser tab was opened from: {host, ws, session} (the host phone's own link on
@@ -216,10 +218,10 @@ static func parse_table_link(host: String, origin: String, query: String) -> Dic
 func friends() -> void:
 	_close()
 	_box = UI.sheet(self)
-	_box.add_child(UI.label("PLAY WITH FRIENDS", 26, UI.ACCENT))
+	_box.add_child(UI.label("Play with friends", 26, UI.ACCENT))
 	if OS.has_feature("web") and web_table().is_empty():
 		_box.add_child(UI.label("Open this page by scanning the code on the host's phone or on the TV. A browser can join a table but cannot open one.", 19))
-		_box.add_child(UI.button("BACK", _close))
+		_box.add_child(UI.button("Back", _close))
 		return
 	var line := LineEdit.new()
 	line.name = "Name"
@@ -231,19 +233,19 @@ func friends() -> void:
 	# Slice 2: a friend far away gives you the 6-letter code from their lobby.
 	var code_line := LineEdit.new()
 	code_line.name = "TableCodeInput"
-	code_line.placeholder_text = "Friend far away? Their table code"
+	code_line.placeholder_text = "A far friend's table code"
 	code_line.max_length = 6
 	code_line.text = _code
 	code_line.custom_minimum_size = Vector2(0, UI.MIN_TOUCH)
 	if not OS.has_feature("web") and get_node("/root/Net").server_base() != "":
 		_box.add_child(code_line)
-	for r in [["I'M A PLAYER", "player"], ["I'M THE GAME MASTER", "dm"], ["THIS IS THE TABLE SCREEN (TV)", "tv"]]:
+	for r in [["I'm a player", "player"], ["I'm the game master", "dm"], ["This is the table screen (TV)", "tv"]]:
 		var role: String = r[1]
 		_box.add_child(UI.button(r[0], func():
 			_name = line.text.strip_edges()
 			_code = code_line.text.strip_edges().to_lower()
 			_find(role), 88 if role == "player" else UI.MIN_TOUCH))
-	_box.add_child(UI.button("BACK", _close))
+	_box.add_child(UI.button("Back", _close))
 
 
 func _find(role: String) -> void:
@@ -264,9 +266,9 @@ func _find(role: String) -> void:
 		get_node("/root/Loader").go("res://scenes/game.tscn")
 		return
 	_box = UI.sheet(self)
-	_box.add_child(UI.label("LOOKING FOR A TABLE...", 26, UI.ACCENT))
+	_box.add_child(UI.label("Looking for a table...", 26, UI.ACCENT))
 	_box.add_child(UI.label("Everyone on the same Wi-Fi or hotspot. If nobody has opened a table, the strongest phone opens it.", 18, UI.DIM))
-	_box.add_child(UI.button("CANCEL", func():
+	_box.add_child(UI.button("Cancel", func():
 		net.stop()
 		_close()))
 	net.seek(role == "tv")
@@ -285,9 +287,9 @@ func _on_seek(result: Dictionary) -> void:
 	else:
 		_close()
 		_box = UI.sheet(self)
-		_box.add_child(UI.label("NO TABLE FOUND", 26, UI.ACCENT))
+		_box.add_child(UI.label("No table found", 26, UI.ACCENT))
 		_box.add_child(UI.label("The table screen cannot open a table. Start one on a phone first, then try again.", 19))
-		_box.add_child(UI.button("OK", _close, 88))
+		_box.add_child(UI.lit(UI.button("OK", _close, 88)))
 		return
 	_close()
 	get_node("/root/Loader").go("res://scenes/game.tscn")

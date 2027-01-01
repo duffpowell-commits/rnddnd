@@ -10,9 +10,9 @@ const StudioSplash = preload("res://branding/studio_splash.gd")
 static func open(parent: Node) -> VBoxContainer:
 	var s: Node = parent.get_node("/root/Settings")
 	var box := UI.sheet(parent, 500)
-	box.add_child(UI.label("SETTINGS", 28, UI.ACCENT))
+	box.add_child(UI.label("Settings", 28, UI.ACCENT))
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 600 if not UI.is_wide(parent) else 290)
+	scroll.custom_minimum_size = Vector2(0, 600 if not UI.is_wide(parent) else 320)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scroll)
 	var col := VBoxContainer.new()
@@ -20,37 +20,37 @@ static func open(parent: Node) -> VBoxContainer:
 	col.add_theme_constant_override("separation", UI.GAP)
 	scroll.add_child(col)
 
-	_slider(col, s, "MASTER VOLUME", "master", 0.0, 1.0)
-	_slider(col, s, "MUSIC", "music", 0.0, 1.0)
-	_toggle(col, s, "GAME MUSIC", "game_music")
-	_slider(col, s, "SOUND EFFECTS", "sfx", 0.0, 1.0)
-	_slider(col, s, "BRIGHTNESS", "gamma", 0.6, 1.6)
-	_toggle(col, s, "VIBRATION", "vibration")
-	var text_b := UI.button("TEXT SIZE: " + s.text_name())
+	_slider(col, s, "Master volume", "master", 0.0, 1.0)
+	_slider(col, s, "Music", "music", 0.0, 1.0)
+	_toggle(col, s, "Game music", "game_music")
+	_slider(col, s, "Sound effects", "sfx", 0.0, 1.0)
+	_slider(col, s, "Brightness", "gamma", 0.6, 1.6)
+	_toggle(col, s, "Vibration", "vibration")
+	var text_b := UI.button("Text size: " + s.text_name().to_lower())
 	text_b.name = "text_size"
 	text_b.pressed.connect(func():
 		s.set_value("text_size", (int(s.get_value("text_size")) + 1) % s.TEXT_SCALES.size())
 		_reopen(box, parent, "text_size"))
 	col.add_child(text_b)
-	_toggle(col, s, "SUBTITLES", "subtitles")
-	_toggle(col, s, "HIGH CONTRAST", "high_contrast", func(): _reopen(box, parent, "high_contrast"))
-	_toggle(col, s, "COLORBLIND COLORS", "colorblind")
-	_toggle(col, s, "LEFT-HANDED CONTROLS", "left_handed")
-	_toggle(col, s, "INVERT LOOK", "invert_y")
-	_slider(col, s, "LOOK SENSITIVITY", "sensitivity", 0.3, 2.0)
-	var q_b := UI.button("GRAPHICS: " + Quality.NAMES[maxi(int(s.get_value("tier")), 0)])
+	_toggle(col, s, "Subtitles", "subtitles")
+	_toggle(col, s, "High contrast", "high_contrast", func(): _reopen(box, parent, "high_contrast"))
+	_toggle(col, s, "Colorblind colors", "colorblind")
+	_toggle(col, s, "Left-handed controls", "left_handed")
+	_toggle(col, s, "Invert look", "invert_y")
+	_slider(col, s, "Look sensitivity", "sensitivity", 0.3, 2.0)
+	var q_b := UI.button("Graphics: " + Quality.NAMES[maxi(int(s.get_value("tier")), 0)].to_lower())
 	q_b.name = "tier"
 	q_b.pressed.connect(func():
 		s.set_value("tier_by_hand", true)
 		Quality.apply(parent.get_tree(), (maxi(int(s.get_value("tier")), 0) + 1) % 3)
-		q_b.text = "GRAPHICS: " + Quality.NAMES[int(s.get_value("tier"))])
+		q_b.text = "Graphics: " + Quality.NAMES[int(s.get_value("tier"))].to_lower())
 	col.add_child(q_b)
-	_toggle(col, s, "CONTROLS LEGEND", "show_legend")
-	_toggle(col, s, "BATTERY SAVER", "battery_saver")
-	_toggle(col, s, "SHARE ANONYMOUS STATS", "share_stats")
-	col.add_child(UI.button("CONTROLS", func(): open_controls(parent)))
-	col.add_child(UI.button("CREDITS", func(): _open_credits(parent)))
-	box.add_child(UI.button("DONE", func(): UI.close_sheet(box)))
+	_toggle(col, s, "Controls legend", "show_legend")
+	_toggle(col, s, "Battery saver", "battery_saver")
+	_toggle(col, s, "Share anonymous stats", "share_stats")
+	col.add_child(UI.button("Controls", func(): open_controls(parent)))
+	col.add_child(UI.button("Credits", func(): _open_credits(parent)))
+	UI.foot(box, [UI.lit(UI.button("Done", func(): UI.close_sheet(box), 76))])
 	if UI.is_wide(parent):
 		UI.two_up(col)
 	return box
@@ -58,9 +58,9 @@ static func open(parent: Node) -> VBoxContainer:
 
 static func _open_credits(parent: Node) -> void:
 	var box := UI.sheet(parent, 500)
-	box.add_child(UI.label("CREDITS", 28, UI.ACCENT))
+	box.add_child(UI.label("Credits", 28, UI.ACCENT))
 	box.add_child(UI.label("Published by " + StudioSplash.PUBLISHER))
-	box.add_child(UI.button("DONE", func(): UI.close_sheet(box)))
+	UI.foot(box, [UI.lit(UI.button("Done", func(): UI.close_sheet(box), 76))])
 
 
 ## Rebuilt in the new look, with the button you pressed still under your finger (Vig, Dec 23 2026: it jumped back to the top).
@@ -80,11 +80,11 @@ static func _reopen(box: VBoxContainer, parent: Node, key: String) -> void:
 
 
 static func _toggle(col: Control, s: Node, title: String, key: String, after: Callable = Callable()) -> void:
-	var b := UI.button(title + ": " + ("ON" if s.get_value(key) else "OFF"))
+	var b := UI.button(title + ": " + ("on" if s.get_value(key) else "off"))
 	b.name = key
 	b.pressed.connect(func():
 		s.set_value(key, not s.get_value(key))
-		b.text = title + ": " + ("ON" if s.get_value(key) else "OFF")
+		b.text = title + ": " + ("on" if s.get_value(key) else "off")
 		if after.is_valid():
 			after.call())
 	col.add_child(b)
@@ -108,7 +108,7 @@ static func _slider(col: Control, s: Node, title: String, key: String, lo: float
 static func open_controls(parent: Node) -> VBoxContainer:
 	var c: Node = parent.get_node("/root/Controls")
 	var box := UI.sheet(parent, 500)
-	box.add_child(UI.label("CONTROLS", 28, UI.ACCENT))
+	box.add_child(UI.label("Controls", 28, UI.ACCENT))
 	var hint := UI.label("Tap an action, then press a key or pad button", 18, UI.DIM)
 	box.add_child(hint)
 	for a in c.ACTIONS:
@@ -123,11 +123,11 @@ static func open_controls(parent: Node) -> VBoxContainer:
 				hint.text = "Saved"
 			box.add_child(cap))
 		box.add_child(b)
-	box.add_child(UI.button("RESET TO DEFAULTS", func():
+	box.add_child(UI.button("Reset to defaults", func():
 		c.reset()
 		UI.close_sheet(box)
 		open_controls(parent)))
-	box.add_child(UI.button("DONE", func(): UI.close_sheet(box)))
+	UI.foot(box, [UI.lit(UI.button("Done", func(): UI.close_sheet(box), 76))])
 	return box
 
 

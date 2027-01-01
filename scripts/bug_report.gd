@@ -44,7 +44,7 @@ static func issue_url(text: String) -> String:
 
 static func open(parent: Node) -> VBoxContainer:
 	var box := UI.sheet(parent, 480)
-	box.add_child(UI.label("REPORT A BUG", 28, UI.ACCENT))
+	box.add_child(UI.label("Report a bug", 28, UI.ACCENT))
 	box.add_child(UI.label("What went wrong? Build and phone details are added for you.", 18, UI.DIM))
 	var note := TextEdit.new()
 	note.custom_minimum_size = Vector2(0, 200 if not UI.is_wide(parent) else 130)
@@ -53,12 +53,12 @@ static func open(parent: Node) -> VBoxContainer:
 	note.add_theme_font_size_override("font_size", UI.font_size(20))
 	box.add_child(note)
 	var status := UI.label("", 18, UI.DIM)
-	box.add_child(UI.button("SEND (OPENS GITHUB)", func():
+	box.add_child(UI.button("Send (opens GitHub)", func():
 		OS.shell_open(issue_url(report_text(note.text, parent.get_tree())))
 		UI.close_sheet(box)))
-	box.add_child(UI.button("COPY TO TEXT IT", func():
+	box.add_child(UI.button("Copy to text it", func():
 		DisplayServer.clipboard_set(report_text(note.text, parent.get_tree()))
 		status.text = "Copied. Paste it in a text.")) 
 	box.add_child(status)
-	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box)))
+	UI.foot(box, [UI.lit(UI.button("Close", func(): UI.close_sheet(box), 76))])
 	return box

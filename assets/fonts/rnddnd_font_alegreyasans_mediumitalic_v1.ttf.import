@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://d10yrfemdm44c"
-path="res://.godot/imported/rnddnd_font_imfell_v1.ttf-83339ccf0ebf9f676339f5bebcb104e3.fontdata"
+uid="uid://cjc2cvmjcows2"
+path="res://.godot/imported/rnddnd_font_alegreyasans_mediumitalic_v1.ttf-a7f065e9f04d1a049894f8a79b87275b.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/rnddnd_font_imfell_v1.ttf"
-dest_files=["res://.godot/imported/rnddnd_font_imfell_v1.ttf-83339ccf0ebf9f676339f5bebcb104e3.fontdata"]
+source_file="res://assets/fonts/rnddnd_font_alegreyasans_mediumitalic_v1.ttf"
+dest_files=["res://.godot/imported/rnddnd_font_alegreyasans_mediumitalic_v1.ttf-a7f065e9f04d1a049894f8a79b87275b.fontdata"]
 
 [params]
 
@@ -33,4 +33,6 @@ compress=true
 preload=[]
 language_support={}
 script_support={}
-opentype_features={}
+opentype_features={
+1819178349: 1
+}

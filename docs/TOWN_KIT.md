@@ -77,7 +77,13 @@ All fifteen on the pick screen: `docs/renders/town_outfits.jpg`.
 
 ## The logo
 `python3 tools/town/src/logo.py /tmp/logo.png` draws a quick one in about 5 seconds; its first lines say how to make the real file. It needs
-pip's `bpy` (Blender as a Python module), `fonttools` and `pillow`. Each run comes out the same (fixed seed).
+pip's `bpy` (Blender as a Python module), `fonttools` and `pillow`. Its letters are Cinzel, in `tools/town/src/fonts/`. Each run comes out the same (fixed seed).
+
+## The interface
+Cloth, paper and wax for every button and panel, in two renders of about a minute each (pip's `bpy`, `pillow`, `numpy`):
+`python3 tools/town/src/ui_pieces.py a /tmp/ui 32`, the same with `b`, then `cut`, which writes `assets/ui/rnddnd_ui_*_v1.webp`. Two picture pixels to a canvas unit.
+`scripts/ui_piece.gd` knows each piece's margins and sews the seam in code, so a wide button gets more stitches, not longer ones. A new piece: a row in
+`CUT` and its shape in `ui_pieces.py`, a row in `KINDS` in `ui_piece.gd`; the rule tests check its picture, its seam and the colour words stand on.
 
 ## The app icon
 A drowned guest with the logo's torch (Duff's pick, Jan 1 2027): the game's own `body_guest` and the torch from `logo.py`. `assets/launcher/` holds the

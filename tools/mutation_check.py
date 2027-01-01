@@ -29,8 +29,13 @@ MUTS = [
  ("a typed name is renamed on pick", "scripts/rnd_rules.gd", '	if bool(a.get("auto_name", false)):', '	if true:'),
  ("a picked hero keeps the old body", "scripts/rnd_room_view.gd", "(str(_actors[id].cls) != str(a.cls) or int(_actors[id].look) != Growth.look_of(a)):", "false:"),
  # Marks a player can read, and a tester's saves (Dec 24 2026)
- ("a mark still to earn is a tall box again", "scripts/hero_growth.gd", 'if what == "todo":', 'if false:'),
- ("tonight's marks look like the old ones", "scripts/hero_growth.gd", 'if what == "new" else (floor_y - 2.0) * 0.62', 'if false else (floor_y - 2.0) * 0.62'),
+ ("a mark still to earn looks like tonight's", "scripts/hero_growth.gd", '(1.0 if what == "new" else 0.72)', '1.0'),
+ ("the marks of a rank run into the next one", "scripts/hero_growth.gd", 'var wide := 0.8 ', 'var wide := 0.0 '),
+ # The interface (Jan 1 2027)
+ ("paper gets the room's pale words", "scripts/ui.gd", '"paper": [PAPER_INK, PAPER_DIM, WINE]', '"paper": [INK, DIM, ACCENT]'),
+ ("a long word splits on the seal", "scripts/ui.gd", 'ok = ok and (one[0] == sub or ', 'ok = ok and (true or '),
+ ("a wide button has long stitches", "scripts/ui_piece.gd", 'var n := maxi(1, roundi(a.distance_to(b) / STITCH))', 'var n := 6'),
+ ("words on a lit button stay pale", "scripts/ui.gd", 't.set_color(c, "Lit", lit_ink)', 't.set_color(c, "Lit", ink())'),
  ("a seasoned look needs one rank more", "scripts/rnd_growth.gd", 'n >= LOOK_AT[0]', 'n > LOOK_AT[0]'),
  # Squeezed paint in a finished build (Dec 24 2026)
  ("a squeezed file is never opened", "scripts/small_paint.gd", 'if FileAccess.file_exists(path + EXT):', 'if false:'),

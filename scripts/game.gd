@@ -25,7 +25,7 @@ const Narrator = preload("res://scripts/rnd_narrator.gd")
 const NetScript = preload("res://scripts/rnd_net.gd")
 
 const ENDINGS := {
-	"cleared": ["THE CELLAR IS QUIET", "good"], "slipped": ["YOU SLIPPED AWAY", "info"], "fallen": ["THE CELLAR KEEPS YOU", "bad"]}
+	"cleared": ["The cellar is quiet", "good"], "slipped": ["You slipped away", "info"], "fallen": ["The cellar keeps you", "bad"]}
 const HAND_HINT := {"torch": "see further", "blade": "hit easier", "lockpick": "opens the chest", "empty": "one more step"}
 const WHISPERS := ["You notice something the others missed.", "Someone here is lying.", "Check the closet. Alone."]
 ## Dark corners in first person, and a red edge for a moment when you are hit (shape: it closes in).
@@ -58,8 +58,13 @@ var held_wide := false                     # a phone (or a laptop) held sideways
 var _edge := 24.0                          # how far in from the sides the controls sit (UI.edge: clear of the camera hole)
 var _top := 30.0
 var corners: Array[Control] = []           # the two thumb clusters of a sideways phone, left then right
+var talk: VBoxContainer                     # the GM's letter, and under it a patch of cloth with what only you hear
+var letter: PanelContainer
+var aside: PanelContainer
 var say_label: Label
 var whisper_label: Label
+var aside_label: Label                     # over the whisper: whose ears it is for
+var glow: TextureRect                      # lamplight on the floor round a lit seal
 var offline_label: Label                   # over the story: the robot DM is on its built-in lines (Vig, Dec 23 2026)
 var dice_box: PanelContainer
 var dice_label: Label
@@ -211,9 +216,9 @@ func _on_view() -> void:
 			if is_instance_valid(sheet_box):
 				UI.close_sheet(sheet_box)
 			sheet_box = UI.sheet(self)
-			sheet_box.add_child(UI.label("TABLE CHANGED", 30, UI.ACCENT))
+			sheet_box.add_child(UI.label("Table changed", 30, UI.ACCENT))
 			sheet_box.add_child(UI.label(_net.refusal, 22))
-			sheet_box.add_child(UI.button("TITLE", quit_to_title))
+			sheet_box.add_child(UI.button("Title", quit_to_title))
 		return
 	_bind_client()
 	_sleep_sheet()
@@ -267,10 +272,10 @@ func _sleep_sheet() -> void:
 func _open_sleep() -> void:
 	_sleep_box = UI.sheet(self)
 	_sleep_box.name = "SleepSheet"
-	_sleep_box.add_child(UI.label("THE TABLE FELL ASLEEP", 28, UI.ACCENT))
+	_sleep_box.add_child(UI.label("The table fell asleep", 28, UI.ACCENT))
 	_sleep_box.add_child(UI.label("Nobody played for a while. Friends who are not in the room can't join until you wake the table.", 18))
-	_sleep_box.add_child(UI.button("WAKE THE TABLE", func(): _net.relay.play_on(), 88))
-	_sleep_box.add_child(UI.button("NOT NOW", func(): UI.close_sheet(_sleep_box)))
+	_sleep_box.add_child(UI.lit(UI.button("Wake the table", func(): _net.relay.play_on(), 88)))
+	_sleep_box.add_child(UI.button("Not now", func(): UI.close_sheet(_sleep_box)))
 
 
 func _layout(sig: String) -> void:
@@ -294,36 +299,42 @@ func _layout(sig: String) -> void:
 	held_wide = wide and role() != "tv"
 	_edge = UI.edge(self) if held_wide else 24.0
 	_top = 14.0 if held_wide else 30.0
-	var pause_btn := UI.button("PAUSE", pause)
-	pause_btn.name = "Pause"
-	_pause_btn = pause_btn
-	_corner(pause_btn, left, 150)
+	if _story_side():
+		_ribbon()
+	else:
+		_pause_btn = UI.sign_button("pause", "Pause", pause, 40.0)
+		_pause_btn.name = "Pause"
+		_corner(_pause_btn, left, UI.MIN_TOUCH)
 	var legend := ControlsLegend.make(["pause"])
 	legend.name = "Legend"
 	legend.top = _top + UI.MIN_TOUCH + 12
 	hud.add_child(legend)
 	banner = UI.label("", 21, UI.ACCENT)
 	banner.anchor_right = 1.0
-	banner.offset_left = 166 + _edge
-	banner.offset_right = -166 - _edge
+	banner.offset_left = 88 + _edge
+	banner.offset_right = -88 - _edge
 	banner.offset_top = _top
-	banner.offset_bottom = _top + UI.MIN_TOUCH
+	banner.offset_bottom = _top + (UI.MIN_TOUCH if role() != "tv" else 98)
 	banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if held_wide:                                                  # it stands on the room itself
 		banner.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
-		banner.add_theme_constant_override("outline_size", 9)
+		banner.add_theme_constant_override("outline_size", 11)
 	hud.add_child(banner)
 	var subs: Node = get_node("/root/Subs")
-	if _story_side():                                              # captions stand on the left thumb's buttons, short of the lantern
-		subs.dock(_edge, _edge + _corner_w(false, CORNER_L), STORY_LOW)
+	if _story_side():                                              # captions stand in the gap over one thumb's buttons, short of what you hold
+		if left:
+			subs.dock(size.x * 0.5 + 254.0, size.x - _edge, LOOK_TOP - 6.0)      # right of the sword's guard
+		else:
+			subs.dock(_edge, _edge + _corner_w(false, CORNER_L), LOOK_TOP - 6.0)
 	else:
 		subs.place(0.5)                                            # clear of the control deck and the dice strip
-	if _story_side():                                              # what you hold stands in the middle: the words keep to the far corner
-		banner.anchor_left = 0.0 if left else 0.5
-		banner.anchor_right = 0.5 if left else 1.0
-		banner.offset_left = _edge if left else STORY_IN
-		banner.offset_right = -STORY_IN - 60.0 if left else -_edge
+	if _story_side():                                              # only for trouble here: whose turn it is stands on the buttons themselves
+		banner.anchor_left = 0.5
+		banner.anchor_right = 0.5
+		banner.offset_left = _strip_left()
+		banner.offset_right = STRIP_END
+		banner.visible = false
 	if not wide or (held_wide and role() == "dm"):
 		# Dec 22 fix: the turn order used to wrap inside the banner and hide behind the story card.
 		# On a phone it gets its own line in the gap above that card, cut with "..." if it is long.
@@ -348,43 +359,52 @@ func _layout(sig: String) -> void:
 	if _story_side():                                              # the top row between PAUSE and the turn banner is free
 		toast.anchor_left = 0.5
 		toast.anchor_right = 0.5
-		toast.offset_left = _strip_left(left)
-		toast.offset_right = 50.0
+		toast.offset_left = _strip_left()
+		toast.offset_right = STRIP_END
 		toast.offset_top = _top
 		toast.offset_bottom = _top + UI.MIN_TOUCH
 		toast.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		toast.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.03))
-		toast.add_theme_constant_override("outline_size", 9)
+		toast.add_theme_constant_override("outline_size", 11)
 	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(toast)
 	if view.is_empty():
 		return
 	var phase := str(view.phase)
 	# Narration card: one or two short lines, never a wall of text (Blitzo #3 hard no).
-	var talk := PanelContainer.new()
+	var on_tv := role() == "tv"
+	talk = VBoxContainer.new()
 	talk.name = "Talk"
 	talk.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tb := UI.box(Color(UI.panel_color(), 0.86), Color(UI.BRASS_DIM, 0.9) if not UI.contrast() else Color.WHITE, 1, 10)
-	tb.content_margin_left = 18
-	tb.content_margin_right = 18
-	tb.content_margin_top = 10
-	tb.content_margin_bottom = 10
-	talk.add_theme_stylebox_override("panel", tb)
+	talk.add_theme_constant_override("separation", -7)             # the cloth is pinned over the letter's foot
+	letter = PanelContainer.new()
+	letter.name = "Letter"
+	letter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	letter.theme = UI.theme("paper")
+	letter.add_theme_stylebox_override("panel", UI.piece("paper", 26, 14))
+	talk.add_child(letter)
 	var tv_box := VBoxContainer.new()
 	tv_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	talk.add_child(tv_box)
-	offline_label = UI.label("OFFLINE GM", 20 if role() == "tv" else 14, UI.DIM)
+	tv_box.add_theme_constant_override("separation", 5)
+	letter.add_child(tv_box)
+	offline_label = UI.label("Offline GM", 24 if on_tv else 18, UI.ACCENT)
 	offline_label.name = "OfflineDM"
 	offline_label.visible = false
-	offline_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tv_box.add_child(offline_label)
-	say_label = UI.label("", 30 if role() == "tv" else 21)
-	say_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	say_label = UI.label("", SAY if not on_tv else 34)
+	say_label.add_theme_constant_override("line_spacing", 2)
 	tv_box.add_child(say_label)
-	whisper_label = UI.label("", 19, UI.key("info"))
+	var aside_box := UI.patch(talk, "cloth", 18, 12)
+	aside = aside_box.get_parent()
+	aside.name = "Aside"
+	aside_label = UI.label("", 18, UI.ACCENT)
+	aside_box.add_child(aside_label)
+	whisper_label = UI.label("", HUSH)
 	whisper_label.add_theme_font_override("font", UI.italic())
-	whisper_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tv_box.add_child(whisper_label)
+	aside_box.add_child(whisper_label)
+	for l: Label in [offline_label, say_label, aside_label, whisper_label]:
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	hud.add_child(talk)
 	# The dice: a die face that tumbles and lands, and one line that says what it meant. On a phone
 	# it sits just above the controls so the fight in the middle of the screen stays clear.
@@ -392,12 +412,8 @@ func _layout(sig: String) -> void:
 	dice_box.name = "Dice"
 	dice_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dice_box.visible = false
-	var db := UI.box(Color(UI.panel_color(), 0.94), UI.BRASS if not UI.contrast() else Color.WHITE, 2, 10)
-	db.content_margin_left = 12
-	db.content_margin_right = 14
-	db.content_margin_top = 10
-	db.content_margin_bottom = 10
-	dice_box.add_theme_stylebox_override("panel", db)
+	dice_box.theme = UI.theme("cloth")
+	dice_box.add_theme_stylebox_override("panel", UI.piece("cloth", 14, 12))
 	var drow := HBoxContainer.new()
 	drow.add_theme_constant_override("separation", 14)
 	drow.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -406,7 +422,7 @@ func _layout(sig: String) -> void:
 	face_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var big := role() == "tv"
 	face_box.custom_minimum_size = Vector2(96, 96) if big else Vector2(70, 70)
-	face_box.add_theme_stylebox_override("panel", UI.box(Color("0d0b11"), UI.ACCENT if not UI.contrast() else Color.WHITE, 3, 14))
+	face_box.add_theme_stylebox_override("panel", UI.box(Color("1d1020") if not UI.contrast() else Color.BLACK, UI.LAMP if not UI.contrast() else Color.WHITE, 3, 14))
 	die_face = UI.label("20", 44 if big else 32, UI.ACCENT)
 	die_face.name = "DieFace"
 	die_face.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -433,8 +449,8 @@ func _layout(sig: String) -> void:
 	if _story_side():                                              # up between PAUSE and your weapon: the tile ahead stays in sight
 		dice_box.anchor_left = 0.5
 		dice_box.anchor_right = 0.5
-		dice_box.offset_left = _strip_left(left)
-		dice_box.offset_right = 50.0
+		dice_box.offset_left = _strip_left()
+		dice_box.offset_right = STRIP_END
 		dice_box.offset_top = _top
 		dice_box.grow_vertical = Control.GROW_DIRECTION_END
 	elif held_wide:                                                # low in the middle, between the thumbs
@@ -472,8 +488,8 @@ func _layout(sig: String) -> void:
 	var solid: bool = not wide and phase in ["explore", "fight"] and role() in ["player", "dm"]
 	deck.set_meta("solid", solid)
 	var ds := StyleBoxFlat.new()
-	ds.bg_color = (Color.BLACK if UI.contrast() else Color("0d0b11")) if solid else Color(0, 0, 0, 0)
-	ds.border_color = Color.WHITE if UI.contrast() else UI.BRASS
+	ds.bg_color = (Color.BLACK if UI.contrast() else Color("1d1020")) if solid else Color(0, 0, 0, 0)
+	ds.border_color = Color.WHITE if UI.contrast() else UI.BRASS_DIM
 	ds.border_width_top = 2 if solid else 0
 	ds.content_margin_left = 20 if solid else 24
 	ds.content_margin_right = 20 if solid else 24
@@ -524,7 +540,7 @@ func _layout(sig: String) -> void:
 		talk.anchor_right = 1.0
 		talk.offset_left = STORY_IN
 		talk.offset_right = -_edge
-		talk.offset_top = _top + UI.MIN_TOUCH + 8
+		talk.offset_top = STORY_TOP
 		talk.grow_vertical = Control.GROW_DIRECTION_END
 	elif held_wide:
 		talk.offset_top = _top + UI.MIN_TOUCH + (32 if role() == "dm" else 6)
@@ -559,37 +575,80 @@ func _corner(b: Button, right: bool, w: int) -> void:
 
 ## Held sideways and playing: the story keeps to a column at the right, so your weapon, your lantern and whatever stands in front
 ## of you stay in the open at every text size (Vig, Dec 22 2026: at the largest text the card hid much of the blade).
-const STORY_IN := 198.0                    # from mid-screen; the widest weapon, the barbarian's axe, ends 189 in
-const STORY_LOW := 344.0                   # the card ends above that thumb's buttons
+const STORY_IN := 196.0                    # from mid-screen; the widest weapon, the barbarian's axe, ends 189 in
+const STORY_TOP := 18.0
+const STORY_LOW := 274.0                   # the letter and the cloth under it end above that thumb's buttons
+const STRIP_END := 50.0                    # the top strip, from the ribbon to just past the middle, short of your weapon: a roll, a notice
+const RIBBON := 95.0                       # the bookmark with PAUSE, MAP and SHEET: always at the left, the story always at the right
+const SAY := 27                            # the GM's words; UI.label adds 3
+const HUSH := 20
 func _story_side() -> bool:
 	return held_wide and role() == "player" and str(view.get("phase", "")) not in ["lobby", "opening"]
 
 
 ## The story in its column: the player's own text size, and smaller only when a long line wouldn't fit above the buttons.
 func _fit_story() -> void:
-	var w := size.x * 0.5 - STORY_IN - _edge - 36.0
-	var room := STORY_LOW - (_top + UI.MIN_TOUCH + 8.0) - 26.0
-	if offline_label.visible:
-		room -= offline_label.get_theme_font("font").get_height(offline_label.get_theme_font_size("font_size")) + 7.0
-	var words: Array[Label] = [say_label, whisper_label]
-	var px := [UI.font_size(23), UI.font_size(21)]                 # what UI.label gives them
-	while px[1] > 12:
+	var w := size.x * 0.5 - STORY_IN - _edge
+	var room := STORY_LOW - STORY_TOP - 1.0
+	var px := [UI.font_size(SAY + 3), UI.font_size(HUSH + 3), UI.font_size(21)]
+	while px[1] > 13:
 		var tall := 0.0
-		for i in 2:
-			if words[i].text != "":
-				var f: Font = words[i].get_theme_font("font")
-				var h := f.get_multiline_string_size(words[i].text, HORIZONTAL_ALIGNMENT_CENTER, w, px[i]).y
-				tall += h + 4.0 + roundf(h / f.get_height(px[i])) * words[i].get_theme_constant("line_spacing")
-		if tall <= room:
+		for side in [[letter, [[offline_label, px[2]], [say_label, px[0]]], 52.0, 28.0], [aside, [[aside_label, px[2]], [whisper_label, px[1]]], 36.0, 24.0]]:
+			if not side[0].visible:
+				continue
+			tall += side[3]
+			for one in side[1]:
+				if one[0].visible:
+					var f: Font = one[0].get_theme_font("font")
+					var h := f.get_multiline_string_size(one[0].text, HORIZONTAL_ALIGNMENT_LEFT, w - side[2], one[1]).y
+					tall += h + 5.0 + (roundf(h / f.get_height(one[1])) - 1.0) * one[0].get_theme_constant("line_spacing")
+		if tall <= room + (7.0 if letter.visible and aside.visible else 0.0):
 			break
-		px = [px[0] - 1, mini(px[1], px[0] - 2)]                     # the whisper stays a step smaller
-	for i in 2:
-		words[i].add_theme_font_size_override("font_size", px[i])
+		px = [px[0] - 1, mini(px[1], px[0] - 3), mini(px[2], maxi(px[0] - 4, 13))]      # the whisper stays a step smaller
+	for one in [[say_label, px[0]], [whisper_label, px[1]], [offline_label, px[2]], [aside_label, px[2]]]:
+		one[0].add_theme_font_size_override("font_size", one[1])
+
+
+## The bookmark: a ribbon hung from the top of the screen, with what you need least. One sign and two words, a seam between each.
+func _ribbon() -> void:
+	var strip := PanelContainer.new()
+	strip.name = "Ribbon"
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip.theme = UI.theme("cloth")
+	var cloth := UI.piece("ribbon", 7, 0)
+	cloth.content_margin_bottom = 30.0 if not UI.contrast() else 6.0
+	if not UI.contrast():
+		cloth.sews = PackedFloat32Array([84.0, 158.0])
+	strip.add_theme_stylebox_override("panel", cloth)
+	strip.offset_left = _edge
+	strip.offset_right = _edge + RIBBON
+	hud.add_child(strip)
+	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_theme_constant_override("separation", 2)
+	strip.add_child(col)
+	_pause_btn = UI.sign_button("pause", "Pause", pause, 38.0, 83)
+	_pause_btn.name = "Pause"
+	map_btn = UI.button("Eyes" if map_open else "Map", func():
+		map_open = not map_open
+		_on_view())
+	map_btn.name = "Map"
+	var sheet_btn := UI.button("Sheet", _sheet)
+	sheet_btn.name = "Sheet"
+	for b: Button in [_pause_btn, map_btn, sheet_btn]:
+		b.theme_type_variation = "Sign"
+		if b.text != "":
+			UI.fit_button(b, 27, RIBBON - 14.0, UI.MIN_TOUCH, 18.0)
+		col.add_child(b)
 
 
 ## A thumb's corner of a sideways phone: a stack of rows, the one you need most at the bottom.
 const CORNER_L := 264.0
 const CORNER_R := 284.0
+const DO_W := 191.0                        # END TURN's ribbon, and under it the seal
+const SEAL := Vector2(165, 175)
+const PANE := 88.0
+const LOOK_TOP := 424.0                    # where the two round panes begin
 ## A corner as wide as `most`, or as wide as what you hold leaves it: the sword's guard ends 243 right of the middle, the lantern 250
 ## left of it (a phone with a deep camera hole, or an old 16:9 one).
 func _corner_w(at_right: bool, most: float) -> float:
@@ -630,6 +689,7 @@ func _wide(b: Control) -> Control:
 func _card(parent: Node) -> VBoxContainer:
 	var p := PanelContainer.new()
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.theme = UI.theme("paper")
 	parent.add_child(p)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
@@ -680,7 +740,7 @@ func _big_code(text: String, words: String) -> void:
 	var box := UI.sheet(self)
 	box.add_child(UI.label(words.replace("\n", "  "), 20, UI.ACCENT))
 	box.add_child(_qr(text, int(minf(size.y - 250.0, 420.0))))
-	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box)))
+	box.add_child(UI.button("Close", func(): UI.close_sheet(box)))
 
 
 func _qr(text: String, px: int) -> TextureRect:
@@ -760,7 +820,7 @@ func _lobby_wide(bottom: VBoxContainer) -> void:
 	if picks:
 		_hero_pick(sides[1])
 	else:
-		sides[1].add_child(UI.label("THE GAME MASTER" if role() == "dm" else "YOUR SEAT", 22, UI.ACCENT))
+		sides[1].add_child(UI.label("The game master" if role() == "dm" else "Your seat", 22, UI.ACCENT))
 		sides[1].add_child(UI.label("You run the cellar. The players pick their heroes on their own phones." if role() == "dm" else "Waiting for a seat.", 19))
 	_lobby_start(sides[1].get_parent().get_parent().get_parent())
 
@@ -775,9 +835,9 @@ func _lobby_join(box: VBoxContainer) -> void:
 	var hosting: bool = _net.mode == "host"
 	var join: Dictionary = view.get("join", {})
 	if bool(view.get("solo", false)):
-		box.add_child(UI.label("SOLO TABLE", 26, UI.ACCENT))
+		box.add_child(UI.label("Solo table", 26, UI.ACCENT))
 	else:
-		box.add_child(UI.label("JOIN THIS TABLE", 26, UI.ACCENT))
+		box.add_child(UI.label("Join this table", 26, UI.ACCENT))
 		var codes := _row(box)
 		codes.alignment = BoxContainer.ALIGNMENT_CENTER
 		var wifi := str(join.get("wifi", ""))
@@ -795,35 +855,35 @@ func _lobby_join(box: VBoxContainer) -> void:
 		if remote != "" and size.x <= size.y:
 			code_px = mini(code_px, 160)                           # the invite toggle needs the room on a phone
 		if wifi != "":
-			codes.add_child(_code_col("WifiCode", wifi, "1  JOIN THE WI-FI\n%s" % str(join.get("ssid", "")), code_px, tiny))
+			codes.add_child(_code_col("WifiCode", wifi, "1  Join Wi-Fi\n%s" % str(join.get("ssid", "")), code_px, tiny))
 		if url != "":
-			codes.add_child(_code_col("TableCode", url, "%s  OPEN THE TABLE\n(phone camera)" % ("2" if wifi != "" else "SCAN:"), code_px, tiny))
+			codes.add_child(_code_col("TableCode", url, "%s  Open the table\n(phone camera)" % ("2" if wifi != "" else "Scan:"), code_px, tiny))
 		if remote != "":                                           # slice 2: friends who are not in the room
-			var r := _code_col("RemoteCode", remote, ("%d  " % n_codes if n_codes > 1 else "") + "FROM ANYWHERE\ncode %s" % str(join.get("code", "")).to_upper(), code_px, tiny)
+			var r := _code_col("RemoteCode", remote, ("%d  " % n_codes if n_codes > 1 else "") + "From anywhere\ncode %s" % str(join.get("code", "")).to_upper(), code_px, tiny)
 			codes.add_child(r)
 			if hosting:
 				# One tap off (Duff's lock). Seats already at the table keep their seats.
-				var off := UI.button("TURN OFF", func(): _net.set_invites(false))
+				var off := UI.button("Turn off", func(): _net.set_invites(false))
 				off.name = "Invites"
-				off.add_theme_font_size_override("font_size", UI.font_size(15))
+				off.add_theme_font_size_override("font_size", UI.font_size(18))
 				r.add_child(off)
 		elif hosting and _net.relay != null and _net.relay.online():
-			var on := UI.button("INVITE FROM ANYWHERE", func(): _net.set_invites(true))
+			var on := UI.button("Invite from anywhere", func(): _net.set_invites(true))
 			on.name = "Invites"
-			on.add_theme_font_size_override("font_size", UI.font_size(15))
+			on.add_theme_font_size_override("font_size", UI.font_size(20))
 			box.add_child(on)
 		if hosting and url == "":
-			box.add_child(UI.label("Phones with the app find this table by themselves.\nThe scan-to-join link needs the installed build.", 17, UI.DIM))
+			box.add_child(UI.label(UI.together("Phones with the app find this table by themselves.") + "\n" + UI.together("The scan-to-join link needs the installed build."), 17, UI.DIM))
 		if hosting and wifi == "":
-			box.add_child(UI.button("ADD THE WI-FI CODE", _wifi_sheet))
+			box.add_child(UI.button("Add the Wi-Fi code", _wifi_sheet))
 		if hosting and wifi != "":
-			box.add_child(UI.button("CHANGE WI-FI CODE", _wifi_sheet))
+			box.add_child(UI.button("Change Wi-Fi code", _wifi_sheet))
 
 
 func _lobby_seats(box: VBoxContainer) -> void:
 	var names: PackedStringArray = []
 	for s in view.get("seats", []):
-		var tag := "TABLE SCREEN" if s.role == "tv" else ("GAME MASTER" if s.role == "dm" else str(view.actors.get(str(s.actor), {}).get("cls", "hero")).to_upper())
+		var tag := "Table screen" if s.role == "tv" else ("Game master" if s.role == "dm" else str(view.actors.get(str(s.actor), {}).get("cls", "hero")).capitalize())
 		names.append("%s %s%s" % [tag, ("· " + str(s.name)) if str(s.name) != "" else "", "" if bool(s.on) else " (away)"])
 	var who := UI.label("\n".join(names), 19)
 	who.name = "Seats"
@@ -834,17 +894,17 @@ func _lobby_dm(box: VBoxContainer) -> void:
 	if str(view.dm) == "robot":
 		var p := str(view.persona)
 		var order := ["torch", "enabler", "host"]
-		box.add_child(UI.button("ROBOT GM: %s" % str(Narrator.PERSONAS[p].name).to_upper(), func():
+		box.add_child(UI.button("Robot GM: %s" % str(Narrator.PERSONAS[p].name), func():
 			_net.client.act({"t": "persona", "persona": order[(order.find(p) + 1) % 3]})))
 		box.add_child(UI.label(str(Narrator.PERSONAS[p].blurb), 17, UI.DIM))
 		var tone := str(view.get("tone", "spooky"))
 		var tones := ["family", "spooky", "grim"]
-		var tb := UI.button("TONE: %s" % TONE_NAMES.get(tone, tone).to_upper(), func():
+		var tb := UI.button("Tone: %s" % str(TONE_NAMES.get(tone, tone)), func():
 			_net.client.act({"t": "tone", "tone": tones[(tones.find(tone) + 1) % 3]}))
 		tb.name = "Tone"
 		box.add_child(tb)
 		if bool(view.get("live", false)):                          # the one part of the game that goes online
-			var live := UI.label("LIVE NARRATION  (*)  built-in lines if it drops", 16, UI.key("info"))
+			var live := UI.label("Live narration  (*)  built-in lines if it drops", 16, UI.key("info"))
 			live.name = "LiveDM"
 			box.add_child(live)
 		var note := ai_budget_note(view.get("ai", {}))
@@ -857,7 +917,7 @@ func _lobby_dm(box: VBoxContainer) -> void:
 func _lobby_start(box: Container) -> void:
 	var hosting: bool = _net.mode == "host"
 	if hosting or role() == "dm" or bool(view.get("solo", false)):
-		var go := UI.lit(UI.button("START", func(): _net.client.act({"t": "start"}), 88 if not held_wide else 76))
+		var go := UI.lit(UI.button("Start", func(): _net.client.act({"t": "start"}), 88 if not held_wide else 76))
 		go.name = "Start"
 		box.add_child(go)
 	else:
@@ -896,7 +956,7 @@ func _hero_classes() -> String:
 ## asks the table; a hero someone else has shows who has it and can't be tapped.
 func _hero_pick(box: VBoxContainer) -> void:
 	var mine := str(view.actors[me()].cls)
-	box.add_child(UI.label("YOUR HERO", 19, UI.ACCENT))
+	box.add_child(UI.label("Your hero", 19, UI.ACCENT))
 	var grid := HFlowContainer.new()                                 # three to a row, the last two in the middle
 	grid.name = "HeroPick"
 	grid.alignment = FlowContainer.ALIGNMENT_CENTER
@@ -920,7 +980,7 @@ func _hero_pick(box: VBoxContainer) -> void:
 		var b := HeroTile.make(h, holder, cls == mine, func(): _net.client.act({"t": "pick", "cls": cls}), look)
 		grid.add_child(b)
 	box.add_child(grid)
-	var line := UI.label("%s: %s" % [str(Rules.hero_info(mine).get("name", "")).to_upper(),
+	var line := UI.label("%s: %s" % [str(Rules.hero_info(mine).get("name", "")),
 		HeroGrowth.lobby_line(Rules.hero_info(mine), view.actors[me()].get("g", {}))], 17, UI.DIM)
 	line.name = "HeroLine"
 	box.add_child(line)
@@ -929,8 +989,8 @@ func _hero_pick(box: VBoxContainer) -> void:
 func _wifi_sheet() -> void:
 	var card: Dictionary = NetScript.HostNetwork.load_card()
 	var box := UI.sheet(self)
-	box.add_child(UI.label("WI-FI CODE", 28, UI.ACCENT))
-	box.add_child(UI.label("Turn on this phone's hotspot, then type its name and password here once. Friends scan the code to join it.", 18))
+	box.add_child(UI.label("Wi-Fi code", 28, UI.ACCENT))
+	box.add_child(UI.label(UI.together("Turn on this phone's hotspot, then type its name and password here once. Friends scan the code to join it."), 18))
 	var ssid := LineEdit.new()
 	ssid.placeholder_text = "Hotspot name"
 	ssid.text = str(card.ssid)
@@ -941,11 +1001,10 @@ func _wifi_sheet() -> void:
 	pw.text = str(card.pass)
 	pw.custom_minimum_size = Vector2(0, UI.MIN_TOUCH)
 	box.add_child(pw)
-	box.add_child(UI.button("SAVE", func():
+	UI.foot(box, [UI.button("Cancel", func(): UI.close_sheet(box), 76), UI.lit(UI.button("Save", func():
 		NetScript.HostNetwork.save_card(ssid.text.strip_edges(), pw.text)
 		_net.publish()
-		UI.close_sheet(box), 88))
-	box.add_child(UI.button("CANCEL", func(): UI.close_sheet(box)))
+		UI.close_sheet(box), 76))])
 
 
 # ---------------------------------------------------------------- opening (secret card + what's in your hand)
@@ -967,23 +1026,19 @@ func _opening(bottom: VBoxContainer) -> void:
 			c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			c.add_theme_constant_override("separation", 10)
 			cols.add_child(_wide(c))
-	own.add_child(UI.label("FOR YOUR EYES ONLY", 18, UI.key("info")))
-	var secret := UI.label(str(a.get("secret", "")), 21)
+	var secret := UI.secret(own, "For your eyes only", str(a.get("secret", "")))
 	secret.name = "Secret"
-	own.add_child(secret)
 	if str(a.hand) != "":
 		box.add_child(UI.label("In your hand: %s. Waiting for the others..." % Rules.HAND_NAMES[str(a.hand)], 19, UI.DIM))
 		return
-	box.add_child(UI.label("WHAT'S IN YOUR HAND?", 24, UI.ACCENT))
+	box.add_child(UI.label("What's in your hand?", 24, UI.ACCENT))
 	var rows := [_row(box), _row(box)]
 	for i in Rules.HANDS.size():
 		var item: String = Rules.HANDS[i]
 		var got := int(a.get("g", {}).get(item, 0))                 # how good this hero is with it already
-		var b := UI.button("%s%s\n%s" % [str(Rules.HAND_NAMES[item]).to_upper(), " %d" % got if got > 0 else "", HAND_HINT[item]], func(): _net.client.act({"t": "hand", "item": item}), 96)
+		var b := UI.button("", func(): _net.client.act({"t": "hand", "item": item}), 96)
 		b.name = "Hand_" + item
-		b.add_theme_font_size_override("font_size", UI.font_size(19))
-		if held_wide:
-			UI.fit_button(b, 19, (size.x - 2.0 * _edge) * 0.25 - 40.0, 96.0)
+		UI.words(b, "%s%s" % [Rules.HAND_NAMES[item], " %d" % got if got > 0 else ""], HAND_HINT[item], 28, 20, (size.x - 2.0 * _edge) * 0.25 - 50.0 if held_wide else size.x * 0.5 - 90.0, 78.0)
 		rows[i / 2].add_child(_wide(b))
 
 
@@ -994,93 +1049,97 @@ func _player_bar(bottom: VBoxContainer, left: bool) -> void:
 		_player_corners(left)
 		return
 	var r1 := _row(bottom)
-	var turn_l := UI.button("<", func(): _face(-1), 88)
+	var turn_l := UI.sign_button("left", "Turn left", func(): _face(-1), 44.0, 88)
 	turn_l.name = "TurnLeft"
 	turn_l.custom_minimum_size.x = 96
-	var turn_r := UI.button(">", func(): _face(1), 88)
+	var turn_r := UI.sign_button("right", "Turn right", func(): _face(1), 44.0, 88)
 	turn_r.name = "TurnRight"
 	turn_r.custom_minimum_size.x = 96
 	act_btn = UI.button("", _act, 88)
 	act_btn.name = "Act"
-	act_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART         # long labels and large text wrap; the row never runs off the screen
+	act_btn.theme_type_variation = "Lit"
 	r1.add_child(turn_l)
 	r1.add_child(_wide(act_btn))
 	r1.add_child(turn_r)
 	var r2 := _row(bottom)
-	map_btn = UI.button("EYES" if map_open else "MAP", func():
+	map_btn = UI.button("Eyes" if map_open else "Map", func():
 		map_open = not map_open
 		_on_view())
 	map_btn.name = "Map"
-	var sheet_btn := UI.button("SHEET", _sheet)
+	var sheet_btn := UI.button("Sheet", _sheet)
 	sheet_btn.name = "Sheet"
-	end_btn = UI.button("END TURN", func(): _net.client.act({"t": "end"}))
+	end_btn = UI.button("", func(): _net.client.act({"t": "end"}))
 	end_btn.name = "EndTurn"
 	var order: Array = [map_btn, sheet_btn, end_btn]
 	if left:
 		order.reverse()                                           # END TURN under the thumb that holds the phone
 	for b in order:
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		b.add_theme_font_size_override("font_size", UI.font_size(20))
+		b.add_theme_font_size_override("font_size", UI.font_size(23))
 		r2.add_child(_wide(b))
 
 
-## Held sideways: one thumb looks round and opens things, the other acts and ends the turn. Left-handed swaps them.
+## Held sideways: one thumb looks round (two lamplit panes), the other rolls, strikes and opens things (the seal) and ends the turn
+## (the ribbon over it). Left-handed swaps them. Over the map there is nothing to look round at, so the panes go.
 func _player_corners(left: bool) -> void:
-	if map_open:
-		_map_corners(left)
-		return
-	var look_w := _corner_w(left, CORNER_L)
-	var look := _thumbs(left, look_w)
-	var top := _row(look)
-	var low := _row(look)
-	for r: HBoxContainer in [top, low]:
-		r.add_theme_constant_override("separation", 10)
-	var half := (look_w - 10.0) * 0.5
-	map_btn = UI.button("EYES" if map_open else "MAP", func():
-		map_open = not map_open
-		_on_view())
-	map_btn.name = "Map"
-	var sheet_btn := UI.button("SHEET", _sheet)
-	sheet_btn.name = "Sheet"
-	for b: Button in [map_btn, sheet_btn]:
-		UI.fit_button(b, 20, half, UI.MIN_TOUCH)
-		top.add_child(_wide(b))
-	for d in [-1, 1]:
-		var b := UI.button("<" if d < 0 else ">", func(): _face(d), 96)
-		b.name = "TurnLeft" if d < 0 else "TurnRight"
-		low.add_child(_wide(b))
-	var do_w := _corner_w(not left, CORNER_R)
-	var do := _thumbs(not left, do_w)
-	end_btn = UI.button("END TURN", func(): _net.client.act({"t": "end"}))
+	var look := _thumbs(left, PANE * 2.0 + 16.0)
+	look.offset_bottom = -28.0
+	if not map_open:
+		var low := _row(look)
+		low.add_theme_constant_override("separation", 16)
+		for d in [-1, 1]:
+			var b := UI.sign_button("left" if d < 0 else "right", "Turn left" if d < 0 else "Turn right", func(): _face(d), 44.0, int(PANE))
+			b.name = "TurnLeft" if d < 0 else "TurnRight"
+			b.theme_type_variation = "Pane"
+			b.custom_minimum_size.x = PANE
+			low.add_child(b)
+	else:
+		look.offset_right = look.offset_left
+		look.visible = false
+	var do := _thumbs(not left, DO_W)
+	do.offset_bottom = -5.0
+	do.add_theme_constant_override("separation", 15)
+	end_btn = UI.button("", func(): _net.client.act({"t": "end"}))
 	end_btn.name = "EndTurn"
-	UI.fit_button(end_btn, 20, do_w, UI.MIN_TOUCH)
+	end_btn.theme_type_variation = "TailFlip" if left else "Tail"     # its notch to the middle of the screen
+	end_btn.custom_minimum_size.x = DO_W
 	do.add_child(end_btn)
-	act_btn = UI.button("", _act, 96)
+	act_btn = UI.button("", _act, int(SEAL.y))
 	act_btn.name = "Act"
-	act_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	act_btn.theme_type_variation = "Seal"
+	act_btn.custom_minimum_size.x = SEAL.x
+	act_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if left else Control.SIZE_SHRINK_END
 	do.add_child(act_btn)
+	glow = TextureRect.new()
+	glow.name = "Glow"
+	glow.texture = _glow_texture()
+	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glow.material = CanvasItemMaterial.new()
+	(glow.material as CanvasItemMaterial).blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	glow.visible = false
+	hud.add_child(glow)
+	hud.move_child(glow, 0)
+	var at := Vector2(_edge + SEAL.x * 0.5 if left else size.x - _edge - SEAL.x * 0.5, size.y - 74.0)
+	glow.position = at - Vector2(330, 220)
+	glow.size = Vector2(660, 440)
 
 
-## Over the map there is nothing to look round at: slimmer corners, so the map gets the width.
-func _map_corners(left: bool) -> void:
-	var look := _thumbs(left, 150.0)
-	map_btn = UI.button("EYES", func():
-		map_open = false
-		_on_view())
-	map_btn.name = "Map"
-	var sheet_btn := UI.button("SHEET", _sheet)
-	sheet_btn.name = "Sheet"
-	for b: Button in [sheet_btn, map_btn]:
-		UI.fit_button(b, 20, 150.0, UI.MIN_TOUCH)
-		look.add_child(b)
-	var do := _thumbs(not left, 200.0)
-	end_btn = UI.button("END TURN", func(): _net.client.act({"t": "end"}))
-	end_btn.name = "EndTurn"
-	UI.fit_button(end_btn, 20, 200.0, UI.MIN_TOUCH)
-	do.add_child(end_btn)
-	act_btn = UI.button("", _act, 96)
-	act_btn.name = "Act"
-	do.add_child(act_btn)
+static var _glow_tex: GradientTexture2D
+static func _glow_texture() -> Texture2D:
+	if _glow_tex == null:
+		_glow_tex = GradientTexture2D.new()
+		_glow_tex.width = 128
+		_glow_tex.height = 128
+		_glow_tex.fill = GradientTexture2D.FILL_RADIAL
+		_glow_tex.fill_from = Vector2(0.5, 0.5)
+		_glow_tex.fill_to = Vector2(1.0, 0.5)
+		var g := Gradient.new()
+		g.set_color(0, Color(0.34, 0.17, 0.06))
+		g.set_color(1, Color.BLACK)
+		g.add_point(0.45, Color(0.13, 0.06, 0.02))
+		_glow_tex.gradient = g
+	return _glow_tex
 
 
 func _face(turn: int) -> void:
@@ -1109,45 +1168,19 @@ func _sheet() -> void:
 		return
 	var a: Dictionary = view.actors[me()]
 	var box := UI.sheet(self)
-	var title := str(a.name).to_upper()
-	if str(a.name).to_lower() != str(a.cls):
-		title += "  (%s)" % str(a.cls).capitalize()
-	box.add_child(UI.label(title, 28, UI.ACCENT))
-	box.add_child(UI.label("Health %d of %d     Armour %d     To hit +%d" % [int(a.hp), int(a.hpm), int(a.get("ac", 0)), int(a.get("hit", 0))], 20))
-	var bag: Array = a.get("inv", [])
-	box.add_child(UI.label("Bag: " + (", ".join(PackedStringArray(bag)) if not bag.is_empty() else "empty"), 20))
-	var said: Container = box                                      # sideways: your secret on the left, your marks on the right,
-	var learned: Container = box                                   # so CLOSE stays on the screen at the largest text
-	if a.has("rec") and UI.is_wide(self):
-		var sides := HBoxContainer.new()
-		sides.name = "Sides"
-		sides.add_theme_constant_override("separation", 28)
-		said = VBoxContainer.new()
-		learned = VBoxContainer.new()
-		for side: Container in [said, learned]:
-			side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			side.add_theme_constant_override("separation", 10)
-			sides.add_child(side)
-		box.add_child(sides)
-	if a.has("rec"):                                               # tonight's marks count when the night ends
-		var now: Dictionary = a.rec.duplicate()
-		for s in a.get("learn", {}):
-			now[s] = mini(Growth.TOP, int(now.get(s, 0)) + int(a.learn[s]))
-		learned.add_child(HeroGrowth.rows(a.rec, now, str(a.get("hand", ""))))
-		var look := int(a.get("g", {}).get("look", 1))
-		var move: String = Growth.move_words(str(a.cls), look)
-		if move != "":
-			learned.add_child(UI.label("%s: %s" % [Growth.MOVES[str(a.cls)][0], move], 18, UI.ACCENT))
-	said.add_child(UI.label("FOR YOUR EYES ONLY", 18, UI.key("info")))
-	said.add_child(UI.label(str(a.get("secret", "")), 20))
+	var rec: Dictionary = a.get("rec", {})
+	var now := rec.duplicate()                                     # tonight's marks count when the night ends
+	for s in a.get("learn", {}):
+		now[s] = mini(Growth.TOP, int(now.get(s, 0)) + int(a.learn[s]))
+	HeroGrowth.sheet(box, a, rec, now, UI.is_wide(self))
 	var under: Array = []
 	if str(view.get("dm", "")) == "robot":                    # table safety: anyone can pull the robot DM's last line
-		var pull := UI.button("SKIP THE GM'S LAST LINE", func():
+		var pull := UI.button("Skip the GM's last line", func():
 			_net.client.act({"t": "pull_line"})
 			UI.close_sheet(box))
 		pull.name = "PullLine"
 		under.append(pull)
-	under.append(UI.button("CLOSE", func(): UI.close_sheet(box), 88))
+	under.append(UI.lit(UI.button("Close", func(): UI.close_sheet(box), 76)))
 	UI.foot(box, under)
 
 
@@ -1187,11 +1220,11 @@ func tap(p: Vector2) -> void:
 
 func _dm_bar(bottom: VBoxContainer) -> void:
 	var r := _row(bottom) if not held_wide else null
-	var w := UI.button("WHISPER", _dm_whisper, 88)
+	var w := UI.button("Whisper", _dm_whisper, 88)
 	w.name = "Whisper"
-	var s := UI.button("SAY", _dm_say, 88)
+	var s := UI.button("Say", _dm_say, 88)
 	s.name = "Say"
-	var t := UI.button("TOOLS", _dm_tools, 88)
+	var t := UI.button("Tools", _dm_tools, 88)
 	t.name = "Tools"
 	if held_wide:
 		var left: bool = _settings.get_value("left_handed")
@@ -1208,9 +1241,9 @@ func _dm_bar(bottom: VBoxContainer) -> void:
 
 func _dm_whisper() -> void:
 	var box := UI.sheet(self)
-	box.add_child(UI.label("WHISPER TO ONE PLAYER", 26, UI.ACCENT))
+	box.add_child(UI.label("Whisper to one player", 26, UI.ACCENT))
 	var line := LineEdit.new()
-	line.placeholder_text = "Type a whisper, or use a card below"
+	line.placeholder_text = "Your own whisper, or a card"
 	line.max_length = 140
 	line.custom_minimum_size = Vector2(0, UI.MIN_TOUCH)
 	box.add_child(line)
@@ -1229,15 +1262,14 @@ func _dm_whisper() -> void:
 			UI.close_sheet(box)
 	for w in WHISPERS:
 		var card := UI.button(w, func(): send.call(w))
-		card.add_theme_font_size_override("font_size", UI.font_size(18))
+		card.add_theme_font_size_override("font_size", UI.font_size(22))
 		box.add_child(card)
-	box.add_child(UI.button("SEND", func(): send.call(line.text), 88))
-	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box)))
+	UI.foot(box, [UI.button("Close", func(): UI.close_sheet(box), 76), UI.lit(UI.button("Send", func(): send.call(line.text), 76))])
 
 
 func _dm_say() -> void:
 	var box := UI.sheet(self)
-	box.add_child(UI.label("SAY TO THE TABLE", 26, UI.ACCENT))
+	box.add_child(UI.label("Say to the table", 26, UI.ACCENT))
 	var line := LineEdit.new()
 	line.placeholder_text = "One short line, in your own words"
 	line.max_length = 140
@@ -1252,37 +1284,36 @@ func _dm_say() -> void:
 		var card := UI.button(h, func():
 			_net.client.act({"t": "say", "text": h})
 			UI.close_sheet(box))
-		card.add_theme_font_size_override("font_size", UI.font_size(17))
+		card.add_theme_font_size_override("font_size", UI.font_size(22))
 		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(card)
-	box.add_child(UI.button("SAY IT", func():
+	UI.foot(box, [UI.button("Close", func(): UI.close_sheet(box), 76), UI.lit(UI.button("Say it", func():
 		if line.text.strip_edges() != "":
 			_net.client.act({"t": "say", "text": line.text})
-			UI.close_sheet(box), 88))
-	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box)))
+			UI.close_sheet(box), 76))])
 
 
 func _dm_tools() -> void:
 	var box := UI.sheet(self)
-	box.add_child(UI.label("GM TOOLS", 26, UI.ACCENT))
+	box.add_child(UI.label("GM tools", 26, UI.ACCENT))
 	var act := func(a: Dictionary):
 		_net.client.act(a)
 		UI.close_sheet(box)
-	box.add_child(UI.button("ROLL d20 (TABLE SEES IT)", func(): act.call({"t": "dm_roll", "sides": 20, "public": true})))
-	box.add_child(UI.button("ROLL d20 (BEHIND THE SCREEN)", func(): act.call({"t": "dm_roll", "sides": 20, "public": false})))
+	box.add_child(UI.button("Roll d20 (table sees it)", func(): act.call({"t": "dm_roll", "sides": 20, "public": true})))
+	box.add_child(UI.button("Roll d20 (behind the screen)", func(): act.call({"t": "dm_roll", "sides": 20, "public": false})))
 	if not bool(view.fight):
-		box.add_child(UI.button("START THE FIGHT", func(): act.call({"t": "start_fight"})))
-	box.add_child(UI.button("SKIP THIS TURN", func(): act.call({"t": "skip"})))
-	box.add_child(UI.button("PULL THE LAST GM LINE", func(): act.call({"t": "pull_line"})))
+		box.add_child(UI.button("Start the fight", func(): act.call({"t": "start_fight"})))
+	box.add_child(UI.button("Skip this turn", func(): act.call({"t": "skip"})))
+	box.add_child(UI.button("Pull the last GM line", func(): act.call({"t": "pull_line"})))
 	for id in view.actors:
 		var a: Dictionary = view.actors[id]
 		if a.kind == "mob" and bool(a.alive):
 			var mid: String = id
-			box.add_child(UI.button("SHOW %s HEALTH" % str(a.name).to_upper(), func(): act.call({"t": "reveal", "target": mid})))
+			box.add_child(UI.button("Show %s health" % str(a.name), func(): act.call({"t": "reveal", "target": mid})))
 		elif a.kind == "pc" and not bool(view.get("dm_marked", false)) and str(view.phase) in ["explore", "fight"]:
 			var to := str(a.get("seat", ""))
-			box.add_child(UI.button("A MARK FOR %s'S IDEA" % str(a.name).to_upper(), func(): act.call({"t": "mark", "to": to})))
-	box.add_child(UI.button("CLOSE", func(): UI.close_sheet(box), 88))
+			box.add_child(UI.button("A mark for %s's idea" % str(a.name), func(): act.call({"t": "mark", "to": to})))
+	UI.foot(box, [UI.lit(UI.button("Close", func(): UI.close_sheet(box), 76))])
 
 
 # ---------------------------------------------------------------- live text
@@ -1321,23 +1352,23 @@ func _refresh() -> void:
 	var text := ""
 	var order_text := ""
 	if _net.status == "reconnecting":
-		text = "LOST THE TABLE\nRECONNECTING..."
+		text = "Lost the table\nreconnecting..."
 	elif _net.status == "refused" and phase != "ended":            # the room closes behind a finished session: THE END says it
 		text = _net.refusal
 	elif phase == "lobby":
-		text = "THE CELLAR DOOR"
+		text = "The Cellar Door"
 	elif phase == "opening":
-		text = "BEFORE YOU GO DOWN"
+		text = "Before you go down"
 	elif phase == "ended":
-		text = "THE END"
+		text = "The end"
 	elif _blow_first():
-		text = "%s\nSTRIKES" % str(name_of.call(rv.striker)).to_upper()
+		text = "%s\nstrikes" % str(name_of.call(rv.striker))
 	elif my_turn():
-		text = "ROLL TO LISTEN" if not bool(view.first_roll) else ("YOUR TURN\n%d STEP%s LEFT" % [int(view.moves), "" if int(view.moves) == 1 else "S"])
+		text = "Roll to listen" if not bool(view.first_roll) else ("Your turn\n%d step%s left" % [int(view.moves), "" if int(view.moves) == 1 else "s"])
 	elif role() == "player":
-		text = "WATCHING\n%s" % str(name_of.call(active)).to_upper()
+		text = "Watching\n%s" % str(name_of.call(active))
 	else:
-		text = "%s%s'S TURN" % ["FIGHT\n" if bool(view.fight) else "", str(name_of.call(active)).to_upper()]
+		text = "%s%s's turn" % ["Fight\n" if bool(view.fight) else "", str(name_of.call(active))]
 		var names: PackedStringArray = []
 		for id in view.order:
 			if view.actors.has(id) and bool(view.actors[id].alive):
@@ -1346,43 +1377,51 @@ func _refresh() -> void:
 		if order_label == null:
 			text += "\n" + order_text                              # the TV has room for it in the banner
 		else:
-			text = "FIGHT" if bool(view.fight) else "EXPLORING"     # phone: whose turn is the arrow on the order line
+			text = "Fight" if bool(view.fight) else "Exploring"     # phone: whose turn is the arrow on the order line
 	banner.text = text
-	_fit_words(banner, 21)
+	_fit_words(banner, 24 if role() != "tv" else 34)
+	if _story_side():
+		banner.visible = _net.status in ["reconnecting", "refused"] or phase == "ended"
 	if order_label != null:
 		order_label.text = order_text
 		order_label.visible = order_text != ""
 	if act_btn != null:
 		var c := Rules.context_action(view)
-		var label := "TAP A LIT TILE" if my_turn() and int(view.get("moves", 0)) > 0 else ("NOTHING IN REACH" if my_turn() else "WAIT FOR YOUR TURN")
-		if c == "listen":
-			label = "ROLL d20"
+		var yours := my_turn()
+		var steps := int(view.get("moves", 0))
+		var now := ["Tap a", "lit tile"] if yours and steps > 0 else (["Nothing", "in reach"] if yours else ["Watching", str(name_of.call(active))])
+		if _turn_waits_now:
+			now = [str(name_of.call(rv.striker)), "strikes"]
+		elif c == "listen":
+			now = ["Roll d20", "to listen"]
 		elif c.begins_with("attack:"):
-			label = "ATTACK %s" % str(name_of.call(c.trim_prefix("attack:"))).to_upper()
+			now = ["Attack", str(name_of.call(c.trim_prefix("attack:")))]
 		elif c.begins_with("spark:"):
-			label = "SPARK: %s" % str(name_of.call(c.trim_prefix("spark:"))).to_upper()
+			now = ["Spark", str(name_of.call(c.trim_prefix("spark:")))]
 		elif c == "open":
-			label = "SHUT THE DOOR" if Rules.would_shut(view) else "OPEN"
+			now = ["Shut", "the door"] if Rules.would_shut(view) else ["Open", ""]
 		elif c == "leave":
-			label = "LEAVE BY THE STAIRS"
+			now = ["Leave", "by the stairs"]
 		elif c == "use":
-			label = "DRINK THE DRAUGHT"
+			now = ["Drink", "the draught"]
 		elif c == "song":
-			label = "SING: +%d TO THE OTHERS" % Rules.song_bonus(view, view.actors[me()])
-		act_btn.text = label
-		if held_wide:
-			UI.fit_button(act_btn, 22, _corner_w(not bool(_settings.get_value("left_handed")), CORNER_R) if not map_open else 200.0, 96.0)
+			now = ["Sing", "+%d to the others" % Rules.song_bonus(view, view.actors[me()])]
 		act_btn.disabled = c == ""
-		if (c != "") != bool(act_btn.get_meta("lit", false)):       # gold when there is something to do
-			act_btn.set_meta("lit", c != "")
-			if c != "":
-				UI.lit(act_btn)
-			else:
-				for k in ["normal", "hover"]:
-					act_btn.remove_theme_stylebox_override(k)
-				for k in ["font_color", "font_hover_color"]:
-					act_btn.remove_theme_color_override(k)
-		end_btn.disabled = not my_turn() or not bool(view.first_roll)
+		if held_wide:                                                # it can be pressed at once, but the blow has the word first
+			act_btn.theme_type_variation = "SealWait" if _turn_waits_now else "Seal"
+		end_btn.disabled = not yours or not bool(view.first_roll)
+		var left_to_go := "" if end_btn.disabled or _turn_waits_now else "%d step%s left" % [steps, "" if steps == 1 else "s"]
+		if held_wide:
+			UI.words(act_btn, now[0], now[1], 36, 25, 124.0, 92.0)
+			UI.words(end_btn, "End turn", left_to_go, 30, 20, DO_W - 48.0, UI.MIN_TOUCH - 10.0)
+			var notch := 9.0 if end_btn.theme_type_variation == "Tail" else -9.0
+			end_btn.get_node("Words").offset_left += notch
+			end_btn.get_node("Words").offset_right += notch
+			act_btn.get_node("Words").offset_bottom = -15.0          # the middle of the wax, not of the ribbons under it
+			glow.visible = c != "" and not _turn_waits_now and not UI.contrast()
+		else:
+			UI.words(act_btn, now[0], now[1], 28, 21, maxf(120.0, size.x - 2.0 * 20.0 - 2.0 * (96.0 + UI.GAP) - 50.0), 74.0)
+			UI.words(end_btn, "End turn", left_to_go, 23, 17, maxf(90.0, (size.x - 40.0 - 2.0 * UI.GAP) / 3.0 - 30.0), UI.MIN_TOUCH - 12.0)
 	rv.show_reach(Rules.view_reach(view) if my_turn() else {}, UI.key("good"))
 	if over and is_instance_valid(sheet_box):
 		var ep := sheet_box.find_child("Epilogue", true, false) as Label
@@ -1390,16 +1429,17 @@ func _refresh() -> void:
 			ep.text = _epilogue()
 	var card: Dictionary = Rules.card_lines(view.get("log", []))
 	var said := str(card.said)
-	var whisper := str(card.mine)
+	var mine := str(card.mine)
 	if say_label != null:
-		say_label.text = said
-		say_label.visible = said != ""
-		whisper_label.text = whisper
-		whisper_label.visible = whisper != ""
+		say_label.text = UI.together(said)
+		letter.visible = said != ""
+		aside.visible = mine != ""
+		aside_label.text = "Whispered to you" if mine.begins_with("Whisper: ") else "A line you could say"
+		whisper_label.text = UI.together(mine.trim_prefix("Whisper: ").trim_prefix("Prompt: "))
 		offline_label.visible = bool(view.get("dm_off", false)) and said != ""
 		if _story_side():
 			_fit_story()
-		say_label.get_parent().get_parent().visible = phase != "lobby" and (said != "" or whisper != "")
+		talk.visible = phase != "lobby" and (said != "" or mine != "") and not (held_wide and phase == "opening")
 	_refresh_tags()
 
 
@@ -1414,7 +1454,7 @@ func _refresh_tags() -> void:
 				continue
 			want[id] = true
 			if not _tags.has(id):
-				var l := UI.label("", 22 if role() == "tv" else 16)
+				var l := UI.label("", 22 if role() == "tv" else 17)
 				l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 				l.autowrap_mode = TextServer.AUTOWRAP_OFF
 				l.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -1451,14 +1491,14 @@ func _new_lines() -> void:
 	_last_log = newest
 
 
-## Where the roll and the short notices start, from mid-screen: right of PAUSE, or of the turn banner when PAUSE is at the other end.
-func _strip_left(left: bool) -> float:
-	return -250.0 if left else _edge + 162.0 - size.x * 0.5
+## Where the roll and the short notices start, from mid-screen: right of the ribbon.
+func _strip_left() -> float:
+	return _edge + RIBBON + 14.0 - size.x * 0.5
 
 
 ## The room for words on the roll's strip, held sideways: the strip less its margins, the die and the gap.
 func _dice_w() -> float:
-	return dice_box.offset_right - dice_box.offset_left - 26.0 - 70.0 - 14.0
+	return dice_box.offset_right - dice_box.offset_left - 28.0 - 70.0 - 14.0
 
 
 func _show_die(what: String, die: Dictionary) -> void:
@@ -1506,7 +1546,7 @@ func _land_die() -> void:
 
 func _say_toast(err: String) -> void:
 	if toast != null and err != "":
-		toast.text = err.capitalize()
+		toast.text = err.left(1).to_upper() + err.substr(1)
 		_toast_left = 2.2
 
 
@@ -1535,15 +1575,13 @@ func _process(dt: float) -> void:
 	if is_instance_valid(deck) and (size.x <= size.y or held_wide) and not view.is_empty():
 		var top_cover := _top + UI.MIN_TOUCH + (16.0 if not held_wide else 4.0)
 		if say_label != null:
-			var talk := say_label.get_parent().get_parent() as Control
 			if talk.visible:
 				top_cover = talk.position.y + talk.size.y + 14.0
 		if not held_wide:
 			rv.inset = Rect2(0, top_cover, 0, deck.size.y + 14.0)
 		elif _story_side() and corners.size() == 2:                # the map runs from the left thumb to the story, the whole height
 			var a := 0 if corners[0].anchor_left == 0.0 else 1       # the one on the left
-			rv.inset = Rect2(maxf(corners[a].size.x, _pause_btn.size.x) + _edge + 10.0, 12.0 if _pause_btn.anchor_left == 0.0 else _top + UI.MIN_TOUCH + 4.0,
-				size.x * 0.5 - STORY_IN + 10.0, 12.0)
+			rv.inset = Rect2(maxf(corners[a].size.x if corners[a].visible else 0.0, RIBBON) + _edge + 10.0, 12.0, size.x * 0.5 - STORY_IN + 10.0, 12.0)
 		elif corners.size() == 2:                                  # the map sits between the thumbs
 			var a := 0 if corners[0].anchor_left == 0.0 else 1       # the one on the left
 			rv.inset = Rect2(corners[a].size.x + _edge + 10.0, top_cover, corners[1 - a].size.x + _edge + 10.0, 12.0)
@@ -1567,6 +1605,8 @@ func _process(dt: float) -> void:
 		var p: Vector2 = rv.screen_of_actor(id)
 		l.visible = p.x > -900
 		l.position = p - Vector2(l.size.x * 0.5, l.size.y)
+		if not fp and _story_side():                                # over the map: out from under the ribbon
+			l.position.x = maxf(l.position.x, rv.inset.position.x)
 		if watching and l.visible and view.actors[id].kind == "mob":
 			var bounds := l.get_rect().grow(l.get_theme_constant("outline_size"))
 			var shift := _spectator_shift(bounds, occupied)
@@ -1596,7 +1636,7 @@ func _spectator_shift(bounds: Rect2, occupied: Array[Rect2]) -> float:
 
 func _show_ending() -> void:
 	over = true
-	var e: Array = ENDINGS.get(str(view.ending), ["THE END", "info"])
+	var e: Array = ENDINGS.get(str(view.ending), ["The end", "info"])
 	var audio: Node = get_node("/root/Audio")
 	audio.sfx("gameover" if str(view.ending) == "fallen" else "level")   # the ending card is its caption
 	if is_instance_valid(sheet_box):
@@ -1610,8 +1650,8 @@ func _show_ending() -> void:
 	if night is Dictionary and not night.is_empty():
 		sheet_box.add_child(HeroGrowth.night_card(night, held_wide))
 	if _net.mode in ["solo", "host"]:
-		sheet_box.add_child(UI.button("PLAY AGAIN", play_again, 88))
-	sheet_box.add_child(UI.button("TITLE", quit_to_title))
+		sheet_box.add_child(UI.lit(UI.button("Play again", play_again, 88)))
+	sheet_box.add_child(UI.button("Title", quit_to_title))
 
 
 ## The DM's closing line. A live DM's line can arrive a moment after the ending itself, so the
@@ -1641,13 +1681,13 @@ func pause() -> void:
 	checkpoint()
 	get_node("/root/Subs").clear()
 	sheet_box = UI.sheet(self)
-	sheet_box.add_child(UI.label("PAUSED", 30, UI.ACCENT))
+	sheet_box.add_child(UI.label("Paused", 30, UI.ACCENT))
 	if _net.mode != "solo":
 		sheet_box.add_child(UI.label("The table keeps going while this is open.", 18, UI.DIM))
-	sheet_box.add_child(UI.button("RESUME", resume, 88))
-	sheet_box.add_child(UI.button("SETTINGS", func(): SettingsSheet.open(self)))
-	sheet_box.add_child(UI.button("REPORT A BUG", func(): BugReport.open(self)))
-	sheet_box.add_child(UI.button("QUIT TO TITLE", quit_to_title))
+	sheet_box.add_child(UI.lit(UI.button("Resume", resume, 88)))
+	sheet_box.add_child(UI.button("Settings", func(): SettingsSheet.open(self)))
+	sheet_box.add_child(UI.button("Report a bug", func(): BugReport.open(self)))
+	sheet_box.add_child(UI.button("Quit to title", quit_to_title))
 
 
 func resume() -> void:

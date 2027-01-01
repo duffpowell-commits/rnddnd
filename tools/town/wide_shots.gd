@@ -3,6 +3,7 @@ extends Node
 ## OUT=/tmp/w TEXT=1 EDGE=50 xvfb-run godot --path . --rendering-driver opengl3 --resolution 1170x540 res://tools/town/wide_shots.tscn
 ## TEXT = text size 0..3, EDGE = a pretend camera hole (units), LEFT=1 left-handed, HC=1 high contrast, ONLY=name,name
 const UI = preload("res://scripts/ui.gd")
+const Rules = preload("res://scripts/rnd_rules.gd")
 var out := ""
 var only: PackedStringArray
 
@@ -23,6 +24,14 @@ func shot(what: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("%s_%s.png" % [out, what])
 	print("OK ", what)
+
+
+func _still(game: Node) -> void:
+	game.rv._first_sync = true
+	game.rv.sync(game.view)
+	for k in 30:
+		game.rv._process(0.1)
+	await w(20)
 
 
 func close() -> void:
@@ -117,4 +126,59 @@ func go() -> void:
 	await shot("paused")
 	game.resume()
 	await w(3)
+	net.client.act({"t": "listen"})
+	await w(4)
+	s = net.table.state
+	a = s.actors[game.me()]
+	s.moves = 4                                                    # your turn, steps left, then a fight
+	a.x = 2
+	a.y = 5
+	a.f = 2
+	s.rev += 1
+	net.table.refresh()
+	await _still(game)
+	await shot("turn")
+	for id in s.actors:
+		if s.actors[id].kind == "mob":
+			s.actors[id].seen = true
+			s.actors[id].x = 2
+			s.actors[id].y = 4
+			s.actors[id].shown = true
+			break
+	s.phase = "fight"
+	s.fight = true
+	s.active = game.me()
+	a.f = 0
+	for f in 4:
+		if Rules.DIRS[f] == Vector2i(0, -1):
+			a.f = f
+	s.rev += 1
+	net.table.refresh()
+	await _still(game)
+	await shot("fight")
+	s.ending = "cleared"
+	s.phase = "ended"
+	s.rev += 1
+	net.table.refresh()
+	await w(20)
+	await shot("ending")
+	game.queue_free()
+	await w(3)
+	net.stop()
+	load("res://scripts/rnd_net.gd").HostNetwork.save_card("Cellar Door", "torch-and-rope")
+	for seat in ["player", "dm"]:                                  # a table for friends: the host's lobby, then the game master's phone
+		net.start_host(seat, "Ann")
+		game = load("res://scenes/game.tscn").instantiate()
+		get_tree().root.add_child(game)
+		get_tree().current_scene = game
+		await w(20)
+		await shot("host_lobby" if seat == "player" else "gm_lobby")
+		if seat == "dm":
+			for one in [["gm_whisper", game._dm_whisper], ["gm_say", game._dm_say], ["wifi", game._wifi_sheet]]:
+				one[1].call()
+				await shot(one[0])
+				await close()
+		game.queue_free()
+		await w(3)
+		net.stop()
 	get_tree().quit()

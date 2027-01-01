@@ -9,61 +9,72 @@ extends RefCounted
 const MIN_TOUCH := 72
 const GAP := 18
 
-## The look (Dec 21 2026, "Lethemoor style"): soot-dark panels, thin brass trim, torch-gold accent.
-## Cinzel for headings, buttons and dice; IM Fell English for anything the DM says or you read.
-## Built in code so the web build ships no .tres. Fonts and licences: assets/fonts/SOURCES.md.
-const BG := Color("0b0a0d")
-const PANEL := Color("15121a")
-const INK := Color("ecdfc6")
-const DIM := Color("a59b88")
-const ACCENT := Color("e9b44c")
+## The look (Duff, Jan 1 2027: looks 2 and 3 mixed): stitched plum cloth, paper, and sealing wax with a lamp behind it.
+## Four things words can stand on, each with its own colours: the room itself, cloth, paper, and something lit. `theme(surface)`
+## has the words and buttons for each; give it to the box that changes the surface and everything inside follows.
+## How loud a button is: lit wax (`lit`: the one thing to press), cloth (everything else), a plain sign on the ribbon (map, sheet, pause).
+## Alegreya Sans for everything you read, Grenze Gotisch for a hero's name and nothing else. Licences: assets/fonts/SOURCES.md.
+## HIGH CONTRAST keeps plain black boxes with white lines: no pictures behind words.
+const Piece = preload("res://scripts/ui_piece.gd")
+const Half = preload("res://scripts/ui_half.gd")
+const BG := Color("150b17")
+const PANEL := Color("231523")
+const INK := Color("f0e2c8")                 # words on the room and on cloth
+const DIM := Color("b9a59d")
+const ACCENT := Color("ffc47a")              # a heading there: lamplight
+const PAPER_INK := Color("341422")
+const PAPER_DIM := Color("47282b")
+const WINE := Color("641420")                # a heading on paper
+const LIT_INK := Color("421214")             # words on something lit
 const BRASS := Color("8a6d3b")
-const BRASS_DIM := Color("4d3f29")
+const BRASS_DIM := Color("5a4148")
+const LAMP := Color("ffb866")
 
-## Key gameplay colours. Normal set, then Okabe-Ito (safe for every common colour blindness).
+## Key gameplay colours. Normal set, then Okabe-Ito (safe for every common colour blindness); the second pair is for paper.
 const KEYS := {
-	"good": [Color("5fcf6a"), Color("009e73")],
-	"bad": [Color("f0554d"), Color("d55e00")],
-	"info": [Color("6aa6ff"), Color("56b4e9")],
-	"warn": [Color("f2c94c"), Color("f0e442")],
+	"good": [Color("7ddc86"), Color("1fc79a"), Color("0a3a16"), Color("003d2e")],
+	"bad": [Color("ff8a7c"), Color("ff9a4d"), Color("6a0a0d"), Color("5a2000")],
+	"info": [Color("8fbcff"), Color("7cc8f2"), Color("1a2f63"), Color("08395a")],
+	"warn": [Color("f2c94c"), Color("f0e442"), Color("4a2c00"), Color("3a3200")],
 }
 
-static var _head: Font
-static var _body: Font
-static var _italic: Font
+static var _fonts := {}
+static var _themes := {}
 
 
-## Cinzel, a little heavy: headings, buttons, numbers.
+static func _font(file: String) -> Font:
+	if not _fonts.has(file):
+		_fonts[file] = load("res://assets/fonts/rnddnd_font_%s_v1.ttf" % file)
+	return _fonts[file]
+
+
+## Headings, buttons, numbers.
 static func head() -> Font:
-	if _head == null:
-		var v := FontVariation.new()
-		v.base_font = load("res://assets/fonts/rnddnd_font_cinzel_v1.ttf")
-		v.variation_opentype = {"wght": 650}
-		_head = v
-	return _head
+	return _font("alegreyasans_extrabold")
 
 
-## IM Fell English: the reading face.
+## The reading face.
 static func body() -> Font:
-	if _body == null:
-		_body = load("res://assets/fonts/rnddnd_font_imfell_v1.ttf")
-	return _body
+	return _font("alegreyasans_medium")
 
 
 static func italic() -> Font:
-	if _italic == null:
-		_italic = load("res://assets/fonts/rnddnd_font_imfell_italic_v1.ttf")
-	return _italic
+	return _font("alegreyasans_mediumitalic")
+
+
+## A hero's name on their own sheet.
+static func fancy() -> Font:
+	return _font("grenzegotisch_bold")
 
 
 static func _s() -> Node:
 	return (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Settings")
 
 
-static func key(name: String) -> Color:
+static func key(name: String, on_paper := false) -> Color:
 	var s := _s()
 	var cb: bool = s != null and s.get_value("colorblind")
-	return KEYS[name][1 if cb else 0]
+	return KEYS[name][(1 if cb else 0) + (2 if on_paper and not contrast() else 0)]
 
 
 static func contrast() -> bool:
@@ -85,7 +96,7 @@ static func panel_color() -> Color:
 	return Color.BLACK if contrast() else PANEL
 
 
-## A flat box with a thin trim: every panel, card and button is one of these.
+## A flat box with a thin trim: HIGH CONTRAST's every panel and button, and a few small plain things.
 static func box(bg: Color, border: Color, width := 2, radius := 8) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
@@ -96,68 +107,109 @@ static func box(bg: Color, border: Color, width := 2, radius := 8) -> StyleBoxFl
 	return sb
 
 
-static func theme() -> Theme:
-	var t := Theme.new()
-	t.default_font = body()
-	t.default_font_size = font_size(22)
+## A painted piece with room for words in it, or HIGH CONTRAST's plain box in its place.
+static func piece(kind: String, x := 16.0, y := 10.0, shines := true, tint := Color.WHITE, mirrored := false) -> StyleBox:
+	var sb: StyleBox
+	if contrast():
+		sb = box(Color("333333") if tint in [PRESSED, WARM] else Color.BLACK, Color.WHITE, 5 if kind in ["bar", "row", "seal"] else 3)
+	else:
+		sb = Piece.of(kind, shines, tint, mirrored)
+	return _pad(sb, x, y)
+
+
+## The colour words stand on, whatever kind of box it is.
+static func tone(sb: StyleBox) -> Color:
+	if sb is StyleBoxFlat:
+		return (sb as StyleBoxFlat).bg_color
+	return sb.tone() if sb != null and sb.has_method("tone") else Color.TRANSPARENT
+
+
+const PRESSED := Color(0.78, 0.74, 0.76)
+const WARM := Color(0.9, 0.86, 0.86)        # a lit button held down
+const OFF := Color(0.66, 0.62, 0.66)
+const SURFACES := {                          # words, quiet words, headings
+	"room": [INK, DIM, ACCENT], "cloth": [INK, DIM, ACCENT], "paper": [PAPER_INK, PAPER_DIM, WINE], "lit": [LIT_INK, LIT_INK, LIT_INK]}
+
+
+static func theme(surface := "room") -> Theme:
 	var hc := contrast()
-	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
-		var sb := box({"normal": Color("1b1722"), "hover": Color("231d2b"), "pressed": Color("3d2c12"),
-			"focus": Color("1b1722"), "disabled": Color("121016")}[state],
-			ACCENT if state == "pressed" else (BRASS_DIM if state == "disabled" else BRASS))
-		if hc:
-			sb.bg_color = Color.BLACK if state != "pressed" else Color("333333")
-			sb.border_color = Color.WHITE
-			sb.set_border_width_all(3)
-		sb.shadow_color = Color(0, 0, 0, 0.45)
-		sb.shadow_size = 0 if hc else 4
-		sb.shadow_offset = Vector2(0, 2)
-		sb.content_margin_left = 16
-		sb.content_margin_right = 16
-		sb.content_margin_top = 10
-		sb.content_margin_bottom = 10
-		t.set_stylebox(state, "Button", sb)
-	t.set_font("font", "Button", head())
-	t.set_color("font_color", "Button", ink())
-	t.set_color("font_pressed_color", "Button", ACCENT)
-	t.set_color("font_hover_color", "Button", ink())
-	t.set_color("font_disabled_color", "Button", Color("6f6858") if not hc else Color("999999"))
-	t.set_color("font_color", "Label", ink())
-	t.set_font("font", "LineEdit", body())
-	t.set_stylebox("normal", "LineEdit", _pad(box(Color("0d0b11"), BRASS_DIM if not hc else Color.WHITE), 14, 10))
-	t.set_stylebox("focus", "LineEdit", _pad(box(Color("0d0b11"), ACCENT if not hc else Color.WHITE), 14, 10))
-	t.set_color("font_color", "LineEdit", ink())
-	t.set_color("font_placeholder_color", "LineEdit", DIM)
-	t.set_font("font", "OptionButton", head())
-	var p := box(panel_color(), Color.WHITE if hc else BRASS, 3 if hc else 2, 12)
-	p.bg_color.a = 1.0 if hc else 0.97
-	p.shadow_color = Color(0, 0, 0, 0.6)
-	p.shadow_size = 0 if hc else 12
-	t.set_stylebox("panel", "PanelContainer", _pad(p, 22, 20))
-	# Sliders: a fat grabber so a thumb can hold it.
-	var grab := GradientTexture2D.new()
-	grab.width = 44
-	grab.height = 44
-	grab.fill = GradientTexture2D.FILL_RADIAL
-	grab.fill_from = Vector2(0.5, 0.5)
-	grab.fill_to = Vector2(1.0, 0.5)
-	var g := Gradient.new()
-	g.set_color(0, ACCENT)
-	g.set_offset(1, 0.98)
-	g.set_color(1, Color(ACCENT, 0))
-	grab.gradient = g
-	t.set_icon("grabber", "HSlider", grab)
-	t.set_icon("grabber_highlight", "HSlider", grab)
-	var track := StyleBoxFlat.new()
-	track.bg_color = BRASS_DIM
-	track.content_margin_top = 8
-	track.content_margin_bottom = 8
-	track.set_corner_radius_all(6)
-	t.set_stylebox("slider", "HSlider", track)
+	var id := "%s %d %s %s" % [surface, font_size(100), hc, _s() != null and _s().get_value("colorblind")]
+	if not _themes.has(id):
+		_themes[id] = _make_theme(surface, hc)
+	return _themes[id]
+
+
+static func _make_theme(surface: String, hc: bool) -> Theme:
+	var t := Theme.new()
+	var words: Array = SURFACES[surface] if not hc else [Color.WHITE, Color("cccccc"), Color("ffd76a")]
+	t.default_font = body()
+	t.default_font_size = font_size(24)
+	t.set_color("font_color", "Label", words[0])
+	for v in [["Heading", words[2]], ["Quiet", words[1]]] + KEYS.keys().map(func(k): return [k.capitalize(), key(k, surface in ["paper", "lit"])]):
+		t.set_type_variation(v[0], "Label")
+		t.set_color("font_color", v[0], v[1])
+	t.set_font("font", "Heading", head())
+	# Buttons. "Lit" is the one to press; "Tag" and "Tail" are cloth cut to a point or a swallow's tail; "Sign" lies on the ribbon.
+	for v in ["Lit", "Tag", "Tail", "TailFlip", "Sign", "Seal", "SealWait", "Pane"]:
+		t.set_type_variation(v, "Button")
+	for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+		var tint: Color = PRESSED if "pressed" in state else (OFF if state == "disabled" else Color.WHITE)
+		var on: bool = state != "disabled"
+		for v in ["Button", "OptionButton"]:
+			t.set_stylebox(state, v, piece("cloth", 16, 10, on, tint))
+		t.set_stylebox(state, "Lit", piece("bar", 24, 12, on, tint if state != "pressed" else WARM) if on else piece("cloth", 24, 12, false, tint))
+		t.set_stylebox(state, "Tag", _sides(piece("tag", 16, 10, on, tint), 14, 28))
+		t.set_stylebox(state, "Tail", _sides(piece("tail", 16, 10, on, tint), 32, 14))
+		t.set_stylebox(state, "TailFlip", _sides(piece("tail", 16, 10, on, tint, true), 14, 32))
+		t.set_stylebox(state, "Seal", _pad(piece("seal" if on else "seal_out", 0, 0, on, Color.WHITE if not on else (WARM if "pressed" in state else Color.WHITE)), 16, 20))
+		t.set_stylebox(state, "SealWait", _pad(piece("seal_out", 0, 0, false), 16, 20))
+		t.set_stylebox(state, "Pane", piece("pane", 0, 0, on, tint))
+		t.set_stylebox(state, "Sign", _pad(box(Color(LAMP, 0.28) if "pressed" in state else Color.TRANSPARENT, Color.TRANSPARENT, 0, 6), 8, 2))
+	for v in ["Button", "OptionButton"]:
+		t.set_font("font", v, head())
+		t.set_font_size("font_size", v, font_size(27))
+	var lit_ink := Color.WHITE if hc else LIT_INK
+	for c in ["font_color", "font_hover_color", "font_focus_color", "font_hover_pressed_color", "font_pressed_color"]:
+		t.set_color(c, "Button", ink())
+		t.set_color(c, "OptionButton", ink())
+		t.set_color(c, "Lit", lit_ink)
+	t.set_color("font_disabled_color", "Button", Color("a895a2") if not hc else Color("999999"))
+	# Places to type: a worn patch of the paper itself.
+	var field_ink: Color = words[0]
+	for state in ["normal", "focus", "read_only"]:
+		var sb := box(Color(field_ink, 0.10) if not hc else Color.BLACK, Color(field_ink, 0.5) if state != "focus" else words[2], 2 if not hc else 3, 6)
+		for v in ["LineEdit", "TextEdit"]:
+			t.set_stylebox(state, v, _pad(sb, 14, 10))
+	for v in ["LineEdit", "TextEdit"]:
+		t.set_font("font", v, body())
+		t.set_color("font_color", v, field_ink)
+		t.set_color("font_placeholder_color", v, words[1])
+		t.set_color("caret_color", v, field_ink)
+	t.set_stylebox("panel", "PopupMenu", _pad(box(PANEL if not hc else Color.BLACK, BRASS_DIM if not hc else Color.WHITE), 12, 10))
+	t.set_color("font_color", "PopupMenu", ink())
+	t.set_font_size("font_size", "PopupMenu", font_size(26))
+	t.set_constant("v_separation", "PopupMenu", 26)
+	t.set_stylebox("panel", "PanelContainer", piece("paper", 22, 18))
+	# Sliders: a thread to slide a small seal along, fat enough for a thumb.
+	var knob: Texture2D = Half.make("res://assets/ui/rnddnd_ui_knob_v1.webp", Rect2(0, 0, 100, 100), Vector2(50, 50))
+	for g in ["grabber", "grabber_highlight", "grabber_disabled"]:
+		t.set_icon(g, "HSlider", knob)
+	for part in [["slider", Color(field_ink, 0.35)], ["grabber_area", words[2]], ["grabber_area_highlight", words[2]]]:
+		var track := StyleBoxFlat.new()
+		track.bg_color = part[1]
+		track.content_margin_top = 4
+		track.content_margin_bottom = 4
+		track.set_corner_radius_all(4)
+		t.set_stylebox(part[0], "HSlider", track)
+	for part in ["scroll", "grabber", "grabber_highlight", "grabber_pressed"]:
+		var bar := box(Color(field_ink, 0.10 if part == "scroll" else 0.45), Color.TRANSPARENT, 0, 4)
+		bar.content_margin_left = 4
+		bar.content_margin_right = 4
+		t.set_stylebox(part, "VScrollBar", bar)
 	return t
 
 
-static func _pad(sb: StyleBoxFlat, x: int, y: int) -> StyleBoxFlat:
+static func _pad(sb: StyleBox, x: float, y: float) -> StyleBox:
 	sb.content_margin_left = x
 	sb.content_margin_right = x
 	sb.content_margin_top = y
@@ -165,26 +217,26 @@ static func _pad(sb: StyleBoxFlat, x: int, y: int) -> StyleBoxFlat:
 	return sb
 
 
-## The one button a screen wants you to press: lit gold.
+static func _sides(sb: StyleBox, l: float, r: float) -> StyleBox:
+	if not contrast():
+		sb.content_margin_left = l
+		sb.content_margin_right = r
+	return sb
+
+
+## The one button a screen wants you to press: wax with the lamp behind it.
 static func lit(b: Button) -> Button:
-	if contrast():
-		return b
-	for state in ["normal", "hover"]:
-		var sb := (b.get_theme_stylebox(state) if b.has_theme_stylebox_override(state) else theme().get_stylebox(state, "Button")).duplicate() as StyleBoxFlat
-		sb.bg_color = Color("3a2a10")
-		sb.border_color = ACCENT
-		b.add_theme_stylebox_override(state, sb)
-	b.add_theme_color_override("font_color", ACCENT)
-	b.add_theme_color_override("font_hover_color", ACCENT)
+	b.theme_type_variation = "Lit"
 	return b
 
 
+## `text` in plain words, as you would say it: no capitals.
 static func button(text: String, on_press: Callable = Callable(), h: int = MIN_TOUCH) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(0, h)
-	b.add_theme_font_size_override("font_size", font_size(22))
+	b.add_theme_font_size_override("font_size", font_size(27))
 	b.clip_text = false
 	if on_press.is_valid():
 		b.pressed.connect(func():
@@ -195,18 +247,145 @@ static func button(text: String, on_press: Callable = Callable(), h: int = MIN_T
 	return b
 
 
+## Two sizes of words on one button: what it does, and under it to what. Each is one label, shrunk together until both fit.
+## `says(b)` reads any button's words, whichever way they are written.
+static func words(b: Button, main: String, sub: String, main_px: int, sub_px: int, w: float, h: float) -> void:
+	var col := b.get_node_or_null("Words") as VBoxContainer
+	if col == null:
+		col = VBoxContainer.new()
+		col.name = "Words"
+		col.set_anchors_preset(Control.PRESET_FULL_RECT)
+		col.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_theme_constant_override("separation", -2)
+		for n in ["Main", "Sub"]:
+			var l := Label.new()
+			l.name = n
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			l.add_theme_constant_override("line_spacing", -4)
+			l.add_theme_font_override("font", head())
+			col.add_child(l)
+		b.add_child(col)
+	b.text = ""
+	b.accessibility_name = main if sub == "" else main + " " + sub
+	var top := col.get_node("Main") as Label
+	var low := col.get_node("Sub") as Label
+	top.text = main
+	low.text = sub
+	low.visible = sub != ""
+	var px := font_size(main_px)
+	var small := font_size(sub_px)
+	var f := head()
+	while small > 13 and Array(sub.split(" ", false)).any(func(word: String) -> bool: return f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x > w - 1.0):
+		small -= 1                                                    # one long name doesn't shrink the word over it
+	while px > 15:
+		var tall := 0.0
+		var ok := true
+		for one in [[main, px], [sub, small]]:
+			if one[0] != "":
+				tall += f.get_multiline_string_size(one[0], HORIZONTAL_ALIGNMENT_CENTER, w, one[1]).y
+				for word in str(one[0]).split(" ", false):
+					ok = ok and (one[0] == sub or f.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, one[1]).x <= w - 1.0)
+		if ok and tall <= h:
+			break
+		px -= 1
+		small = mini(small, maxi(13, int(px * 0.82)))
+	top.add_theme_font_size_override("font_size", px)
+	low.add_theme_font_size_override("font_size", small)
+	col.offset_left = (b.custom_minimum_size.x - w) * 0.5 if b.custom_minimum_size.x > w else 0.0
+	col.offset_right = -col.offset_left
+	ink_words(b)
+
+
+## The two labels take the button's own colour: lit, cloth, or off.
+static func ink_words(b: Button) -> void:
+	var c := LIT_INK if b.theme_type_variation in ["Lit", "Seal"] and not b.disabled else (Color("c0aab0") if b.disabled else INK)
+	if contrast():
+		c = Color.WHITE if not b.disabled else Color("999999")
+	for n in ["Main", "Sub"]:
+		(b.get_node("Words/" + n) as Label).add_theme_color_override("font_color", c)
+
+
+static func says(b: Button) -> String:
+	return b.text.replace("\n", " ") if b.text != "" else b.accessibility_name
+
+
+## No line of a few letters alone at the end ("now."): a short last word keeps the one before it.
+static func together(text: String) -> String:
+	var at := text.rfind(" ")
+	return text if text.count(" ") < 3 or text.length() - at > 7 or text.length() - text.rfind(" ", at - 1) > 15 else text.left(at) + "\u00a0" + text.substr(at + 1)
+
+
+## A button with a plain sign on it instead of a word: "pause", "left" or "right".
+static func sign_button(what: String, spoken: String, on_press: Callable, big: float, h: int = MIN_TOUCH) -> Button:
+	var b := button("", on_press, h)
+	b.accessibility_name = spoken
+	var pic := TextureRect.new()
+	pic.name = "Sign"
+	pic.texture = load("res://assets/ui/rnddnd_ui_sign_%s_v1.webp" % what)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.set_anchors_preset(Control.PRESET_CENTER)
+	pic.offset_left = -big * 0.5
+	pic.offset_right = big * 0.5
+	pic.offset_top = -big * 0.5
+	pic.offset_bottom = big * 0.5
+	pic.modulate = ink()
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(pic)
+	return b
+
+
+## Words. A gold one (ACCENT) is a heading, DIM is quiet, a key() colour means what it means; each takes the shade that reads on
+## whatever it stands on, from the theme of the box it is put in.
 static func label(text: String, size: int = 22, color: Color = Color(0, 0, 0, 0)) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# A gold label is a heading: Cinzel. Everything else is for reading: Fell, a touch larger
-	# because it runs small for its point size.
-	var heading := color.a > 0 and color.is_equal_approx(ACCENT)
-	l.add_theme_font_override("font", head() if heading else body())
-	l.add_theme_font_size_override("font_size", font_size(size) if heading else font_size(size) + 2)
-	l.add_theme_color_override("font_color", color if color.a > 0 else ink())
+	l.add_theme_constant_override("line_spacing", -2)
+	var kind := ""
+	if color.a > 0.0:
+		kind = "Heading" if color.is_equal_approx(ACCENT) else ("Quiet" if color.is_equal_approx(DIM) else "")
+		for k in KEYS:
+			if kind == "" and color.is_equal_approx(key(k)):
+				kind = k.capitalize()
+	if kind != "":
+		l.theme_type_variation = kind
+		if size >= 26:
+			l.add_theme_font_override("font", head())
+	elif color.a > 0.0:
+		l.add_theme_color_override("font_color", color)
+	l.add_theme_font_size_override("font_size", font_size(size + 3))
 	return l
+
+
+## A patch of cloth to put private words on. Returns the box to fill.
+static func patch(parent: Node, kind := "cloth", x := 18.0, y := 14.0) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_theme_stylebox_override("panel", piece(kind, x, y))
+	p.theme = theme("lit" if kind == "row" else "cloth")
+	parent.add_child(p)
+	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_theme_constant_override("separation", 2)
+	p.add_child(col)
+	return col
+
+
+## "For your eyes only" and a hero's secret, or any other words for one person.
+static func secret(parent: Node, title: String, text: String, size := 22) -> Label:
+	var col := patch(parent)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	var words_l: Array[Label] = [label(title, 20, ACCENT), label(together(text), size)]
+	for l in words_l:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(l)
+	return words_l[1]
 
 
 ## Held sideways (or any wide window). rnddnd is played this way since Dec 22 2026 (Duff: "This should be widescreen");
@@ -243,15 +422,21 @@ static func sheet(parent: Node, width: int = 460) -> VBoxContainer:
 	root.add_to_group("sheet")
 	parent.add_child(root)
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.7)
+	dim.color = Color(0.04, 0.02, 0.05, 0.72)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dim)
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(center)
+	var tall := VBoxContainer.new()                                  # the paper, and under it the buttons that close it (foot() below)
+	tall.add_theme_constant_override("separation", 12)
+	center.add_child(tall)
 	var panel := PanelContainer.new()
+	panel.name = "Paper"
 	panel.custom_minimum_size = Vector2(width, 0)
-	center.add_child(panel)
+	panel.theme = theme("paper")
+	panel.add_theme_stylebox_override("panel", piece("sheet", 26, 20))
+	tall.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", GAP)
 	box.set_meta("sheet", root)
@@ -259,20 +444,17 @@ static func sheet(parent: Node, width: int = 460) -> VBoxContainer:
 		panel.add_child(box)
 		return box
 	var room := parent.get_viewport().get_visible_rect().size
-	panel.custom_minimum_size.x = minf(width * 1.75, room.x - 2.0 * edge(parent))
+	panel.custom_minimum_size.x = minf(width * 1.82, room.x - 2.0 * edge(parent))
 	box.add_theme_constant_override("separation", 12)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var scroll := ScrollContainer.new()
 	scroll.name = "SheetScroll"
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	var tall := VBoxContainer.new()
-	tall.add_theme_constant_override("separation", 12)
-	panel.add_child(tall)
-	tall.add_child(scroll)
+	panel.add_child(scroll)
 	scroll.add_child(box)
-	var foot := HBoxContainer.new()                                  # see foot() below
+	var foot := HBoxContainer.new()
 	foot.name = "SheetFoot"
-	foot.add_theme_constant_override("separation", 12)
+	foot.add_theme_constant_override("separation", 20)
 	foot.visible = false
 	tall.add_child(foot)
 	box.set_meta("foot", foot)
@@ -291,7 +473,12 @@ static func foot(box: Container, buttons: Array) -> void:
 		into.visible = true
 	for b: Button in buttons:
 		into.add_child(b)
-		if into != box:
+		if into != box and buttons.size() == 1:                     # one alone keeps a button's width
+			into.alignment = BoxContainer.ALIGNMENT_CENTER
+			b.custom_minimum_size.x = maxf(b.custom_minimum_size.x, 400.0)
+		elif into != box:
+			if b.theme_type_variation == "":
+				b.theme_type_variation = "Tag"                         # it points at the lit one beside it
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -355,11 +542,11 @@ static func two_up(box: Container) -> void:
 
 
 ## Shrink a button's words until they fit a box (never a word split, never cut).
-static func fit_button(b: Button, base: int, w: float, h: float) -> void:
+static func fit_button(b: Button, base: int, w: float, h: float, pad := 34.0) -> void:
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var f: Font = head()                                            # the buttons' font and their 16-unit margins, by name: before a
 	var px := font_size(base)                                       # button is in the scene its theme is Godot's own, and SHEET split
-	w -= 34.0
+	w -= pad
 	while px > 12:
 		var ok := f.get_multiline_string_size(b.text, HORIZONTAL_ALIGNMENT_CENTER, w, px).y <= h - 14.0
 		for word in b.text.replace("\n", " ").split(" ", false):

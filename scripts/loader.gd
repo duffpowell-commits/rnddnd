@@ -64,7 +64,7 @@ func _show_card() -> void:
 	bg.color = UI.BG
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_card.add_child(bg)
-	var l := UI.label("LOADING", 28, UI.ACCENT)
+	var l := UI.label("Loading", 28, UI.ACCENT)
 	l.set_anchors_preset(Control.PRESET_CENTER)
 	l.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	l.grow_vertical = Control.GROW_DIRECTION_BOTH
